@@ -1,6 +1,6 @@
 ---
 name: edge-central-agent-collaboration-design
-description: 除非人类强调执行改设计文档，否则不用理会该文档。定义 edge-agent 与 central-agent 的分层 agent 协作、案件 loop、补证协议与纠错沉淀
+description: 定义 edge-agent 与 central-agent 的分层 agent 协作、案件 loop、补证协议与纠错沉淀
 type: project
 status: active
 updated_at: 2026-04-12
