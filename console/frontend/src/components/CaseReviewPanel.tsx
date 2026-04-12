@@ -7,7 +7,8 @@ type CaseReviewPanelProps = {
   corrections: CorrectionRecord[]
   listLoading: boolean
   detailLoading: boolean
-  error: string | null
+  listError: string | null
+  detailError: string | null
   reviewBusy: boolean
   onSelectCase: (caseId: string) => void
   onRefreshReview: () => void
@@ -35,7 +36,8 @@ export function CaseReviewPanel({
   corrections,
   listLoading,
   detailLoading,
-  error,
+  listError,
+  detailError,
   reviewBusy,
   onSelectCase,
   onRefreshReview,
@@ -57,13 +59,13 @@ export function CaseReviewPanel({
         <h3>案件复核</h3>
       </div>
 
-      {error && <p>{error}</p>}
-      {!error && listLoading && cases.length === 0 && <p>案件加载中...</p>}
-      {!error && !listLoading && cases.length === 0 && (
+      {listError && cases.length === 0 && <p>{listError}</p>}
+      {!listError && listLoading && cases.length === 0 && <p>案件加载中...</p>}
+      {!listError && !listLoading && cases.length === 0 && (
         <p>暂无案件，等待 central-agent 生成 case。</p>
       )}
 
-      {!error && cases.length > 0 && (
+      {cases.length > 0 && (
         <div>
           <div>
             {cases.map((caseItem) => (
@@ -82,6 +84,7 @@ export function CaseReviewPanel({
           {selectedCase ? (
             <div>
               {detailLoading && <p>案件加载中...</p>}
+              {!detailLoading && detailError && <p>{detailError}</p>}
               <p>案件 ID: {selectedCase.case_id}</p>
               <p>状态: {selectedCase.status}</p>
               <p>最终标签: {formatFinalLabel(selectedCase)}</p>
@@ -97,7 +100,11 @@ export function CaseReviewPanel({
               </button>
             </div>
           ) : (
-            <p>{detailLoading ? '案件加载中...' : '选择一个案件以查看 central-agent 复核状态。'}</p>
+            <p>
+              {detailLoading
+                ? '案件加载中...'
+                : detailError || '选择一个案件以查看 central-agent 复核状态。'}
+            </p>
           )}
         </div>
       )}

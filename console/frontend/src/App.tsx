@@ -818,7 +818,8 @@ export default function App() {
                 corrections={corrections}
                 listLoading={casesLoading}
                 detailLoading={!!selectedCaseId && caseDetailLoading}
-                error={casesError ?? caseDetailError}
+                listError={casesError}
+                detailError={caseDetailError}
                 reviewBusy={caseReviewBusy}
                 onSelectCase={setSelectedCaseId}
                 onRefreshReview={handleCaseReviewRefresh}
