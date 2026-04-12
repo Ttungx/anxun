@@ -50,6 +50,47 @@ class CentralReporter:
                 "message": str(exc),
             }
 
+    async def report_event(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if not self.base_url:
+            return {
+                "status": "disabled",
+                "message": "CENTRAL_AGENT_URL is empty; skipping upload.",
+            }
+
+        url = f"{self.base_url}/api/v1/events"
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                response = await client.post(url, json=payload)
+            response.raise_for_status()
+            body = response.json()
+            return {
+                "status": body.get("status", "stored"),
+                "event_id": body.get("event_id"),
+                "case_id": body.get("case_id"),
+                "edge_id": body.get("edge_id"),
+                "reported_at": body.get("reported_at"),
+                "received_at": body.get("received_at"),
+            }
+        except httpx.HTTPStatusError as exc:
+            message = _extract_central_message(exc.response)
+            if exc.response.status_code == 409:
+                return {
+                    "status": "conflict",
+                    "error_code": "EVENT_ID_CONFLICT",
+                    "message": message,
+                }
+            return {
+                "status": "failed",
+                "error_code": "CENTRAL_EVENT_UPLOAD_FAILED",
+                "message": message,
+            }
+        except Exception as exc:  # pragma: no cover - defensive best-effort handling
+            return {
+                "status": "failed",
+                "error_code": "CENTRAL_EVENT_UPLOAD_FAILED",
+                "message": str(exc),
+            }
+
 
 def _extract_central_message(response: httpx.Response) -> str:
     default = f"central-agent returned HTTP {response.status_code}"
