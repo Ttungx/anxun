@@ -83,10 +83,21 @@ class ReviewLoop:
         available_levels = self._normalize_levels(retrieval_handle.get("available_levels", []))
         evidence_id = retrieval_handle.get("evidence_id")
         retrieval_ready = isinstance(evidence_id, str) and bool(evidence_id.strip()) and bool(available_levels)
+        context_already_pending = False
+        if retrieval_ready:
+            context_already_pending = self._context_request_is_pending(
+                case_id=case_id,
+                event_id=primary_event["event_id"],
+                evidence_id=evidence_id.strip(),
+            )
 
-        if retrieval_ready and self._should_request_context(
+        if (
+            retrieval_ready
+            and not context_already_pending
+            and self._should_request_context(
             edge_label=edge_label,
             event_payload=event_payload,
+            )
         ):
             context = await self._request_more_context(
                 case_id=case_id,
@@ -117,7 +128,7 @@ class ReviewLoop:
             correlation=correlation,
         )
 
-        if analysis.get("requires_more_context") and retrieval_ready:
+        if analysis.get("requires_more_context") and retrieval_ready and not context_already_pending:
             context = await self._request_more_context(
                 case_id=case_id,
                 primary_event=primary_event,
@@ -200,6 +211,50 @@ class ReviewLoop:
             return True
         lightweight = event_payload.get("lightweight_evidence", {})
         return self._is_evidence_thin(lightweight)
+
+    def _context_request_is_pending(
+        self,
+        *,
+        case_id: str,
+        event_id: str,
+        evidence_id: str,
+    ) -> bool:
+        timeline_provider = getattr(self.store, "list_case_timeline", None)
+        if not callable(timeline_provider):
+            return False
+
+        try:
+            timeline = timeline_provider(case_id, limit=200)
+        except TypeError:
+            timeline = timeline_provider(case_id)
+        except Exception:
+            return False
+        if not isinstance(timeline, list):
+            return False
+
+        latest_matching_request_index: int | None = None
+        for index, entry in enumerate(timeline):
+            if not isinstance(entry, dict):
+                continue
+            if entry.get("entry_type") != "context_requested":
+                continue
+            payload = entry.get("payload")
+            if not isinstance(payload, dict):
+                continue
+            if payload.get("event_id") == event_id and payload.get("evidence_id") == evidence_id:
+                latest_matching_request_index = index
+
+        if latest_matching_request_index is None:
+            return False
+
+        # Stop repeated requests until something new is ingested/attached for the case.
+        for entry in timeline[latest_matching_request_index + 1 :]:
+            if not isinstance(entry, dict):
+                continue
+            entry_type = entry.get("entry_type")
+            if entry_type in {"event_ingested", "context_received", "context_attached"}:
+                return False
+        return True
 
     def _is_evidence_thin(self, lightweight_evidence: Any) -> bool:
         if not isinstance(lightweight_evidence, dict):

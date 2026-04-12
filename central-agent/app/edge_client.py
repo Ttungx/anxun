@@ -1,23 +1,28 @@
 from __future__ import annotations
 
+import json
 import os
+import re
 from typing import Any
+from urllib.parse import quote, urlparse
 
 import httpx
 from fastapi import HTTPException
 
+SAFE_EDGE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
 
 class EdgeClient:
-    def __init__(self, timeout_seconds: float | None = None) -> None:
+    def __init__(
+        self,
+        timeout_seconds: float | None = None,
+        edge_url_map: dict[str, str] | None = None,
+    ) -> None:
         configured_timeout = timeout_seconds
         if configured_timeout is None:
             configured_timeout = float(os.getenv("EDGE_CLIENT_TIMEOUT_SECONDS", "10"))
         self.timeout_seconds = configured_timeout
-        self.context_url_template = (
-            os.getenv("EDGE_CONTEXT_URL_TEMPLATE", "http://{edge_id}:8002/api/v1/events/{event_id}/context")
-            .strip()
-            or "http://{edge_id}:8002/api/v1/events/{event_id}/context"
-        )
+        self.edge_url_map = self._load_edge_url_map(edge_url_map)
 
     async def request_context(
         self,
@@ -27,15 +32,59 @@ class EdgeClient:
         evidence_id: str,
         level: str,
     ) -> dict[str, Any]:
-        url = self.context_url_template.format(edge_id=edge_id, event_id=event_id)
+        safe_edge_id = self._validate_edge_id(edge_id)
+        safe_event_id = self._validate_token(event_id, field_name="event_id")
+        safe_evidence_id = self._validate_token(evidence_id, field_name="evidence_id")
+        safe_level = self._validate_token(level, field_name="level")
+
+        base_url = self.edge_url_map.get(safe_edge_id)
+        if not base_url:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error_code": "EDGE_CONTEXT_UNMAPPED_EDGE",
+                    "message": f"edge_id `{safe_edge_id}` is not mapped in EDGE_CONTEXT_URL_MAP.",
+                },
+            )
+
+        context_url = f"{base_url}/api/v1/events/{quote(safe_event_id, safe='')}/context"
+        try:
+            body = await self._fetch_json(
+                context_url,
+                params={"evidence_id": safe_evidence_id, "level": safe_level},
+                edge_id=safe_edge_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error_code": "EDGE_CONTEXT_INVALID_RESPONSE",
+                    "message": f"Edge `{safe_edge_id}` returned non-JSON context payload.",
+                },
+            ) from exc
+
+        if not isinstance(body, dict):
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error_code": "EDGE_CONTEXT_INVALID_RESPONSE",
+                    "message": f"Edge `{safe_edge_id}` returned an invalid context document.",
+                },
+            )
+        return body
+
+    async def _fetch_json(
+        self,
+        url: str,
+        *,
+        params: dict[str, str],
+        edge_id: str,
+    ) -> Any:
         try:
             async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                response = await client.get(
-                    url,
-                    params={"evidence_id": evidence_id, "level": level},
-                )
+                response = await client.get(url, params=params)
                 response.raise_for_status()
-                body = response.json()
+                return response.json()
         except httpx.HTTPStatusError as exc:
             raise HTTPException(
                 status_code=503,
@@ -53,11 +102,88 @@ class EdgeClient:
                 },
             ) from exc
 
-        if not isinstance(body, dict):
-            return {
-                "event_id": event_id,
-                "evidence_id": evidence_id,
-                "level": level,
-                "payload": {},
-            }
-        return body
+    def _load_edge_url_map(self, edge_url_map: dict[str, str] | None) -> dict[str, str]:
+        raw_map: Any = edge_url_map
+        if raw_map is None:
+            serialized = os.getenv("EDGE_CONTEXT_URL_MAP", "{}").strip() or "{}"
+            try:
+                raw_map = json.loads(serialized)
+            except json.JSONDecodeError:
+                raw_map = {}
+        if not isinstance(raw_map, dict):
+            return {}
+
+        normalized: dict[str, str] = {}
+        for raw_edge_id, raw_base_url in raw_map.items():
+            if not isinstance(raw_edge_id, str) or not isinstance(raw_base_url, str):
+                continue
+            edge_id = raw_edge_id.strip()
+            base_url = raw_base_url.strip()
+            if not SAFE_EDGE_ID_RE.fullmatch(edge_id):
+                continue
+            normalized_url = self._normalize_base_url(base_url)
+            if normalized_url:
+                normalized[edge_id] = normalized_url
+        return normalized
+
+    def _validate_edge_id(self, edge_id: str) -> str:
+        if not isinstance(edge_id, str):
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error_code": "EDGE_CONTEXT_UNSAFE_EDGE_ID",
+                    "message": "edge_id must be a string.",
+                },
+            )
+        normalized = edge_id.strip()
+        if not SAFE_EDGE_ID_RE.fullmatch(normalized):
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error_code": "EDGE_CONTEXT_UNSAFE_EDGE_ID",
+                    "message": f"edge_id `{edge_id}` does not match the safe edge identifier policy.",
+                },
+            )
+        return normalized
+
+    def _validate_token(self, value: str, *, field_name: str) -> str:
+        if not isinstance(value, str):
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error_code": "EDGE_CONTEXT_INVALID_ARGUMENT",
+                    "message": f"{field_name} must be a string.",
+                },
+            )
+        normalized = value.strip()
+        if not normalized:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error_code": "EDGE_CONTEXT_INVALID_ARGUMENT",
+                    "message": f"{field_name} must not be empty.",
+                },
+            )
+        if any(character in normalized for character in ("/", "?", "#", "&")):
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error_code": "EDGE_CONTEXT_INVALID_ARGUMENT",
+                    "message": f"{field_name} contains unsupported URL characters.",
+                },
+            )
+        return normalized
+
+    def _normalize_base_url(self, candidate: str) -> str | None:
+        parsed = urlparse(candidate)
+        if parsed.scheme not in {"http", "https"}:
+            return None
+        if not parsed.netloc:
+            return None
+        if parsed.username or parsed.password:
+            return None
+        if parsed.path not in {"", "/"}:
+            return None
+        if parsed.params or parsed.query or parsed.fragment:
+            return None
+        return f"{parsed.scheme}://{parsed.netloc}".rstrip("/")

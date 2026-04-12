@@ -1,6 +1,9 @@
 import unittest
 from unittest.mock import AsyncMock
 
+from fastapi import HTTPException
+
+from app.edge_client import EdgeClient
 from app.review_loop import ReviewLoop
 
 
@@ -16,7 +19,7 @@ class FakeStore:
         if lightweight_evidence is None:
             lightweight_evidence = {"key_tokens": ["dns"]}
         self.corrections: list[dict] = []
-        self.timeline: list[tuple[str, dict]] = []
+        self.timeline: list[dict] = []
         self.resolve_calls: list[dict] = []
         self._case = {
             "case_id": "case-001",
@@ -56,7 +59,10 @@ class FakeStore:
         return {"case_id": case_id, "peer_edges": ["edge-b"], "event_count": len(self._events)}
 
     def append_timeline_entry(self, case_id: str, entry_type: str, payload: dict) -> None:
-        self.timeline.append((entry_type, payload))
+        self.timeline.append({"entry_type": entry_type, "payload": payload})
+
+    def list_case_timeline(self, case_id: str, limit: int = 100) -> list[dict]:
+        return list(self.timeline[-limit:])
 
     def resolve_case(
         self,
@@ -110,7 +116,7 @@ class ReviewLoopTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["decision"], "request_more_context")
         edge_client.request_context.assert_awaited_once()
         llm_client.analyze.assert_not_awaited()
-        self.assertEqual(store.timeline[-1][0], "context_requested")
+        self.assertEqual(store.timeline[-1]["entry_type"], "context_requested")
         self.assertEqual(store.resolve_calls, [])
 
     async def test_review_writes_correction_when_central_changes_label(self):
@@ -142,3 +148,83 @@ class ReviewLoopTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["final_label"], "C2")
         self.assertEqual(store.resolve_calls[-1]["final_label"], "C2")
         self.assertEqual(store.corrections[-1]["central_label"], "C2")
+
+    async def test_review_does_not_repeat_context_request_without_new_events(self):
+        store = FakeStore(
+            event_edge_label="Botnet",
+            edge_confidence=0.88,
+            lightweight_evidence={"key_tokens": ["dns"]},
+            available_levels=["summary_plus"],
+        )
+        edge_client = AsyncMock()
+        edge_client.request_context.return_value = {
+            "status": "requested",
+            "level": "summary_plus",
+            "event_id": "event-001",
+        }
+        llm_client = AsyncMock()
+        llm_client.analyze = AsyncMock(
+            return_value={
+                "provider_response_id": "resp-case",
+                "model": "mock-case-model",
+                "analysis": {
+                    "final_label": "Botnet",
+                    "confidence": 0.9,
+                    "reason": "No additional context arrived; keep current label.",
+                },
+            }
+        )
+        loop = ReviewLoop(store=store, llm_client=llm_client, edge_client=edge_client)
+
+        first = await loop.review_case("case-001")
+        second = await loop.review_case("case-001")
+
+        self.assertEqual(first["decision"], "request_more_context")
+        self.assertEqual(second["decision"], "confirm")
+        self.assertEqual(edge_client.request_context.await_count, 1)
+        llm_client.analyze.assert_awaited_once()
+
+
+class EdgeClientTests(unittest.IsolatedAsyncioTestCase):
+    async def test_request_context_rejects_unmapped_edge_id(self):
+        client = EdgeClient(edge_url_map={"edge-a": "http://edge-a:8002"})
+
+        with self.assertRaises(HTTPException) as exc:
+            await client.request_context(
+                edge_id="edge-b",
+                event_id="event-001",
+                evidence_id="evidence-001",
+                level="summary_plus",
+            )
+
+        self.assertEqual(exc.exception.status_code, 400)
+        self.assertEqual(exc.exception.detail["error_code"], "EDGE_CONTEXT_UNMAPPED_EDGE")
+
+    async def test_request_context_rejects_unsafe_edge_id(self):
+        client = EdgeClient(edge_url_map={"edge-a": "http://edge-a:8002"})
+
+        with self.assertRaises(HTTPException) as exc:
+            await client.request_context(
+                edge_id="edge-a.local",
+                event_id="event-001",
+                evidence_id="evidence-001",
+                level="summary_plus",
+            )
+
+        self.assertEqual(exc.exception.status_code, 400)
+        self.assertEqual(exc.exception.detail["error_code"], "EDGE_CONTEXT_UNSAFE_EDGE_ID")
+
+    async def test_request_context_handles_non_json_responses_as_structured_failure(self):
+        client = EdgeClient(edge_url_map={"edge-a": "http://edge-a:8002"})
+        client._fetch_json = AsyncMock(side_effect=ValueError("invalid-json"))
+
+        with self.assertRaises(HTTPException) as exc:
+            await client.request_context(
+                edge_id="edge-a",
+                event_id="event-001",
+                evidence_id="evidence-001",
+                level="summary_plus",
+            )
+
+        self.assertEqual(exc.exception.status_code, 503)
+        self.assertEqual(exc.exception.detail["error_code"], "EDGE_CONTEXT_INVALID_RESPONSE")
