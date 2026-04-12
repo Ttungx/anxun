@@ -7,6 +7,7 @@ from pathlib import Path
 CENTRAL_DIR = Path(__file__).resolve().parents[1]
 EDGE_DIR = CENTRAL_DIR.parents[0] / "edge-agent"
 CENTRAL_APP_DIR = CENTRAL_DIR / "app"
+DOCS_DIR = CENTRAL_DIR.parents[0] / "docs"
 
 
 def load_package_module(package_name: str, package_dir: Path, module_name: str):
@@ -230,3 +231,53 @@ class ContractGovernanceTests(unittest.TestCase):
         self.assertEqual(model.central_label, "C2")
         self.assertEqual(model.review_status, "confirmed")
         self.assertEqual(model.model_versions["central"], "central-v1")
+
+    def test_architecture_doc_describes_event_package_and_dual_loops(self):
+        text = (DOCS_DIR / "design-docs" / "architecture.md").read_text(encoding="utf-8")
+        lowered = text.lower()
+
+        self.assertIn("event package", lowered)
+        self.assertIn("retrieval handle", lowered)
+        self.assertIn("ingest", lowered)
+        self.assertIn("triage", lowered)
+        self.assertIn("investigation", lowered)
+        self.assertIn("resolution", lowered)
+        self.assertIn("sense", lowered)
+        self.assertIn("assess", lowered)
+        self.assertIn("cache", lowered)
+        self.assertIn("act", lowered)
+
+    def test_api_spec_mentions_case_collaboration_and_training_rule(self):
+        text = (DOCS_DIR / "references" / "api_specs.md").read_text(encoding="utf-8")
+        lowered = text.lower()
+
+        self.assertIn("/api/v1/events", text)
+        self.assertIn("/api/v1/cases", text)
+        self.assertIn("/api/v1/cases/{case_id}", text)
+        self.assertIn("/api/v1/cases/{case_id}/review", text)
+        self.assertIn("/api/v1/events/{event_id}/context", text)
+        self.assertIn("/api/v1/actions", text)
+        self.assertIn("correction record", lowered)
+        self.assertIn("training deferred", lowered)
+        self.assertIn("export reserved", lowered)
+
+    def test_deployment_doc_mentions_cache_ttl_connectivity_and_retention(self):
+        text = (DOCS_DIR / "references" / "deployment.md").read_text(encoding="utf-8")
+        lowered = text.lower()
+
+        self.assertIn("EVIDENCE_CACHE_TTL_SECONDS", text)
+        self.assertIn("central-to-edge", lowered)
+        self.assertIn("cases", lowered)
+        self.assertIn("corrections", lowered)
+        self.assertIn("backup", lowered)
+        self.assertIn("retention", lowered)
+
+    def test_active_plan_mentions_case_collaboration_and_training_deferred(self):
+        text = (DOCS_DIR / "exec-plans" / "active-plan.md").read_text(encoding="utf-8")
+        lowered = text.lower()
+
+        self.assertIn("case", lowered)
+        self.assertIn("retrieval", lowered)
+        self.assertIn("console", lowered)
+        self.assertIn("training", lowered)
+        self.assertIn("deferred", lowered)
