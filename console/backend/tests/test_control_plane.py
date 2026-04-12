@@ -1,4 +1,5 @@
 import importlib
+import logging
 import sys
 import unittest
 from pathlib import Path
@@ -316,3 +317,31 @@ class CentralArchiveMappingTests(unittest.TestCase):
             result["meta"]["central_reporting"]["central_report_id"],
             "edge1-report-001",
         )
+
+    def test_list_cases_accepts_top_level_list_payload(self):
+        client = central_client.CentralAgentClient("http://central-agent:8003", logging.getLogger("test"))
+        payload = [
+            {
+                "case_id": "case-001",
+                "status": "investigating",
+            }
+        ]
+
+        with patch.object(client, "_get", return_value=payload):
+            cases = client.list_cases()
+
+        self.assertEqual(cases, payload)
+
+    def test_list_corrections_accepts_top_level_list_payload(self):
+        client = central_client.CentralAgentClient("http://central-agent:8003", logging.getLogger("test"))
+        payload = [
+            {
+                "record_id": "corr-001",
+                "case_id": "case-001",
+            }
+        ]
+
+        with patch.object(client, "_get", return_value=payload):
+            corrections = client.list_corrections()
+
+        self.assertEqual(corrections, payload)

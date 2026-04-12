@@ -278,14 +278,31 @@ describe('App', () => {
         flow_id: 'flow-001',
         edge_label: 'Botnet',
         edge_confidence: 0.76,
-        central_label: 'C2',
+        central_label: 'C2-old',
         central_confidence: 0.91,
         correction_reason: 'Cross-edge evidence contradicts local label',
         initial_evidence_summary: {},
         retrieved_context_summary: {},
         model_versions: {},
         review_status: 'confirmed',
-        created_at: '2026-04-07T09:06:00Z',
+        created_at: '2026-04-07T09:05:00Z',
+      },
+      {
+        record_id: 'corr-002',
+        case_id: 'case-001',
+        event_id: 'event-001',
+        edge_id: 'edge1',
+        flow_id: 'flow-001',
+        edge_label: 'Botnet',
+        edge_confidence: 0.76,
+        central_label: 'C2-latest',
+        central_confidence: 0.95,
+        correction_reason: 'Cross-edge evidence confirms newer correction',
+        initial_evidence_summary: {},
+        retrieved_context_summary: {},
+        model_versions: {},
+        review_status: 'confirmed',
+        created_at: '2026-04-07T09:08:00Z',
       },
     ])
 
@@ -293,7 +310,8 @@ describe('App', () => {
 
     expect(await screen.findByText(/case-001/)).toBeInTheDocument()
     expect(await screen.findByText(/request_more_context/)).toBeInTheDocument()
-    expect(await screen.findByText('纠错记录 1')).toBeInTheDocument()
+    expect(await screen.findByText('纠错记录 2')).toBeInTheDocument()
+    expect(await screen.findByText('最近纠错标签: C2-latest')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '刷新并触发复核' }))
 
@@ -301,6 +319,67 @@ describe('App', () => {
       expect(client.triggerCaseReview).toHaveBeenCalledWith('case-001')
       expect(client.getCase).toHaveBeenCalledWith('case-001')
     })
+  })
+
+  it('keeps case rows visible while selected case detail is loading', async () => {
+    const secondCaseLoad = createDeferred<Awaited<ReturnType<typeof client.getCase>>>()
+
+    vi.mocked(client.getCases).mockResolvedValue([
+      {
+        case_id: 'case-001',
+        primary_event_id: 'event-001',
+        status: 'investigating',
+        priority: 'high',
+        edge_ids: ['edge1'],
+        opened_at: '2026-04-07T09:00:00Z',
+        updated_at: '2026-04-07T09:05:00Z',
+        final_label: null,
+        final_confidence: null,
+        resolution_reason: null,
+      },
+      {
+        case_id: 'case-002',
+        primary_event_id: 'event-002',
+        status: 'awaiting_context',
+        priority: 'medium',
+        edge_ids: ['edge2'],
+        opened_at: '2026-04-07T09:01:00Z',
+        updated_at: '2026-04-07T09:06:00Z',
+        final_label: null,
+        final_confidence: null,
+        resolution_reason: null,
+      },
+    ])
+
+    vi.mocked(client.getCase)
+      .mockResolvedValueOnce({
+        case_id: 'case-001',
+        primary_event_id: 'event-001',
+        status: 'investigating',
+        priority: 'high',
+        edge_ids: ['edge1'],
+        opened_at: '2026-04-07T09:00:00Z',
+        updated_at: '2026-04-07T09:05:00Z',
+        final_label: null,
+        final_confidence: null,
+        resolution_reason: null,
+        correlation_summary: {},
+        events: [],
+        timeline: [],
+        review: { decision: 'request_more_context' },
+      })
+      .mockReturnValueOnce(secondCaseLoad.promise)
+
+    render(<App />)
+
+    expect(await screen.findByRole('button', { name: /case-001/i })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /case-002/i })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /case-002/i }))
+
+    expect(await screen.findByText('案件加载中...')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /case-001/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /case-002/i })).toBeInTheDocument()
   })
 
   it('loads the control plane, selects an edge, and supports manual analyses', async () => {

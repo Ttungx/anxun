@@ -462,6 +462,7 @@ export default function App() {
     let cancelled = false
     setCaseDetailLoading(true)
     setCaseDetailError(null)
+    setSelectedCase(null)
 
     void getCase(selectedCaseId)
       .then((caseDetail) => {
@@ -815,7 +816,8 @@ export default function App() {
                 selectedCaseId={selectedCaseId}
                 selectedCase={selectedCase}
                 corrections={corrections}
-                loading={casesLoading || (!!selectedCaseId && caseDetailLoading)}
+                listLoading={casesLoading}
+                detailLoading={!!selectedCaseId && caseDetailLoading}
                 error={casesError ?? caseDetailError}
                 reviewBusy={caseReviewBusy}
                 onSelectCase={setSelectedCaseId}
