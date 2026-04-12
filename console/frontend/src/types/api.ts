@@ -137,3 +137,58 @@ export interface NetworkAnalysisResult {
   summary: NetworkAnalysisSummary
   edges: NetworkAnalysisEdge[]
 }
+
+export interface CaseReviewDecision {
+  decision?: string | null
+  final_label?: string | null
+  final_confidence?: number | null
+  reason?: string | null
+  context?: Record<string, unknown> | null
+}
+
+export interface CaseSummary {
+  case_id: string
+  primary_event_id: string
+  status: string
+  priority: string
+  edge_ids: string[]
+  opened_at: string
+  updated_at: string
+  final_label: string | null
+  final_confidence: number | null
+  resolution_reason: string | null
+}
+
+export interface CaseDetail extends CaseSummary {
+  correlation_summary: Record<string, unknown>
+  events: Array<Record<string, unknown>>
+  timeline: Array<Record<string, unknown>>
+  review: CaseReviewDecision
+}
+
+export interface CorrectionRecord {
+  record_id: string
+  case_id: string
+  event_id: string
+  edge_id: string
+  flow_id: string
+  edge_label: string
+  edge_confidence: number | null
+  central_label: string
+  central_confidence: number | null
+  correction_reason: string
+  initial_evidence_summary: Record<string, unknown>
+  retrieved_context_summary: Record<string, unknown>
+  model_versions: Record<string, unknown>
+  review_status: string
+  created_at: string
+}
+
+export interface CaseReviewResult {
+  case_id: string
+  decision: string
+  final_label: string | null
+  final_confidence: number | null
+  reason: string | null
+  context: Record<string, unknown>
+}

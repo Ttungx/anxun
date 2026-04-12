@@ -1,4 +1,8 @@
 import type {
+  CaseDetail,
+  CaseReviewResult,
+  CaseSummary,
+  CorrectionRecord,
   DemoSample,
   DetectionResponse,
   EdgeReportHistoryItem,
@@ -127,6 +131,50 @@ export async function startNetworkAnalysis(): Promise<NetworkAnalysisResult> {
   if (!response.ok) {
     const error = await response.json().catch(() => ({ detail: 'Network analysis failed' }))
     throw new Error(error.detail || 'Network analysis failed')
+  }
+
+  return response.json()
+}
+
+export async function getCases(): Promise<CaseSummary[]> {
+  const response = await fetch(`${API_BASE}/cases`)
+
+  if (!response.ok) {
+    throw new Error('Case list unavailable')
+  }
+
+  return response.json()
+}
+
+export async function getCase(caseId: string): Promise<CaseDetail> {
+  const response = await fetch(`${API_BASE}/cases/${caseId}`)
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: 'Case detail unavailable' }))
+    throw new Error(error.detail || 'Case detail unavailable')
+  }
+
+  return response.json()
+}
+
+export async function triggerCaseReview(caseId: string): Promise<CaseReviewResult> {
+  const response = await fetch(`${API_BASE}/cases/${caseId}/review`, {
+    method: 'POST',
+  })
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: 'Case review failed' }))
+    throw new Error(error.detail || 'Case review failed')
+  }
+
+  return response.json()
+}
+
+export async function getCorrections(): Promise<CorrectionRecord[]> {
+  const response = await fetch(`${API_BASE}/corrections`)
+
+  if (!response.ok) {
+    throw new Error('Corrections unavailable')
   }
 
   return response.json()

@@ -192,6 +192,58 @@ class CentralAgentClient:
             self.logger.warning("central-agent unavailable for network analysis, using fallback data: %s", exc)
             return build_mock_network_analysis()
 
+    def list_cases(self) -> List[Dict[str, Any]]:
+        try:
+            payload = self._get("/api/v1/cases")
+            return payload.get("cases", []) if isinstance(payload, dict) else []
+        except requests.RequestException as exc:
+            self.logger.warning("central-agent unavailable for case inventory: %s", exc)
+            return []
+
+    def get_case(self, case_id: str) -> Dict[str, Any]:
+        try:
+            return self._get(f"/api/v1/cases/{case_id}")
+        except requests.RequestException as exc:
+            self.logger.warning("central-agent unavailable for case detail %s: %s", case_id, exc)
+            return {
+                "case_id": case_id,
+                "primary_event_id": "",
+                "status": "unavailable",
+                "priority": "unknown",
+                "edge_ids": [],
+                "opened_at": utc_now_iso(),
+                "updated_at": utc_now_iso(),
+                "final_label": None,
+                "final_confidence": None,
+                "resolution_reason": "central-agent unavailable",
+                "correlation_summary": {},
+                "events": [],
+                "timeline": [],
+                "review": {"decision": "unavailable"},
+            }
+
+    def trigger_case_review(self, case_id: str) -> Dict[str, Any]:
+        try:
+            return self._post(f"/api/v1/cases/{case_id}/review")
+        except requests.RequestException as exc:
+            self.logger.warning("central-agent unavailable for case review %s: %s", case_id, exc)
+            return {
+                "case_id": case_id,
+                "decision": "unavailable",
+                "final_label": None,
+                "final_confidence": None,
+                "reason": "central-agent unavailable",
+                "context": {},
+            }
+
+    def list_corrections(self) -> List[Dict[str, Any]]:
+        try:
+            payload = self._get("/api/v1/corrections")
+            return payload.get("records", []) if isinstance(payload, dict) else []
+        except requests.RequestException as exc:
+            self.logger.warning("central-agent unavailable for correction list: %s", exc)
+            return []
+
 
 def build_display_name(edge_id: str) -> str:
     return edge_id.replace("_", " ").replace("-", " ").strip().title()

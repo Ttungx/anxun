@@ -400,6 +400,26 @@ async def analyze_network() -> Dict[str, Any]:
     return central_agent_client.analyze_network()
 
 
+@app.get("/api/cases")
+async def get_cases() -> List[Dict[str, Any]]:
+    return central_agent_client.list_cases()
+
+
+@app.get("/api/cases/{case_id}")
+async def get_case(case_id: str) -> Dict[str, Any]:
+    return central_agent_client.get_case(case_id)
+
+
+@app.post("/api/cases/{case_id}/review")
+async def review_case(case_id: str) -> Dict[str, Any]:
+    return central_agent_client.trigger_case_review(case_id)
+
+
+@app.get("/api/corrections")
+async def get_corrections() -> List[Dict[str, Any]]:
+    return central_agent_client.list_corrections()
+
+
 @app.post("/api/detect", response_model=DetectionResponse)
 async def detect_pcap(
     background_tasks: BackgroundTasks,

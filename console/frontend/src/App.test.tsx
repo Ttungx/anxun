@@ -14,6 +14,10 @@ vi.mock('./api/client', () => ({
   getLatestEdgeReport: vi.fn(),
   startEdgeAnalysis: vi.fn(),
   startNetworkAnalysis: vi.fn(),
+  getCases: vi.fn(),
+  getCase: vi.fn(),
+  triggerCaseReview: vi.fn(),
+  getCorrections: vi.fn(),
 }))
 
 function createDeferred<T>() {
@@ -218,9 +222,87 @@ beforeEach(() => {
       },
     ],
   })
+  vi.mocked(client.getCases).mockResolvedValue([])
+  vi.mocked(client.getCase).mockRejectedValue(new Error('case not found'))
+  vi.mocked(client.triggerCaseReview).mockResolvedValue({
+    case_id: 'case-001',
+    decision: 'request_more_context',
+    final_label: null,
+    final_confidence: null,
+    reason: 'Need correlated context',
+    context: {},
+  })
+  vi.mocked(client.getCorrections).mockResolvedValue([])
 })
 
 describe('App', () => {
+  it('renders case review visibility and allows triggering review refresh', async () => {
+    vi.mocked(client.getCases).mockResolvedValue([
+      {
+        case_id: 'case-001',
+        primary_event_id: 'event-001',
+        status: 'investigating',
+        priority: 'high',
+        edge_ids: ['edge1'],
+        opened_at: '2026-04-07T09:00:00Z',
+        updated_at: '2026-04-07T09:05:00Z',
+        final_label: null,
+        final_confidence: null,
+        resolution_reason: null,
+      },
+    ])
+    vi.mocked(client.getCase).mockResolvedValue({
+      case_id: 'case-001',
+      primary_event_id: 'event-001',
+      status: 'investigating',
+      priority: 'high',
+      edge_ids: ['edge1'],
+      opened_at: '2026-04-07T09:00:00Z',
+      updated_at: '2026-04-07T09:05:00Z',
+      final_label: null,
+      final_confidence: null,
+      resolution_reason: null,
+      correlation_summary: {},
+      events: [],
+      timeline: [],
+      review: {
+        decision: 'request_more_context',
+      },
+    })
+    vi.mocked(client.getCorrections).mockResolvedValue([
+      {
+        record_id: 'corr-001',
+        case_id: 'case-001',
+        event_id: 'event-001',
+        edge_id: 'edge1',
+        flow_id: 'flow-001',
+        edge_label: 'Botnet',
+        edge_confidence: 0.76,
+        central_label: 'C2',
+        central_confidence: 0.91,
+        correction_reason: 'Cross-edge evidence contradicts local label',
+        initial_evidence_summary: {},
+        retrieved_context_summary: {},
+        model_versions: {},
+        review_status: 'confirmed',
+        created_at: '2026-04-07T09:06:00Z',
+      },
+    ])
+
+    render(<App />)
+
+    expect(await screen.findByText(/case-001/)).toBeInTheDocument()
+    expect(await screen.findByText(/request_more_context/)).toBeInTheDocument()
+    expect(await screen.findByText('纠错记录 1')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新并触发复核' }))
+
+    await waitFor(() => {
+      expect(client.triggerCaseReview).toHaveBeenCalledWith('case-001')
+      expect(client.getCase).toHaveBeenCalledWith('case-001')
+    })
+  })
+
   it('loads the control plane, selects an edge, and supports manual analyses', async () => {
     render(<App />)
 
