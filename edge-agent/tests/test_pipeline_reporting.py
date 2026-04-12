@@ -236,6 +236,54 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
             await main.execute_action({"action_type": "unsupported"})
         self.assertEqual(ctx.exception.status_code, 400)
 
+    async def test_attach_central_reporting_uses_runtime_cache_ttl_in_event_package(self):
+        task = main.Task(task_id="task-ttl", pcap_size=256)
+        task.result = {
+            "meta": {"timestamp": "2026-04-12T10:00:00Z"},
+            "statistics": {},
+            "threats": [{"id": "threat-001", "classification": {"primary_label": "Botnet"}}],
+            "metrics": {"json_output_size_bytes": 0},
+        }
+        reporter_mock = AsyncMock(return_value={"status": "stored"})
+        original_ttl = main.evidence_cache.default_ttl_seconds
+        main.evidence_cache.default_ttl_seconds = 321
+
+        try:
+            with patch.object(main.central_reporter, "report_event", reporter_mock):
+                await main.attach_central_reporting(task)
+        finally:
+            main.evidence_cache.default_ttl_seconds = original_ttl
+
+        payload = reporter_mock.await_args.args[0]
+        self.assertEqual(payload["event"]["retrieval_handle"]["cache_ttl_seconds"], 321)
+
+    async def test_attach_central_reporting_handles_malformed_first_threat(self):
+        task = main.Task(task_id="task-malformed", pcap_size=256)
+        task.result = {
+            "meta": {"timestamp": "2026-04-12T10:00:00Z"},
+            "statistics": {},
+            "threats": ["bad-threat", {"id": "threat-002"}],
+            "metrics": {"json_output_size_bytes": 0},
+        }
+        reporter_mock = AsyncMock(return_value={"status": "stored"})
+
+        with patch.object(main.central_reporter, "report_event", reporter_mock):
+            status = await main.attach_central_reporting(task)
+
+        self.assertEqual(status["status"], "stored")
+        payload = reporter_mock.await_args.args[0]
+        self.assertEqual(payload["flow_id"], "flow-task-malformed")
+
+    async def test_edge_context_endpoint_rejects_invalid_level(self):
+        with self.assertRaises(main.HTTPException) as ctx:
+            await main.get_event_context("event-001", "invalid", "evidence-001")
+        self.assertEqual(ctx.exception.status_code, 400)
+
+    async def test_edge_context_endpoint_returns_404_for_missing_evidence(self):
+        with self.assertRaises(main.HTTPException) as ctx:
+            await main.get_event_context("event-404", "summary_plus", "evidence-404")
+        self.assertEqual(ctx.exception.status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()

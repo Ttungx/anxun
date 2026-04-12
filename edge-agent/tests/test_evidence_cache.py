@@ -75,3 +75,29 @@ def test_cache_rejects_unknown_level():
 
     with pytest.raises(ValueError):
         cache.get("event-001", "evidence-001", level="unknown")
+
+
+def test_cache_put_sweeps_other_expired_entries():
+    now = {"value": 1000.0}
+    cache = EvidenceCache(default_ttl_seconds=10, time_source=lambda: now["value"])
+    cache.put(
+        event_id="event-001",
+        evidence_id="evidence-001",
+        summary={},
+        evidence={},
+        correlated_flows=[],
+        raw_window=None,
+    )
+
+    now["value"] += 11
+    cache.put(
+        event_id="event-002",
+        evidence_id="evidence-002",
+        summary={},
+        evidence={},
+        correlated_flows=[],
+        raw_window=None,
+    )
+
+    assert ("event-001", "evidence-001") not in cache._items
+    assert ("event-002", "evidence-002") in cache._items

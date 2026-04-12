@@ -327,7 +327,9 @@ async def attach_central_reporting(task: Task) -> dict[str, Any]:
 
     meta = task.result.setdefault("meta", {})
     threats = task.result.get("threats") or []
-    primary_threat = threats[0] if threats else {}
+    primary_threat: dict[str, Any] = {}
+    if threats and isinstance(threats[0], dict):
+        primary_threat = threats[0]
     flow_id = str(primary_threat.get("id") or f"flow-{task.task_id}")
     event_id = str(meta.get("event_id") or f"event-{task.task_id}")
     session_id = str(meta.get("session_id") or task.task_id)
@@ -343,6 +345,9 @@ async def attach_central_reporting(task: Task) -> dict[str, Any]:
         evidence_id=evidence_id,
         available_levels=available_levels,
     )
+    retrieval_handle = event_package.get("event", {}).get("retrieval_handle")
+    if isinstance(retrieval_handle, dict):
+        retrieval_handle["cache_ttl_seconds"] = evidence_cache.default_ttl_seconds
     meta["event_id"] = event_id
     meta["session_id"] = session_id
     meta["evidence_id"] = evidence_id
@@ -796,7 +801,7 @@ async def execute_action(request: dict[str, Any]) -> dict[str, Any]:
             "action_type": action_type,
             "case_id": request.get("case_id"),
             "event_id": request.get("event_id"),
-            "tracking_ttl_seconds": EVIDENCE_CACHE_TTL_SECONDS,
+            "tracking_ttl_seconds": evidence_cache.default_ttl_seconds,
         }
     if action_type == "track_entity":
         return {
