@@ -370,10 +370,14 @@ class ReportStore:
             rows = connection.execute(
                 """
                 SELECT timeline_id, case_id, entry_type, created_at, payload_json
-                FROM case_timeline
-                WHERE case_id = ?
+                FROM (
+                    SELECT timeline_id, case_id, entry_type, created_at, payload_json
+                    FROM case_timeline
+                    WHERE case_id = ?
+                    ORDER BY created_at DESC, timeline_id DESC
+                    LIMIT ?
+                ) recent
                 ORDER BY created_at ASC, timeline_id ASC
-                LIMIT ?
                 """,
                 (case_id, limit),
             ).fetchall()
