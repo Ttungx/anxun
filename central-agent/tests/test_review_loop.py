@@ -1,10 +1,13 @@
 import unittest
+from pathlib import Path
+import tempfile
 from unittest.mock import AsyncMock
 
 from fastapi import HTTPException
 
 from app.edge_client import EdgeClient
 from app.review_loop import ReviewLoop
+from app.storage import ReportStore
 
 
 class FakeStore:
@@ -178,6 +181,71 @@ class ReviewLoopTests(unittest.IsolatedAsyncioTestCase):
 
         first = await loop.review_case("case-001")
         second = await loop.review_case("case-001")
+
+        self.assertEqual(first["decision"], "request_more_context")
+        self.assertEqual(second["decision"], "confirm")
+        self.assertEqual(edge_client.request_context.await_count, 1)
+        llm_client.analyze.assert_awaited_once()
+
+
+class ReviewLoopStoreIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.store = ReportStore(str(Path(self.tmpdir.name) / "central-agent.db"))
+        self.store.initialize()
+        created = self.store.insert_event(
+            {
+                "event_id": "event-001",
+                "edge_id": "edge-a",
+                "flow_id": "flow-001",
+                "session_id": "session-001",
+                "reported_at": "2026-04-12T10:00:00Z",
+                "received_at": "2026-04-12T10:00:00Z",
+                "event": {
+                    "identity": {"flow_id": "flow-001"},
+                    "edge_assessment": {"edge_label": "Botnet", "edge_confidence": 0.9},
+                    "lightweight_evidence": {"key_tokens": ["dns"]},
+                    "retrieval_handle": {
+                        "evidence_id": "evidence-001",
+                        "available_levels": ["summary_plus"],
+                    },
+                },
+            }
+        )
+        self.case_id = created["case_id"]
+        for seq in range(260):
+            self.store.append_timeline_entry(
+                self.case_id,
+                "heartbeat",
+                {"seq": seq},
+            )
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    async def test_long_history_still_prevents_repeated_context_requests(self):
+        edge_client = AsyncMock()
+        edge_client.request_context.return_value = {
+            "status": "requested",
+            "level": "summary_plus",
+            "event_id": "event-001",
+        }
+        llm_client = AsyncMock()
+        llm_client.analyze = AsyncMock(
+            return_value={
+                "provider_response_id": "resp-case",
+                "model": "mock-case-model",
+                "analysis": {
+                    "final_label": "Botnet",
+                    "confidence": 0.93,
+                    "reason": "No new context attached yet; keep current label.",
+                },
+            }
+        )
+        loop = ReviewLoop(store=self.store, llm_client=llm_client, edge_client=edge_client)
+
+        first = await loop.review_case(self.case_id)
+        second = await loop.review_case(self.case_id)
 
         self.assertEqual(first["decision"], "request_more_context")
         self.assertEqual(second["decision"], "confirm")
