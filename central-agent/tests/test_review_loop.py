@@ -5,7 +5,16 @@ from app.review_loop import ReviewLoop
 
 
 class FakeStore:
-    def __init__(self, event_edge_label: str, available_levels: list[str]):
+    def __init__(
+        self,
+        event_edge_label: str,
+        available_levels: list[str],
+        *,
+        edge_confidence: float = 0.76,
+        lightweight_evidence: dict | None = None,
+    ):
+        if lightweight_evidence is None:
+            lightweight_evidence = {"key_tokens": ["dns"]}
         self.corrections: list[dict] = []
         self.timeline: list[tuple[str, dict]] = []
         self.resolve_calls: list[dict] = []
@@ -22,8 +31,11 @@ class FakeStore:
                 "flow_id": "flow-001",
                 "event": {
                     "identity": {"flow_id": "flow-001"},
-                    "edge_assessment": {"edge_label": event_edge_label, "edge_confidence": 0.76},
-                    "lightweight_evidence": {"key_tokens": ["dns"]},
+                    "edge_assessment": {
+                        "edge_label": event_edge_label,
+                        "edge_confidence": edge_confidence,
+                    },
+                    "lightweight_evidence": lightweight_evidence,
                     "retrieval_handle": {
                         "evidence_id": "evidence-001",
                         "available_levels": available_levels,
@@ -76,25 +88,40 @@ class FakeStore:
 
 
 class ReviewLoopTests(unittest.IsolatedAsyncioTestCase):
-    async def test_review_requests_more_context_when_label_is_low_signal(self):
-        store = FakeStore(event_edge_label="Unknown", available_levels=["summary_plus", "correlated_flows"])
+    async def test_review_requests_more_context_when_evidence_is_thin(self):
+        store = FakeStore(
+            event_edge_label="Botnet",
+            edge_confidence=0.94,
+            lightweight_evidence={"key_tokens": ["dns"]},
+            available_levels=["summary_plus", "correlated_flows"],
+        )
         edge_client = AsyncMock()
         edge_client.request_context.return_value = {
             "status": "requested",
             "level": "summary_plus",
             "event_id": "event-001",
         }
-        loop = ReviewLoop(store=store, llm_client=AsyncMock(), edge_client=edge_client)
+        llm_client = AsyncMock()
+        llm_client.analyze = AsyncMock()
+        loop = ReviewLoop(store=store, llm_client=llm_client, edge_client=edge_client)
 
         result = await loop.review_case("case-001")
 
         self.assertEqual(result["decision"], "request_more_context")
         edge_client.request_context.assert_awaited_once()
+        llm_client.analyze.assert_not_awaited()
         self.assertEqual(store.timeline[-1][0], "context_requested")
         self.assertEqual(store.resolve_calls, [])
 
     async def test_review_writes_correction_when_central_changes_label(self):
-        store = FakeStore(event_edge_label="Botnet", available_levels=["summary_plus"])
+        store = FakeStore(
+            event_edge_label="Botnet",
+            available_levels=["summary_plus"],
+            lightweight_evidence={
+                "key_tokens": ["dns", "txt"],
+                "protocol_anomalies": ["beaconing"],
+            },
+        )
         llm_client = AsyncMock()
         llm_client.analyze = AsyncMock(
             return_value={

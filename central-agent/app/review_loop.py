@@ -86,7 +86,6 @@ class ReviewLoop:
 
         if retrieval_ready and self._should_request_context(
             edge_label=edge_label,
-            edge_confidence=edge_assessment.get("edge_confidence"),
             event_payload=event_payload,
         ):
             context = await self._request_more_context(
@@ -195,18 +194,12 @@ class ReviewLoop:
         self,
         *,
         edge_label: str,
-        edge_confidence: Any,
         event_payload: dict[str, Any],
     ) -> bool:
         if edge_label.strip().lower() in LOW_SIGNAL_LABELS:
             return True
         lightweight = event_payload.get("lightweight_evidence", {})
-        thin = self._is_evidence_thin(lightweight)
-        if not thin:
-            return False
-        if isinstance(edge_confidence, (float, int)):
-            return float(edge_confidence) < 0.6
-        return True
+        return self._is_evidence_thin(lightweight)
 
     def _is_evidence_thin(self, lightweight_evidence: Any) -> bool:
         if not isinstance(lightweight_evidence, dict):
