@@ -195,7 +195,10 @@ class CentralAgentClient:
     def list_cases(self) -> List[Dict[str, Any]]:
         try:
             payload = self._get("/api/v1/cases")
-            return payload.get("cases", []) if isinstance(payload, dict) else []
+            if isinstance(payload, dict):
+                cases = payload.get("cases", [])
+                return cases if isinstance(cases, list) else []
+            return payload if isinstance(payload, list) else []
         except requests.RequestException as exc:
             self.logger.warning("central-agent unavailable for case inventory: %s", exc)
             return []
@@ -239,7 +242,10 @@ class CentralAgentClient:
     def list_corrections(self) -> List[Dict[str, Any]]:
         try:
             payload = self._get("/api/v1/corrections")
-            return payload.get("records", []) if isinstance(payload, dict) else []
+            if isinstance(payload, dict):
+                records = payload.get("records", [])
+                return records if isinstance(records, list) else []
+            return payload if isinstance(payload, list) else []
         except requests.RequestException as exc:
             self.logger.warning("central-agent unavailable for correction list: %s", exc)
             return []

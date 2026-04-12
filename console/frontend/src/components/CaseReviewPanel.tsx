@@ -5,7 +5,8 @@ type CaseReviewPanelProps = {
   selectedCaseId: string | null
   selectedCase: CaseDetail | null
   corrections: CorrectionRecord[]
-  loading: boolean
+  listLoading: boolean
+  detailLoading: boolean
   error: string | null
   reviewBusy: boolean
   onSelectCase: (caseId: string) => void
@@ -32,15 +33,21 @@ export function CaseReviewPanel({
   selectedCaseId,
   selectedCase,
   corrections,
-  loading,
+  listLoading,
+  detailLoading,
   error,
   reviewBusy,
   onSelectCase,
   onRefreshReview,
 }: CaseReviewPanelProps) {
-  const selectedCaseCorrections = selectedCase
+  const selectedCaseCorrections = (selectedCase
     ? corrections.filter((record) => record.case_id === selectedCase.case_id)
     : []
+  ).sort((left, right) => {
+    const leftTime = Date.parse(left.created_at)
+    const rightTime = Date.parse(right.created_at)
+    return (Number.isNaN(rightTime) ? 0 : rightTime) - (Number.isNaN(leftTime) ? 0 : leftTime)
+  })
   const latestCorrection = selectedCaseCorrections[0] ?? null
 
   return (
@@ -50,14 +57,13 @@ export function CaseReviewPanel({
         <h3>案件复核</h3>
       </div>
 
-      {loading && <p>案件加载中...</p>}
-      {!loading && error && <p>{error}</p>}
-
-      {!loading && !error && cases.length === 0 && (
+      {error && <p>{error}</p>}
+      {!error && listLoading && cases.length === 0 && <p>案件加载中...</p>}
+      {!error && !listLoading && cases.length === 0 && (
         <p>暂无案件，等待 central-agent 生成 case。</p>
       )}
 
-      {!loading && !error && cases.length > 0 && (
+      {!error && cases.length > 0 && (
         <div>
           <div>
             {cases.map((caseItem) => (
@@ -75,6 +81,7 @@ export function CaseReviewPanel({
 
           {selectedCase ? (
             <div>
+              {detailLoading && <p>案件加载中...</p>}
               <p>案件 ID: {selectedCase.case_id}</p>
               <p>状态: {selectedCase.status}</p>
               <p>最终标签: {formatFinalLabel(selectedCase)}</p>
@@ -90,7 +97,7 @@ export function CaseReviewPanel({
               </button>
             </div>
           ) : (
-            <p>选择一个案件以查看 central-agent 复核状态。</p>
+            <p>{detailLoading ? '案件加载中...' : '选择一个案件以查看 central-agent 复核状态。'}</p>
           )}
         </div>
       )}
