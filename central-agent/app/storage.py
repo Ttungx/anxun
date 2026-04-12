@@ -3,8 +3,12 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
+
+from .models import utc_now_iso
 
 
 class ReportStore:
@@ -30,10 +34,82 @@ class ReportStore:
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_reports_edge_reported_at ON reports(edge_id, reported_at DESC)"
             )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS cases (
+                    case_id TEXT PRIMARY KEY,
+                    primary_event_id TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    priority TEXT NOT NULL,
+                    edge_ids_json TEXT NOT NULL,
+                    opened_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    final_label TEXT,
+                    final_confidence REAL,
+                    resolution_reason TEXT
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS case_events (
+                    event_id TEXT PRIMARY KEY,
+                    case_id TEXT NOT NULL,
+                    edge_id TEXT NOT NULL,
+                    flow_id TEXT NOT NULL,
+                    session_id TEXT NOT NULL,
+                    source TEXT,
+                    reported_at TEXT NOT NULL,
+                    received_at TEXT NOT NULL,
+                    event_json TEXT NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS case_timeline (
+                    timeline_id TEXT PRIMARY KEY,
+                    case_id TEXT NOT NULL,
+                    entry_type TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    payload_json TEXT NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS corrections (
+                    record_id TEXT PRIMARY KEY,
+                    case_id TEXT NOT NULL,
+                    event_id TEXT NOT NULL,
+                    edge_id TEXT NOT NULL,
+                    flow_id TEXT NOT NULL,
+                    edge_label TEXT NOT NULL,
+                    edge_confidence REAL,
+                    central_label TEXT NOT NULL,
+                    central_confidence REAL,
+                    correction_reason TEXT NOT NULL,
+                    initial_evidence_summary_json TEXT NOT NULL,
+                    retrieved_context_summary_json TEXT NOT NULL,
+                    model_versions_json TEXT NOT NULL,
+                    review_status TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_case_events_case_id ON case_events(case_id, reported_at DESC)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_case_timeline_case_id ON case_timeline(case_id, created_at DESC)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_corrections_created_at ON corrections(created_at DESC)"
+            )
             connection.commit()
 
     def insert_report(self, record: dict[str, Any]) -> None:
-        payload_json = json.dumps(record["report"], ensure_ascii=False, sort_keys=True)
+        payload_json = self._encode_json(record["report"])
         with self._lock, self._connect() as connection:
             connection.execute(
                 """
@@ -50,6 +126,259 @@ class ReportStore:
                 ),
             )
             connection.commit()
+
+    def create_case(
+        self,
+        *,
+        edge_ids: list[str],
+        primary_event_id: str,
+        case_id: str | None = None,
+    ) -> str:
+        primary_event = self._validate_identifier(primary_event_id, field_name="primary_event_id")
+        cleaned_edge_ids = self._normalize_edge_ids(edge_ids)
+        if not cleaned_edge_ids:
+            raise ValueError("edge_ids must include at least one value.")
+
+        target_case_id = self._validate_identifier(case_id, field_name="case_id") if case_id else str(uuid4())
+        now = self._normalize_timestamp(utc_now_iso())
+        with self._lock, self._connect() as connection:
+            self._create_case_row(
+                connection,
+                case_id=target_case_id,
+                edge_ids=cleaned_edge_ids,
+                primary_event_id=primary_event,
+                opened_at=now,
+                updated_at=now,
+            )
+            connection.commit()
+        return target_case_id
+
+    def insert_event(self, record: dict[str, Any]) -> dict[str, Any]:
+        event_id = self._require_identifier(record, "event_id")
+        edge_id = self._require_identifier(record, "edge_id")
+        flow_id = self._require_identifier(record, "flow_id")
+        session_id = self._require_identifier(record, "session_id")
+        source = record.get("source", "edge-agent")
+        if not isinstance(source, str):
+            raise ValueError("source must be a non-empty string when provided.")
+        source = source.strip()
+        if not source:
+            raise ValueError("source must be a non-empty string when provided.")
+        reported_at = self._normalize_timestamp(record.get("reported_at"))
+        received_at = self._normalize_timestamp(record.get("received_at"))
+        case_id = record.get("case_id")
+        case_id = self._validate_identifier(case_id, field_name="case_id") if case_id is not None else None
+
+        event_value = record.get("event")
+        if event_value is None:
+            event_payload: dict[str, Any] = {}
+        elif isinstance(event_value, dict):
+            event_payload = dict(event_value)
+        else:
+            raise ValueError("event must be a JSON object when provided.")
+
+        with self._lock, self._connect() as connection:
+            existing_case = self._case_row(connection, case_id) if case_id else None
+            if existing_case:
+                target_case_id = case_id
+                self._touch_case_with_edge(connection, case_id=target_case_id, edge_id=edge_id)
+            else:
+                target_case_id = case_id or str(uuid4())
+                self._create_case_row(
+                    connection,
+                    case_id=target_case_id,
+                    edge_ids=[edge_id],
+                    primary_event_id=event_id,
+                    opened_at=received_at,
+                    updated_at=received_at,
+                )
+
+            connection.execute(
+                """
+                INSERT INTO case_events(
+                    event_id, case_id, edge_id, flow_id, session_id,
+                    source, reported_at, received_at, event_json
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    event_id,
+                    target_case_id,
+                    edge_id,
+                    flow_id,
+                    session_id,
+                    source,
+                    reported_at,
+                    received_at,
+                    self._encode_json(event_payload),
+                ),
+            )
+            self._append_timeline_entry(
+                connection,
+                case_id=target_case_id,
+                entry_type="event_ingested",
+                payload={
+                    "event_id": event_id,
+                    "edge_id": edge_id,
+                    "flow_id": flow_id,
+                    "session_id": session_id,
+                },
+                created_at=received_at,
+            )
+            connection.execute(
+                "UPDATE cases SET updated_at = ? WHERE case_id = ?",
+                (received_at, target_case_id),
+            )
+            connection.commit()
+
+        return {
+            "status": "stored",
+            "event_id": event_id,
+            "case_id": target_case_id,
+            "edge_id": edge_id,
+            "reported_at": reported_at,
+            "received_at": received_at,
+        }
+
+    def get_case(self, case_id: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = self._case_row(connection, case_id)
+        return self._decode_case_row(row) if row else None
+
+    def list_case_events(self, case_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT event_id, case_id, edge_id, flow_id, session_id, source, reported_at, received_at, event_json
+                FROM case_events
+                WHERE case_id = ?
+                ORDER BY reported_at ASC, received_at ASC, event_id ASC
+                LIMIT ?
+                """,
+                (case_id, limit),
+            ).fetchall()
+        return [self._decode_case_event_row(row) for row in rows]
+
+    def append_timeline_entry(
+        self,
+        case_id: str,
+        entry_type: str,
+        payload: dict[str, Any],
+        *,
+        created_at: str | None = None,
+    ) -> None:
+        normalized_case_id = self._validate_identifier(case_id, field_name="case_id")
+        normalized_entry_type = self._validate_identifier(entry_type, field_name="entry_type")
+        if not isinstance(payload, dict):
+            raise ValueError("payload must be a JSON object.")
+        timestamp = self._normalize_timestamp(created_at)
+        with self._lock, self._connect() as connection:
+            self._require_case_exists(connection, normalized_case_id)
+            self._append_timeline_entry(
+                connection,
+                case_id=normalized_case_id,
+                entry_type=normalized_entry_type,
+                payload=payload,
+                created_at=timestamp,
+            )
+            connection.execute(
+                "UPDATE cases SET updated_at = ? WHERE case_id = ?",
+                (timestamp, normalized_case_id),
+            )
+            connection.commit()
+
+    def list_case_timeline(self, case_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT timeline_id, case_id, entry_type, created_at, payload_json
+                FROM case_timeline
+                WHERE case_id = ?
+                ORDER BY created_at ASC, timeline_id ASC
+                LIMIT ?
+                """,
+                (case_id, limit),
+            ).fetchall()
+        return [self._decode_timeline_row(row) for row in rows]
+
+    def insert_correction(self, record: dict[str, Any]) -> None:
+        record_id = self._require_identifier(record, "record_id")
+        case_id = self._require_identifier(record, "case_id")
+        event_id = self._require_identifier(record, "event_id")
+        edge_id = self._require_identifier(record, "edge_id")
+        flow_id = self._require_identifier(record, "flow_id")
+        edge_label = self._require_identifier(record, "edge_label")
+        central_label = self._require_identifier(record, "central_label")
+        correction_reason = self._require_identifier(record, "correction_reason")
+        review_status = self._validate_identifier(
+            record.get("review_status", "confirmed"),
+            field_name="review_status",
+        )
+        created_at = self._normalize_timestamp(record.get("created_at"))
+        initial_evidence_summary = self._validate_json_object(
+            record.get("initial_evidence_summary") or {},
+            field_name="initial_evidence_summary",
+        )
+        retrieved_context_summary = self._validate_json_object(
+            record.get("retrieved_context_summary") or {},
+            field_name="retrieved_context_summary",
+        )
+        model_versions = self._validate_json_object(
+            record.get("model_versions") or {},
+            field_name="model_versions",
+        )
+
+        with self._lock, self._connect() as connection:
+            self._require_case_exists(connection, case_id)
+            self._require_case_event_exists(connection, case_id=case_id, event_id=event_id)
+            connection.execute(
+                """
+                INSERT INTO corrections(
+                    record_id, case_id, event_id, edge_id, flow_id,
+                    edge_label, edge_confidence, central_label, central_confidence,
+                    correction_reason, initial_evidence_summary_json,
+                    retrieved_context_summary_json, model_versions_json,
+                    review_status, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record_id,
+                    case_id,
+                    event_id,
+                    edge_id,
+                    flow_id,
+                    edge_label,
+                    record.get("edge_confidence"),
+                    central_label,
+                    record.get("central_confidence"),
+                    correction_reason,
+                    self._encode_json(initial_evidence_summary),
+                    self._encode_json(retrieved_context_summary),
+                    self._encode_json(model_versions),
+                    review_status,
+                    created_at,
+                ),
+            )
+            connection.commit()
+
+    def list_corrections(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT
+                    record_id, case_id, event_id, edge_id, flow_id,
+                    edge_label, edge_confidence, central_label, central_confidence,
+                    correction_reason, initial_evidence_summary_json,
+                    retrieved_context_summary_json, model_versions_json,
+                    review_status, created_at
+                FROM corrections
+                ORDER BY created_at DESC, record_id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [self._decode_correction_row(row) for row in rows]
 
     def list_edges(self) -> list[dict[str, Any]]:
         with self._connect() as connection:
@@ -122,3 +451,220 @@ class ReportStore:
             "received_at": row["received_at"],
             "report": payload,
         }
+
+    def _case_row(self, connection: sqlite3.Connection, case_id: str) -> sqlite3.Row | None:
+        return connection.execute(
+            """
+            SELECT
+                case_id, primary_event_id, status, priority, edge_ids_json,
+                opened_at, updated_at, final_label, final_confidence, resolution_reason
+            FROM cases
+            WHERE case_id = ?
+            """,
+            (case_id,),
+        ).fetchone()
+
+    def _case_event_row(self, connection: sqlite3.Connection, event_id: str) -> sqlite3.Row | None:
+        return connection.execute(
+            """
+            SELECT event_id, case_id
+            FROM case_events
+            WHERE event_id = ?
+            """,
+            (event_id,),
+        ).fetchone()
+
+    def _create_case_row(
+        self,
+        connection: sqlite3.Connection,
+        *,
+        case_id: str,
+        edge_ids: list[str],
+        primary_event_id: str,
+        opened_at: str,
+        updated_at: str,
+    ) -> None:
+        connection.execute(
+            """
+            INSERT INTO cases(
+                case_id, primary_event_id, status, priority, edge_ids_json,
+                opened_at, updated_at
+            )
+            VALUES (?, ?, 'new', 'medium', ?, ?, ?)
+            """,
+            (
+                case_id,
+                primary_event_id,
+                self._encode_json(self._normalize_edge_ids(edge_ids)),
+                opened_at,
+                updated_at,
+            ),
+        )
+
+    def _touch_case_with_edge(
+        self,
+        connection: sqlite3.Connection,
+        *,
+        case_id: str,
+        edge_id: str,
+    ) -> None:
+        row = self._case_row(connection, case_id)
+        if not row:
+            return
+
+        edge_ids = self._normalize_edge_ids(json.loads(row["edge_ids_json"]))
+        if edge_id not in edge_ids:
+            edge_ids.append(edge_id)
+            connection.execute(
+                "UPDATE cases SET edge_ids_json = ? WHERE case_id = ?",
+                (self._encode_json(edge_ids), case_id),
+            )
+
+    def _append_timeline_entry(
+        self,
+        connection: sqlite3.Connection,
+        *,
+        case_id: str,
+        entry_type: str,
+        payload: dict[str, Any],
+        created_at: str,
+    ) -> None:
+        connection.execute(
+            """
+            INSERT INTO case_timeline(timeline_id, case_id, entry_type, created_at, payload_json)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                str(uuid4()),
+                case_id,
+                entry_type,
+                created_at,
+                self._encode_json(payload),
+            ),
+        )
+
+    def _decode_case_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "case_id": row["case_id"],
+            "primary_event_id": row["primary_event_id"],
+            "status": row["status"],
+            "priority": row["priority"],
+            "edge_ids": self._normalize_edge_ids(json.loads(row["edge_ids_json"])),
+            "opened_at": row["opened_at"],
+            "updated_at": row["updated_at"],
+            "final_label": row["final_label"],
+            "final_confidence": row["final_confidence"],
+            "resolution_reason": row["resolution_reason"],
+        }
+
+    def _decode_case_event_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "event_id": row["event_id"],
+            "case_id": row["case_id"],
+            "edge_id": row["edge_id"],
+            "flow_id": row["flow_id"],
+            "session_id": row["session_id"],
+            "source": row["source"],
+            "reported_at": row["reported_at"],
+            "received_at": row["received_at"],
+            "event": json.loads(row["event_json"]),
+        }
+
+    def _decode_timeline_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "timeline_id": row["timeline_id"],
+            "case_id": row["case_id"],
+            "entry_type": row["entry_type"],
+            "created_at": row["created_at"],
+            "payload": json.loads(row["payload_json"]),
+        }
+
+    def _decode_correction_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "record_id": row["record_id"],
+            "case_id": row["case_id"],
+            "event_id": row["event_id"],
+            "edge_id": row["edge_id"],
+            "flow_id": row["flow_id"],
+            "edge_label": row["edge_label"],
+            "edge_confidence": row["edge_confidence"],
+            "central_label": row["central_label"],
+            "central_confidence": row["central_confidence"],
+            "correction_reason": row["correction_reason"],
+            "initial_evidence_summary": json.loads(row["initial_evidence_summary_json"]),
+            "retrieved_context_summary": json.loads(row["retrieved_context_summary_json"]),
+            "model_versions": json.loads(row["model_versions_json"]),
+            "review_status": row["review_status"],
+            "created_at": row["created_at"],
+        }
+
+    def _normalize_edge_ids(self, edge_ids: list[Any]) -> list[str]:
+        normalized: list[str] = []
+        seen: set[str] = set()
+        for value in edge_ids:
+            edge_id = str(value).strip()
+            if not edge_id or edge_id in seen:
+                continue
+            seen.add(edge_id)
+            normalized.append(edge_id)
+        return normalized
+
+    def _encode_json(self, payload: Any) -> str:
+        return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+    def _require_identifier(self, record: dict[str, Any], field_name: str) -> str:
+        if field_name not in record:
+            raise ValueError(f"{field_name} is required.")
+        return self._validate_identifier(record[field_name], field_name=field_name)
+
+    def _validate_identifier(self, value: Any, *, field_name: str) -> str:
+        if not isinstance(value, str):
+            raise ValueError(f"{field_name} must be a string.")
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError(f"{field_name} must not be empty.")
+        return normalized
+
+    def _validate_json_object(self, value: Any, *, field_name: str) -> dict[str, Any]:
+        if not isinstance(value, dict):
+            raise ValueError(f"{field_name} must be a JSON object.")
+        return value
+
+    def _normalize_timestamp(self, value: Any) -> str:
+        if value is None:
+            value = utc_now_iso()
+        if not isinstance(value, str):
+            raise ValueError("timestamp values must be strings.")
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("timestamp values must not be empty.")
+        if normalized.endswith("Z"):
+            normalized = f"{normalized[:-1]}+00:00"
+        try:
+            parsed = datetime.fromisoformat(normalized)
+        except ValueError as exc:
+            raise ValueError(f"invalid timestamp format: {value}") from exc
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        else:
+            parsed = parsed.astimezone(timezone.utc)
+        return parsed.isoformat(timespec="microseconds")
+
+    def _require_case_exists(self, connection: sqlite3.Connection, case_id: str) -> None:
+        if not self._case_row(connection, case_id):
+            raise ValueError(f"case_id `{case_id}` does not exist.")
+
+    def _require_case_event_exists(
+        self,
+        connection: sqlite3.Connection,
+        *,
+        case_id: str,
+        event_id: str,
+    ) -> None:
+        row = self._case_event_row(connection, event_id)
+        if not row:
+            raise ValueError(f"event_id `{event_id}` does not exist.")
+        if row["case_id"] != case_id:
+            raise ValueError(
+                f"event_id `{event_id}` is not attached to case_id `{case_id}`."
+            )
