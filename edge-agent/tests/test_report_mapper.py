@@ -7,7 +7,7 @@ SERVICE_DIR = Path(__file__).resolve().parents[1]
 if str(SERVICE_DIR) not in sys.path:
     sys.path.insert(0, str(SERVICE_DIR))
 
-from app.report_mapper import build_edge_report_payload
+from app.report_mapper import build_edge_report_payload, build_event_package
 
 
 class ReportMapperTests(unittest.TestCase):
@@ -123,3 +123,43 @@ class ReportMapperTests(unittest.TestCase):
             },
         )
         self._assert_no_forbidden_fields(payload)
+
+    def test_build_event_package_includes_identity_evidence_and_retrieval_handle(self):
+        result = {
+            "meta": {"timestamp": "2026-04-12T09:00:00Z", "agent_version": "edge-agent-v1"},
+            "threats": [
+                {
+                    "classification": {
+                        "primary_label": "Botnet",
+                        "secondary_label": "C2 Beaconing",
+                        "confidence": 0.88,
+                    },
+                    "flow_metadata": {"packet_count": 6, "byte_count": 2048},
+                    "token_info": {"top_tokens": ["dns", "txt"], "protocol_anomalies": ["beaconing"]},
+                    "five_tuple": {
+                        "src_ip": "10.0.0.5",
+                        "dst_ip": "8.8.8.8",
+                        "src_port": 50000,
+                        "dst_port": 443,
+                        "protocol": "TCP",
+                    },
+                }
+            ],
+        }
+
+        package = build_event_package(
+            result=result,
+            edge_id="edge1",
+            event_id="event-001",
+            flow_id="flow-001",
+            session_id="session-001",
+            evidence_id="evidence-001",
+            available_levels=["summary_plus", "evidence_plus"],
+        )
+
+        self.assertEqual(package["event_id"], "event-001")
+        self.assertEqual(package["event"]["identity"]["flow_id"], "flow-001")
+        self.assertEqual(package["event"]["edge_assessment"]["edge_label"], "Botnet")
+        self.assertEqual(package["event"]["retrieval_handle"]["evidence_id"], "evidence-001")
+        self.assertIn("summary_plus", package["event"]["retrieval_handle"]["available_levels"])
+        self._assert_no_forbidden_fields(package)

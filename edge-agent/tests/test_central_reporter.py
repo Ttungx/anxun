@@ -102,3 +102,39 @@ class CentralReporterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["error_code"], "CENTRAL_REPORT_UPLOAD_FAILED")
         self.assertIn("unexpected server error", result["message"])
+
+    async def test_report_event_posts_event_package_to_events_endpoint(self):
+        payload = {"event_id": "event-001", "edge_id": "edge1", "event": {}}
+        request = httpx.Request(
+            "POST",
+            "http://central-agent:8003/api/v1/events",
+            json=payload,
+        )
+        response = httpx.Response(
+            201,
+            json={
+                "status": "stored",
+                "event_id": "event-001",
+                "case_id": "case-001",
+                "edge_id": "edge1",
+                "reported_at": "2026-04-12T09:00:00+00:00",
+                "received_at": "2026-04-12T09:00:01+00:00",
+            },
+            request=request,
+        )
+        post_mock = AsyncMock(return_value=response)
+        with patch("app.central_reporter.httpx.AsyncClient.post", new=post_mock):
+            reporter = CentralReporter(base_url="http://central-agent:8003", timeout_seconds=5.0)
+            result = await reporter.report_event(payload)
+        post_mock.assert_awaited_once_with("http://central-agent:8003/api/v1/events", json=payload)
+        self.assertEqual(
+            result,
+            {
+                "status": "stored",
+                "event_id": "event-001",
+                "case_id": "case-001",
+                "edge_id": "edge1",
+                "reported_at": "2026-04-12T09:00:00+00:00",
+                "received_at": "2026-04-12T09:00:01+00:00",
+            },
+        )

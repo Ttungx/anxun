@@ -11,6 +11,15 @@ def _derive_risk_level(threat_count: int) -> str:
     return "low"
 
 
+def _as_float(value: Any) -> float | None:
+    if value in (None, ""):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def build_edge_report_payload(
     result: dict[str, Any],
     *,
@@ -79,6 +88,83 @@ def build_edge_report_payload(
                     "max_packet_count": max_packet_count,
                     "max_token_length": max_token_length,
                 },
+            },
+        },
+    }
+
+
+def build_event_package(
+    result: dict[str, Any],
+    *,
+    edge_id: str,
+    event_id: str,
+    flow_id: str,
+    session_id: str,
+    evidence_id: str,
+    available_levels: list[str],
+) -> dict[str, Any]:
+    meta = dict(result.get("meta") or {})
+    threat = dict((result.get("threats") or [{}])[0] or {})
+    classification = dict(threat.get("classification") or {})
+    flow_metadata = dict(threat.get("flow_metadata") or {})
+    token_info = dict(threat.get("token_info") or {})
+    five_tuple = dict(threat.get("five_tuple") or {})
+    edge_confidence = _as_float(classification.get("confidence"))
+
+    return {
+        "edge_id": edge_id,
+        "event_id": event_id,
+        "flow_id": flow_id,
+        "session_id": session_id,
+        "source": "edge-agent",
+        "reported_at": meta.get("timestamp"),
+        "event": {
+            "identity": {
+                "event_id": event_id,
+                "edge_id": edge_id,
+                "flow_id": flow_id,
+                "session_id": session_id,
+            },
+            "flow_summary": {
+                **five_tuple,
+                "packet_count": flow_metadata.get("packet_count"),
+                "byte_count": flow_metadata.get("byte_count"),
+            },
+            "edge_assessment": {
+                "edge_label": classification.get("primary_label", "Unknown"),
+                "edge_confidence": edge_confidence,
+                "svm_score": _as_float(threat.get("svm_score")),
+                "llm_label": classification.get("secondary_label") or classification.get("primary_label"),
+                "llm_confidence": _as_float(classification.get("llm_confidence")),
+                "rule_hits": list(threat.get("rule_hits") or []),
+                "feature_summary": dict(threat.get("feature_summary") or {}),
+                "model_versions": {
+                    "edge_agent": meta.get("agent_version"),
+                    "llm_model": classification.get("model"),
+                },
+            },
+            "lightweight_evidence": {
+                "key_tokens": list(token_info.get("top_tokens") or []),
+                "protocol_anomalies": list(token_info.get("protocol_anomalies") or []),
+                "behavior_summary": token_info.get("behavior_summary"),
+                "sanitized_snippets": list(token_info.get("sanitized_snippets") or []),
+                "statistical_features": flow_metadata,
+            },
+            "local_context": {
+                "similar_event_count": 1,
+                "source_burst_score": None,
+                "destination_burst_score": None,
+                "is_first_seen": True,
+                "impacted_host_count": 1,
+                "recent_neighbor_events": [],
+            },
+            "retrieval_handle": {
+                "evidence_id": evidence_id,
+                "cache_ttl_seconds": 900,
+                "available_levels": list(available_levels),
+                "max_raw_window_seconds": 10,
+                "supports_correlated_flows": True,
+                "supports_followup_tracking": True,
             },
         },
     }
