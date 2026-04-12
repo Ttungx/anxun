@@ -163,3 +163,48 @@ class ReportMapperTests(unittest.TestCase):
         self.assertEqual(package["event"]["retrieval_handle"]["evidence_id"], "evidence-001")
         self.assertIn("summary_plus", package["event"]["retrieval_handle"]["available_levels"])
         self._assert_no_forbidden_fields(package)
+
+    def test_build_edge_report_payload_parses_float_like_anomaly_count_string(self):
+        result = {
+            "meta": {"task_id": "task-124", "timestamp": "2026-04-12T10:00:00Z"},
+            "statistics": {"anomaly_flows_detected": "2.0"},
+            "threats": [],
+            "metrics": {},
+        }
+
+        payload = build_edge_report_payload(
+            result=result,
+            edge_id="edge1",
+            max_time_window=60,
+            max_packet_count=10,
+            max_token_length=690,
+        )
+
+        self.assertEqual(payload["intel"]["summary"]["threat_count"], 2)
+        self.assertEqual(payload["intel"]["summary"]["risk_level"], "medium")
+
+    def test_build_event_package_normalizes_missing_edge_and_llm_labels(self):
+        result = {
+            "meta": {"timestamp": "2026-04-12T09:00:00Z"},
+            "threats": [
+                {
+                    "classification": {
+                        "primary_label": None,
+                        "secondary_label": " ",
+                    }
+                }
+            ],
+        }
+
+        package = build_event_package(
+            result=result,
+            edge_id="edge1",
+            event_id="event-002",
+            flow_id="flow-002",
+            session_id="session-002",
+            evidence_id="evidence-002",
+            available_levels=["summary_plus"],
+        )
+
+        self.assertEqual(package["event"]["edge_assessment"]["edge_label"], "Unknown")
+        self.assertEqual(package["event"]["edge_assessment"]["llm_label"], "Unknown")

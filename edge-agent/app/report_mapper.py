@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any
 
 
@@ -20,6 +21,25 @@ def _as_float(value: Any) -> float | None:
         return None
 
 
+def _as_non_negative_int(value: Any, *, fallback: int) -> int:
+    numeric = _as_float(value)
+    if numeric is None or not math.isfinite(numeric):
+        return max(fallback, 0)
+    return max(int(numeric), 0)
+
+
+def _normalize_label(value: Any, *, fallback: str = "Unknown") -> str:
+    if isinstance(value, str):
+        value = value.strip()
+        if value:
+            return value
+        return fallback
+    if value is None:
+        return fallback
+    normalized = str(value).strip()
+    return normalized or fallback
+
+
 def build_edge_report_payload(
     result: dict[str, Any],
     *,
@@ -32,7 +52,7 @@ def build_edge_report_payload(
     statistics = dict(result.get("statistics") or {})
     metrics = dict(result.get("metrics") or {})
     threats = result.get("threats") or []
-    threat_count = int(statistics.get("anomaly_flows_detected", len(threats)) or 0)
+    threat_count = _as_non_negative_int(statistics.get("anomaly_flows_detected"), fallback=len(threats))
 
     mapped_threats = []
     for threat in threats:
@@ -109,6 +129,8 @@ def build_event_package(
     flow_metadata = dict(threat.get("flow_metadata") or {})
     token_info = dict(threat.get("token_info") or {})
     five_tuple = dict(threat.get("five_tuple") or {})
+    edge_label = _normalize_label(classification.get("primary_label"))
+    llm_label = _normalize_label(classification.get("secondary_label"), fallback=edge_label)
     edge_confidence = _as_float(classification.get("confidence"))
 
     return {
@@ -131,10 +153,10 @@ def build_event_package(
                 "byte_count": flow_metadata.get("byte_count"),
             },
             "edge_assessment": {
-                "edge_label": classification.get("primary_label", "Unknown"),
+                "edge_label": edge_label,
                 "edge_confidence": edge_confidence,
                 "svm_score": _as_float(threat.get("svm_score")),
-                "llm_label": classification.get("secondary_label") or classification.get("primary_label"),
+                "llm_label": llm_label,
                 "llm_confidence": _as_float(classification.get("llm_confidence")),
                 "rule_hits": list(threat.get("rule_hits") or []),
                 "feature_summary": dict(threat.get("feature_summary") or {}),

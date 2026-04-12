@@ -138,3 +138,28 @@ class CentralReporterTests(unittest.IsolatedAsyncioTestCase):
                 "received_at": "2026-04-12T09:00:01+00:00",
             },
         )
+
+    async def test_report_event_returns_disabled_when_base_url_missing(self):
+        reporter = CentralReporter(base_url="", timeout_seconds=5.0)
+        result = await reporter.report_event({"event_id": "event-001", "edge_id": "edge1", "event": {}})
+        self.assertEqual(result["status"], "disabled")
+
+    async def test_report_event_returns_conflict_on_409(self):
+        request = httpx.Request(
+            "POST",
+            "http://central-agent:8003/api/v1/events",
+        )
+        response = httpx.Response(
+            409,
+            json={"detail": "duplicate event"},
+            request=request,
+        )
+        post_mock = AsyncMock(return_value=response)
+        payload = {"event_id": "event-001", "edge_id": "edge1", "event": {}}
+        with patch("app.central_reporter.httpx.AsyncClient.post", new=post_mock):
+            reporter = CentralReporter(base_url="http://central-agent:8003", timeout_seconds=5.0)
+            result = await reporter.report_event(payload)
+        post_mock.assert_awaited_once_with("http://central-agent:8003/api/v1/events", json=payload)
+        self.assertEqual(result["status"], "conflict")
+        self.assertEqual(result["error_code"], "EVENT_ID_CONFLICT")
+        self.assertEqual(result["message"], "duplicate event")
