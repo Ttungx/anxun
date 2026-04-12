@@ -219,6 +219,19 @@ class ReviewLoop:
         event_id: str,
         evidence_id: str,
     ) -> bool:
+        store_check = getattr(self.store, "has_pending_context_request", None)
+        if callable(store_check):
+            try:
+                return bool(
+                    store_check(
+                        case_id,
+                        event_id=event_id,
+                        evidence_id=evidence_id,
+                    )
+                )
+            except Exception:
+                return False
+
         timeline_provider = getattr(self.store, "list_case_timeline", None)
         if not callable(timeline_provider):
             return False

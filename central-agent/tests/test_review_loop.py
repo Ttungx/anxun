@@ -67,6 +67,27 @@ class FakeStore:
     def list_case_timeline(self, case_id: str, limit: int = 100) -> list[dict]:
         return list(self.timeline[-limit:])
 
+    def has_pending_context_request(
+        self,
+        case_id: str,
+        *,
+        event_id: str,
+        evidence_id: str,
+    ) -> bool:
+        latest_matching_index: int | None = None
+        for index, entry in enumerate(self.timeline):
+            if entry.get("entry_type") != "context_requested":
+                continue
+            payload = entry.get("payload", {})
+            if payload.get("event_id") == event_id and payload.get("evidence_id") == evidence_id:
+                latest_matching_index = index
+        if latest_matching_index is None:
+            return False
+        for entry in self.timeline[latest_matching_index + 1 :]:
+            if entry.get("entry_type") in {"event_ingested", "context_received", "context_attached"}:
+                return False
+        return True
+
     def resolve_case(
         self,
         case_id: str,
@@ -223,7 +244,7 @@ class ReviewLoopStoreIntegrationTests(unittest.IsolatedAsyncioTestCase):
     def tearDown(self):
         self.tmpdir.cleanup()
 
-    async def test_long_history_still_prevents_repeated_context_requests(self):
+    async def test_long_history_after_context_request_still_blocks_duplicate_request(self):
         edge_client = AsyncMock()
         edge_client.request_context.return_value = {
             "status": "requested",
@@ -245,6 +266,12 @@ class ReviewLoopStoreIntegrationTests(unittest.IsolatedAsyncioTestCase):
         loop = ReviewLoop(store=self.store, llm_client=llm_client, edge_client=edge_client)
 
         first = await loop.review_case(self.case_id)
+        for seq in range(500, 760):
+            self.store.append_timeline_entry(
+                self.case_id,
+                "heartbeat",
+                {"seq": seq},
+            )
         second = await loop.review_case(self.case_id)
 
         self.assertEqual(first["decision"], "request_more_context")
