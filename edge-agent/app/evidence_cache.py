@@ -42,6 +42,7 @@ class EvidenceCache:
         ttl = self.default_ttl_seconds if ttl_seconds is None else max(int(ttl_seconds), 1)
         key = (event_id, evidence_id)
         with self._lock:
+            self._evict_expired_locked(self._time_source())
             self._items[key] = {
                 "expires_at": self._time_source() + ttl,
                 "summary": dict(summary),
@@ -72,3 +73,8 @@ class EvidenceCache:
             if level == "raw_window":
                 payload["raw_window"] = item["raw_window"]
             return payload
+
+    def _evict_expired_locked(self, now: float) -> None:
+        expired_keys = [key for key, item in self._items.items() if item["expires_at"] <= now]
+        for key in expired_keys:
+            del self._items[key]
