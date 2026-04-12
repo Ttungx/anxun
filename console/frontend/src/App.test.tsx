@@ -382,6 +382,68 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: /case-002/i })).toBeInTheDocument()
   })
 
+  it('keeps case rows visible when selected case detail fails to load', async () => {
+    vi.mocked(client.getCases).mockResolvedValue([
+      {
+        case_id: 'case-001',
+        primary_event_id: 'event-001',
+        status: 'investigating',
+        priority: 'high',
+        edge_ids: ['edge1'],
+        opened_at: '2026-04-07T09:00:00Z',
+        updated_at: '2026-04-07T09:05:00Z',
+        final_label: null,
+        final_confidence: null,
+        resolution_reason: null,
+      },
+      {
+        case_id: 'case-002',
+        primary_event_id: 'event-002',
+        status: 'awaiting_context',
+        priority: 'medium',
+        edge_ids: ['edge2'],
+        opened_at: '2026-04-07T09:01:00Z',
+        updated_at: '2026-04-07T09:06:00Z',
+        final_label: null,
+        final_confidence: null,
+        resolution_reason: null,
+      },
+    ])
+
+    vi.mocked(client.getCase).mockImplementation(async (caseId) => {
+      if (caseId === 'case-001') {
+        return {
+          case_id: 'case-001',
+          primary_event_id: 'event-001',
+          status: 'investigating',
+          priority: 'high',
+          edge_ids: ['edge1'],
+          opened_at: '2026-04-07T09:00:00Z',
+          updated_at: '2026-04-07T09:05:00Z',
+          final_label: null,
+          final_confidence: null,
+          resolution_reason: null,
+          correlation_summary: {},
+          events: [],
+          timeline: [],
+          review: { decision: 'request_more_context' },
+        }
+      }
+      throw new Error('Case detail unavailable')
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('button', { name: /case-001/i })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /case-002/i })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /case-002/i }))
+
+    expect(await screen.findByText('Case detail unavailable')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /case-001/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /case-002/i })).toBeInTheDocument()
+  })
+
   it('loads the control plane, selects an edge, and supports manual analyses', async () => {
     render(<App />)
 

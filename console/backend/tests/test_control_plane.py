@@ -332,6 +332,22 @@ class CentralArchiveMappingTests(unittest.TestCase):
 
         self.assertEqual(cases, payload)
 
+    def test_list_cases_accepts_wrapped_dict_payload(self):
+        client = central_client.CentralAgentClient("http://central-agent:8003", logging.getLogger("test"))
+        payload = {
+            "cases": [
+                {
+                    "case_id": "case-001",
+                    "status": "investigating",
+                }
+            ]
+        }
+
+        with patch.object(client, "_get", return_value=payload):
+            cases = client.list_cases()
+
+        self.assertEqual(cases, payload["cases"])
+
     def test_list_corrections_accepts_top_level_list_payload(self):
         client = central_client.CentralAgentClient("http://central-agent:8003", logging.getLogger("test"))
         payload = [
@@ -345,3 +361,19 @@ class CentralArchiveMappingTests(unittest.TestCase):
             corrections = client.list_corrections()
 
         self.assertEqual(corrections, payload)
+
+    def test_list_corrections_accepts_wrapped_dict_payload(self):
+        client = central_client.CentralAgentClient("http://central-agent:8003", logging.getLogger("test"))
+        payload = {
+            "records": [
+                {
+                    "record_id": "corr-001",
+                    "case_id": "case-001",
+                }
+            ]
+        }
+
+        with patch.object(client, "_get", return_value=payload):
+            corrections = client.list_corrections()
+
+        self.assertEqual(corrections, payload["records"])
