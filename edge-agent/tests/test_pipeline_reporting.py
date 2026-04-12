@@ -50,6 +50,8 @@ from app import main
 class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
     def tearDown(self):
         main.tasks.clear()
+        if hasattr(main, "evidence_cache"):
+            main.evidence_cache.clear()
 
     async def test_attach_central_reporting_skips_when_result_missing(self):
         task = main.Task(task_id="task-empty")
@@ -62,21 +64,26 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
         task = main.Task(task_id="task-zero", pcap_path="/tmp/fake.pcap", pcap_size=128)
         main.tasks[task.task_id] = task
 
-        reporter_mock = AsyncMock(return_value={"status": "stored", "report_id": "task-zero"})
+        reporter_mock = AsyncMock(
+            return_value={
+                "status": "stored",
+                "event_id": "event-task-zero",
+                "case_id": "case-task-zero",
+            }
+        )
         flow_processor = SimpleNamespace(process_pcap=lambda _: ([], {"total_packets": 4}))
         tokenizer = SimpleNamespace()
 
         with patch.object(main, "FlowProcessor", return_value=flow_processor), patch.object(
             main, "TrafficTokenizer", return_value=tokenizer
-        ), patch.object(main.central_reporter, "report", reporter_mock):
+        ), patch.object(main.central_reporter, "report_event", reporter_mock):
             await main.run_detection_pipeline(task.task_id)
 
         self.assertEqual(task.status, main.TaskStage.COMPLETED)
         self.assertEqual(task.stage, main.TaskStage.COMPLETED)
-        self.assertEqual(
-            task.result["meta"]["central_reporting"],
-            {"status": "stored", "report_id": "task-zero"},
-        )
+        self.assertEqual(task.result["meta"]["central_reporting"]["status"], "stored")
+        self.assertEqual(task.result["meta"]["central_reporting"]["case_id"], "case-task-zero")
+        self.assertEqual(task.result["meta"]["central_reporting"]["event_id"], "event-task-zero")
         baseline_without_reporting = {
             "meta": {
                 key: value
@@ -129,7 +136,7 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
         reporter_mock = AsyncMock(
             return_value={
                 "status": "failed",
-                "error_code": "CENTRAL_REPORT_UPLOAD_FAILED",
+                "error_code": "CENTRAL_EVENT_UPLOAD_FAILED",
                 "message": "central down",
             }
         )
@@ -138,7 +145,7 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
             main, "TrafficTokenizer", return_value=tokenizer
         ), patch.object(main, "call_svm_service", AsyncMock(return_value={"prediction": 1, "confidence": 0.88})), patch.object(
             main, "call_llm_service", AsyncMock(return_value={"content": "Botnet"})
-        ), patch.object(main.central_reporter, "report", reporter_mock):
+        ), patch.object(main.central_reporter, "report_event", reporter_mock):
             await main.run_detection_pipeline(task.task_id)
 
         self.assertEqual(task.status, main.TaskStage.COMPLETED)
@@ -147,7 +154,7 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(task.result["meta"]["central_reporting"]["status"], "failed")
         self.assertEqual(
             task.result["meta"]["central_reporting"]["error_code"],
-            "CENTRAL_REPORT_UPLOAD_FAILED",
+            "CENTRAL_EVENT_UPLOAD_FAILED",
         )
 
     async def test_reporting_exception_is_recorded_without_failing_pipeline(self):
@@ -186,7 +193,7 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
             main, "TrafficTokenizer", return_value=tokenizer
         ), patch.object(main, "call_svm_service", AsyncMock(return_value={"prediction": 1, "confidence": 0.88})), patch.object(
             main, "call_llm_service", AsyncMock(return_value={"content": "Botnet"})
-        ), patch.object(main.central_reporter, "report", AsyncMock(side_effect=RuntimeError("boom"))):
+        ), patch.object(main.central_reporter, "report_event", AsyncMock(side_effect=RuntimeError("boom"))):
             await main.run_detection_pipeline(task.task_id)
 
         self.assertEqual(task.status, main.TaskStage.COMPLETED)
@@ -194,9 +201,40 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(task.result["meta"]["central_reporting"]["status"], "failed")
         self.assertEqual(
             task.result["meta"]["central_reporting"]["error_code"],
-            "CENTRAL_REPORT_UPLOAD_FAILED",
+            "CENTRAL_EVENT_UPLOAD_FAILED",
         )
         self.assertEqual(task.result["meta"]["central_reporting"]["message"], "boom")
+
+    async def test_edge_context_endpoint_returns_correlated_flows(self):
+        main.evidence_cache.put(
+            event_id="event-001",
+            evidence_id="evidence-001",
+            summary={"headline": "beaconing"},
+            evidence={"tokens": ["dns"]},
+            correlated_flows=[{"flow_id": "flow-002"}],
+            raw_window={"window_seconds": 5, "snippet": "GET /health"},
+        )
+
+        response = await main.get_event_context("event-001", "correlated_flows", "evidence-001")
+        self.assertEqual(response["level"], "correlated_flows")
+        self.assertEqual(response["payload"]["correlated_flows"][0]["flow_id"], "flow-002")
+
+    async def test_execute_action_endpoint_accepts_supported_actions(self):
+        response = await main.execute_action({"action_type": "increase_observation"})
+        self.assertEqual(response["status"], "accepted")
+        self.assertEqual(response["action_type"], "increase_observation")
+
+        response = await main.execute_action(
+            {"action_type": "track_entity", "entity": {"ip": "10.0.0.5"}}
+        )
+        self.assertEqual(response["status"], "accepted")
+        self.assertEqual(response["action_type"], "track_entity")
+        self.assertEqual(response["tracked_entity"], {"ip": "10.0.0.5"})
+
+    async def test_execute_action_endpoint_rejects_unsupported_action(self):
+        with self.assertRaises(main.HTTPException) as ctx:
+            await main.execute_action({"action_type": "unsupported"})
+        self.assertEqual(ctx.exception.status_code, 400)
 
 
 if __name__ == "__main__":
