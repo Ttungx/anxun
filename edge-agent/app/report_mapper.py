@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from typing import Any
 
 
@@ -40,6 +41,12 @@ def _normalize_label(value: Any, *, fallback: str = "Unknown") -> str:
     return normalized or fallback
 
 
+def _as_mapping(value: Any) -> dict[str, Any]:
+    if isinstance(value, Mapping):
+        return dict(value)
+    return {}
+
+
 def build_edge_report_payload(
     result: dict[str, Any],
     *,
@@ -48,15 +55,16 @@ def build_edge_report_payload(
     max_packet_count: int,
     max_token_length: int,
 ) -> dict[str, Any]:
-    meta = result.get("meta") or {}
-    statistics = dict(result.get("statistics") or {})
-    metrics = dict(result.get("metrics") or {})
+    meta = _as_mapping(result.get("meta"))
+    statistics = _as_mapping(result.get("statistics"))
+    metrics = _as_mapping(result.get("metrics"))
     threats = result.get("threats") or []
     threat_count = _as_non_negative_int(statistics.get("anomaly_flows_detected"), fallback=len(threats))
 
     mapped_threats = []
     for threat in threats:
-        classification = dict(threat.get("classification") or {})
+        threat_data = _as_mapping(threat)
+        classification = _as_mapping(threat_data.get("classification"))
         primary_label = classification.get("primary_label") or "Unknown"
         secondary_label = classification.get("secondary_label")
         raw_confidence = classification.get("confidence")
@@ -67,12 +75,12 @@ def build_edge_report_payload(
             except (TypeError, ValueError):
                 normalized_confidence = None
         confidence = normalized_confidence or 0.0
-        five_tuple = dict(threat.get("five_tuple") or {})
-        flow_metadata = dict(threat.get("flow_metadata") or {})
-        token_info = dict(threat.get("token_info") or {})
+        five_tuple = _as_mapping(threat_data.get("five_tuple"))
+        flow_metadata = _as_mapping(threat_data.get("flow_metadata"))
+        token_info = _as_mapping(threat_data.get("token_info"))
         mapped_threats.append(
             {
-                "threat_id": threat.get("id"),
+                "threat_id": threat_data.get("id"),
                 "title": primary_label,
                 "severity": "high" if confidence >= 0.9 else "medium" if confidence >= 0.7 else "low",
                 "confidence": normalized_confidence,
@@ -123,12 +131,12 @@ def build_event_package(
     evidence_id: str,
     available_levels: list[str],
 ) -> dict[str, Any]:
-    meta = dict(result.get("meta") or {})
-    threat = dict((result.get("threats") or [{}])[0] or {})
-    classification = dict(threat.get("classification") or {})
-    flow_metadata = dict(threat.get("flow_metadata") or {})
-    token_info = dict(threat.get("token_info") or {})
-    five_tuple = dict(threat.get("five_tuple") or {})
+    meta = _as_mapping(result.get("meta"))
+    threat = _as_mapping((result.get("threats") or [{}])[0])
+    classification = _as_mapping(threat.get("classification"))
+    flow_metadata = _as_mapping(threat.get("flow_metadata"))
+    token_info = _as_mapping(threat.get("token_info"))
+    five_tuple = _as_mapping(threat.get("five_tuple"))
     edge_label = _normalize_label(classification.get("primary_label"))
     llm_label = _normalize_label(classification.get("secondary_label"), fallback=edge_label)
     edge_confidence = _as_float(classification.get("confidence"))
@@ -159,7 +167,7 @@ def build_event_package(
                 "llm_label": llm_label,
                 "llm_confidence": _as_float(classification.get("llm_confidence")),
                 "rule_hits": list(threat.get("rule_hits") or []),
-                "feature_summary": dict(threat.get("feature_summary") or {}),
+                "feature_summary": _as_mapping(threat.get("feature_summary")),
                 "model_versions": {
                     "edge_agent": meta.get("agent_version"),
                     "llm_model": classification.get("model"),

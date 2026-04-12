@@ -208,3 +208,48 @@ class ReportMapperTests(unittest.TestCase):
 
         self.assertEqual(package["event"]["edge_assessment"]["edge_label"], "Unknown")
         self.assertEqual(package["event"]["edge_assessment"]["llm_label"], "Unknown")
+
+    def test_build_edge_report_payload_degrades_safely_for_non_mapping_threat_entries(self):
+        result = {
+            "meta": {"task_id": "task-125", "timestamp": "2026-04-12T10:05:00Z"},
+            "statistics": {"anomaly_flows_detected": 2},
+            "threats": ["bad-threat", None],
+            "metrics": {},
+        }
+
+        payload = build_edge_report_payload(
+            result=result,
+            edge_id="edge1",
+            max_time_window=60,
+            max_packet_count=10,
+            max_token_length=690,
+        )
+
+        self.assertEqual(len(payload["intel"]["threats"]), 2)
+        self.assertIsNone(payload["intel"]["threats"][0]["threat_id"])
+        self.assertEqual(payload["intel"]["threats"][0]["title"], "Unknown")
+        self.assertEqual(payload["intel"]["threats"][0]["category"], "Unknown")
+        self.assertEqual(payload["intel"]["threats"][0]["summary"], "Edge-detected suspicious flow")
+        self._assert_no_forbidden_fields(payload)
+
+    def test_build_event_package_degrades_safely_for_non_mapping_first_threat(self):
+        result = {
+            "meta": {"timestamp": "2026-04-12T09:05:00Z"},
+            "threats": ["bad-threat"],
+        }
+
+        package = build_event_package(
+            result=result,
+            edge_id="edge1",
+            event_id="event-003",
+            flow_id="flow-003",
+            session_id="session-003",
+            evidence_id="evidence-003",
+            available_levels=["summary_plus"],
+        )
+
+        self.assertEqual(package["event"]["edge_assessment"]["edge_label"], "Unknown")
+        self.assertEqual(package["event"]["edge_assessment"]["llm_label"], "Unknown")
+        self.assertEqual(package["event"]["lightweight_evidence"]["key_tokens"], [])
+        self.assertEqual(package["event"]["flow_summary"]["packet_count"], None)
+        self._assert_no_forbidden_fields(package)
