@@ -8,23 +8,27 @@ type: project
 
 ## 1. 逻辑拓扑
 
-```
+```text
 console (统一控制台)
-  ├─► edge-agent (边缘检测智能体)
+  ├─► edge-agent (边缘执行型 agent)
   │     ├─► svm-filter-service
   │     └─► llm-service
-  └─► central-agent (中心智能体)
+  └─► central-agent (中心编排型 agent)
 
 edge-agent ──► central-agent
-  仅传输 EdgeIntelligenceReport（结构化高压缩 JSON 情报）
-  禁止传输原始 pcap/payload/完整十六进制包
+  默认传输 event package + retrieval handle
+  禁止默认传输原始 pcap/payload/完整十六进制包
+
+central-agent ──► edge-agent
+  按案件按需回拉 context
+  下发 investigation / observation actions
 ```
 
 ## 2. 三层平面
 
 - `console`：控制平面（管理员入口、统一操作与查看）
-- `edge-agent`：边缘数据平面（本地检测闭环）
-- `central-agent`：中心认知平面（跨边缘归档与研判）
+- `edge-agent`：边缘执行平面（本地检测闭环、证据缓存、取证执行）
+- `central-agent`：中心认知平面（案件编排、复核纠错、跨 edge 关联）
 
 ## 3. 服务职责边界
 
@@ -33,9 +37,8 @@ edge-agent ──► central-agent
 Owned:
 
 - 统一管理员入口
-- 浏览多个 `edge_id` 的情报与状态
-- 手动触发单 Edge 中心分析
-- 手动触发全网综合研判
+- 浏览多个 `edge_id` 的状态、报告、案件、纠错记录
+- 触发单 Edge 分析、案件复核和全网综合研判
 
 Not owned:
 
@@ -49,81 +52,141 @@ Owned:
 
 - 本地 pcap 处理、五元组重组、双重截断
 - 调用 `svm-filter-service` 与本地 `llm-service`
-- 生成终态结构化情报（`EdgeIntelligenceReport`）
-- 按 `edge_id` 上报到 `central-agent`
+- 执行 `sense -> assess -> cache -> act` loop
+- 生成 `event package`
+- 保留短期 evidence cache 与 retrieval handle
+- 执行 central 下发的 `increase_observation` / `track_entity` 等动作
 
 Not owned:
 
 - 跨 Edge 综合研判
+- 中心案件编排
 - 管理员全局视图
-- 中心归档策略
 
 ### 3.3 central-agent（中心智能体）
 
 Owned:
 
-- 接收并归档多个 `edge_id` 的情报
-- 为单个 `edge_id` 提供中心侧分析
-- 提供手动触发的全网综合研判
-- 通过外部 LLM 输出可读结论
+- 接收 `event package` 并建立案件
+- 执行 `ingest -> triage -> investigation -> resolution` loop
+- 复核 edge 标签、补充置信度、写入 correction record
+- 做跨 edge 关联与案件时间线维护
+- 向 edge 发起 context retrieval 和 investigation actions
 
 Not owned:
 
-- 重新执行边缘检测
-- 接收原始 pcap/payload
+- 重新执行边缘检测主链
+- 接收默认原始 pcap/payload
 - console 展示层
 
-## 4. 通信 Allowlist / Denylist
+## 4. 双层 Agent Loop
 
-### 4.1 Allowlist
+### 4.1 edge-agent loop
+
+- `sense`
+  - 接收和重组流量，保持现有五阶段检测主链
+- `assess`
+  - 输出第一版标签、分数和 evidence 摘要
+- `cache`
+  - 写入 `(event_id, evidence_id)` 级别的短期证据缓存
+- `act`
+  - 响应 central 的取证和观察动作，不阻塞主检测链
+
+### 4.2 central-agent loop
+
+- `ingest`
+  - 接收 `event package`、去重、挂入案件
+- `triage`
+  - 当前 review loop 决定 `confirm / correct / request_more_context`
+- `investigation`
+  - 调 edge retrieval、查历史案件、构建 correlation summary
+- `resolution`
+  - 产出最终标签、置信度、理由、影响范围，并写入 correction record
+
+## 5. 通信 Allowlist / Denylist
+
+### 5.1 Allowlist
 
 | 调用链 | 状态 | 说明 |
 |------|------|------|
 | `console -> edge-agent` | ✅ | 检测任务提交、状态查询、结果查看 |
 | `edge-agent -> svm-filter-service` | ✅ | 边缘侧初筛 |
 | `edge-agent -> llm-service` | ✅ | 边缘侧分类 |
-| `edge-agent -> central-agent` | ✅ | 上报结构化情报 |
-| `console -> central-agent` | ✅ | Edge 列表、报告查询、分析触发 |
+| `edge-agent -> central-agent` | ✅ | 上报 `event package` |
+| `central-agent -> edge-agent` | ✅ | context retrieval / action dispatch |
+| `console -> central-agent` | ✅ | Edge/Case/Correction 查询、案件复核、分析触发 |
 
-### 4.2 Denylist
+### 5.2 Denylist
 
 | 调用链/数据 | 状态 | 原因 |
 |------|------|------|
 | `console -> svm-filter-service` | ❌ | 绕过边缘治理边界 |
 | `console -> llm-service` | ❌ | 绕过边缘治理边界 |
 | `central-agent <- raw pcap/payload` | ❌ | 隐私与带宽红线 |
-| `central-agent` 自动触发全网分析 | ❌ | 第一阶段明确手动触发 |
+| `central-agent` 自动触发全网分析 | ❌ | 当前阶段仍要求手动触发 |
+| `central-agent` 直接接管 edge 主检测链 | ❌ | 保持边缘实时性与隔离性 |
 
-## 5. 端云 JSON 情报契约（当前实现）
+## 6. 端云契约边界
 
-当前 `central-agent` 接收的是 `EdgeReportIn`，顶层结构为：
+### 6.1 Event Package（当前协作主契约）
+
+当前 `edge-agent -> central-agent` 的主契约为 `EventPackageIn`，顶层结构为：
 
 - `edge_id`
-- `report_id`
+- `event_id`
+- `flow_id`
+- `session_id`
 - `source`
 - `reported_at`
-- `intel`
+- `event`
 
-其中 `intel` 为结构化情报主体，当前真实字段包括：
+其中 `event` 真实字段包括：
 
-- `schema_version`
-- `summary`
-- `threats`
-- `statistics`
-- `metrics`
-- `tags`
-- `context`
+- `identity`
+- `flow_summary`
+- `edge_assessment`
+- `lightweight_evidence`
+- `local_context`
+- `retrieval_handle`
 
-### 5.2 字段白名单（允许上云）
+### 6.2 Report Archive（保留能力）
+
+`EdgeReportIn` 仍作为 central 侧历史报告归档与旧视图兼容契约存在，用于：
+
+- Edge 报告归档
+- console 历史报告展示
+- 旧的单 Edge / network analysis 入口
+
+### 6.3 Retrieval Handle
+
+`retrieval_handle` 至少包含：
+
+- `evidence_id`
+- `cache_ttl_seconds`
+- `available_levels`
+- `max_raw_window_seconds`
+- `supports_correlated_flows`
+- `supports_followup_tracking`
+
+central 通过它按需回拉：
+
+- `summary_plus`
+- `evidence_plus`
+- `correlated_flows`
+- `raw_window`
+
+## 7. 上云白名单 / 黑名单
+
+### 7.1 白名单
 
 - 五元组
-- SVM 结果（label/confidence）
-- 边缘分类标签与置信度
-- 流量元信息（包数、字节数、时间窗）
-- 压缩后 traffic token 序列
-- 带宽压降统计
+- 流元信息（包数、字节数、时间窗）
+- edge 标签、LLM 标签、置信度、规则/特征摘要
+- 压缩后 token、异常字段、少量脱敏片段
+- retrieval handle、缓存 TTL、可回拉级别
+- correction record 中的事实字段
 
-### 5.3 字段黑名单（禁止上云）
+### 7.2 黑名单
 
 - 原始 pcap 二进制
 - 原始 payload
@@ -133,34 +196,44 @@ Not owned:
 - 本地路径、内部 URL、环境变量、异常栈
 - 过程态字段：`progress`、`stage`、`message`
 
-## 6. 状态边界
+## 8. 案件与状态边界
 
-### 6.1 edge-agent task state
+### 8.1 edge-agent task state
 
 `pending | flow_reconstruction | svm_filtering | llm_inference | completed | failed`
 
-### 6.2 central-agent archive / analysis boundary
+### 8.2 central-agent case state
 
-- 报告归档响应与分析响应是两类不同 contract
-- 归档接口返回存储结果
-- 单 Edge 分析与全网分析直接返回分析结果对象
+当前已落地：
+
+- `new`
+- `resolved`
+
+当前通过 `case_timeline` 补充案件推进语义，例如：
+
+- `event_ingested`
+- `context_requested`
+- `case_reviewed`
 
 规则：
 
-- 边缘检测态与中心分析态必须解耦
-- 单 Edge 分析请求与全网分析请求必须解耦
+- 边缘检测态与中心案件态必须解耦
+- 单 Edge 报告视图与案件复核视图必须解耦
 - `console` 只展示状态，不创造独立业务状态
 
-## 7. 失败隔离策略
+## 9. 失败隔离策略
 
 - 某个 `edge-agent` 任务失败，只影响该边缘任务
 - `edge-agent -> central-agent` 上报失败，不得阻断边缘闭环完成
-- `central-agent` 单 Edge 分析失败，不得破坏已归档报告
-- `central-agent` 全网分析失败，不得影响单 Edge 查询与分析
+- `central-agent -> edge-agent` 回拉失败，只影响当前案件调查，不影响 edge 主链
+- `central-agent` 单案件复核失败，不得破坏已归档报告
+- `central-agent` 全网分析失败，不得影响单 Edge 查询与案件查看
 
-## 8. 第一阶段守则
+## 10. 当前阶段守则
 
 - `console` 是唯一统一控制台
-- 每个 Edge 可独立完成分析与查看
-- 全网综合研判只允许管理员手动触发
-- 严禁原始 pcap/payload 上云
+- 每个 Edge 可独立完成检测、查看和上报
+- `central-agent` 负责案件编排、纠错和关联，而非重新检测
+- 全网综合研判仍只允许管理员手动触发
+- 严禁默认原始 pcap/payload 上云
+- 训练执行当前仍 deferred，但 correction record 和导出准备已进入架构事实

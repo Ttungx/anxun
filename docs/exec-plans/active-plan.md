@@ -1,73 +1,86 @@
 ---
 name: active-plan
-description: 当前里程碑执行计划（console + edge-agent + central-agent 第一阶段）
+description: 当前里程碑执行计划（console + edge-agent + central-agent 协作闭环第一阶段）
 type: project
 ---
 
 # 探微 (Tanwei) - 当前执行计划
 
-## 里程碑：Console + Edge-Agent + Central-Agent 第一阶段
+## 里程碑：Edge / Central 协作闭环第一阶段
 
-**目标**：完成三层架构收口，确保边缘独立可用与中心研判能力并存，同时守住带宽压降率 > 70% 的核心 KPI。
-
----
+**目标**：把系统从“edge 单点上报 + central 单次分析”推进到“event package 上报 + case review loop + controlled retrieval/action + correction fact store”，同时保持边缘独立可用与带宽压降率 > 70% 的核心 KPI。
 
 ## 阶段目标
 
 1. 命名与认知统一：`console / edge-agent / central-agent`。
-2. 端云契约固化：`EdgeReportIn`（顶层字段 + 嵌套 `intel`）成为唯一上云对象。
-3. 运行边界明确：单 Edge 可独立分析，全网综合研判仅手动触发。
-4. 文档体系收口：architecture/api/deployment/harness 同步。
+2. 端云契约升级：`EventPackageIn` 成为当前案件协作主契约，`EdgeReportIn` 作为 archive 兼容保留。
+3. 协作边界明确：edge 负责 `sense -> assess -> cache -> act`，central 负责 `ingest -> review -> resolution`。
+4. 控制台收口：console 能同时查看 Edge 报告、cases、corrections，并触发案件 review。
+5. 训练执行 deferred：先完成纠错事实沉淀与导出预留，不启动训练流水线。
 
 ## 工作包状态
 
-- [x] **WP-1 命名迁移**
+- [x] **WP-1 命名迁移与三层边界收口**
   - `edge-test-console -> console`
   - `agent-loop -> edge-agent`
+  - `console / edge-agent / central-agent` 职责边界已统一
 
-- [x] **WP-2 central-agent 服务骨架**
-  - 已提供 `reports/edges/analyze` 基础 API
-  - 已接入外部 LLM 推理组件（`EXTERNAL_LLM_*`）
+- [x] **WP-2 central-agent archive + case storage**
+  - reports archive 已保留
+  - `cases / case_events / case_timeline / corrections` 已落到 SQLite
+  - correction record 已可查询，作为后续持续学习事实库输入
 
-- [x] **WP-3 edge-agent -> central-agent 上报打通**
-  - central-agent 服务已落地：reports 接收归档、单 Edge 分析、全网分析 API
-  - `EdgeReportIn`（顶层字段 + 嵌套 `intel`）契约已定义于 `central-agent/app/models.py`
-  - SQLite 持久化存储已实现
-  - 外部 LLM 集成已完成
-  - edge-agent 检测完成后自动上报当前 `EdgeReportIn` 契约
+- [x] **WP-3 edge-agent 事件上报主契约**
+  - 检测完成后自动构建并上报 `EventPackageIn`
   - 上报状态写入 `task.result.meta.central_reporting`
-  - central-agent 不可用仅告警，不阻断边缘检测闭环完成
+  - `retrieval_handle` 已包含 `evidence_id`、TTL、可回拉级别
+  - central 不可用时仅告警，不阻断 edge 本地闭环
 
-- [x] **WP-4 console 中心分析运营流**
-  - console 后端 `central_client.py` 已实现 central-agent 代理层
-  - Edge 列表查询 `/api/edges` 已实现
-  - 单 Edge 最新报告 `/api/edges/{edge_id}/reports/latest` 已实现
-  - 单 Edge 历史报告 `/api/edges/{edge_id}/reports` 已实现
-  - 单 Edge 分析触发 `/api/edges/{edge_id}/analyze` 已实现
-  - 全网综合研判 `/api/network/analyze` 已实现
-  - 前端已支持历史报告切换与中心上报状态展示
+- [x] **WP-4 central review loop**
+  - `POST /api/v1/events` 已建立案件
+  - `GET /api/v1/cases` / `GET /api/v1/cases/{case_id}` 已可查询
+  - `POST /api/v1/cases/{case_id}/review` 已可执行一次案件 review
+  - `GET /api/v1/corrections` 已可返回纠错记录
+  - correlation summary 已纳入案件详情
 
-- [x] **WP-5 文档与 harness 收口**
-  - `.claude/agents/` 已补齐并同步 `console + edge-agent + central-agent` roster
-  - `docs/design-docs/*` 与 `docs/references/*` 已作为当前事实来源收口
-  - console 历史报告与中心上报展示能力已同步到计划与 API 文档
-  - 端云契约自动校验已补齐，剩余治理项已收敛到多 Edge 实际联动验证
+- [x] **WP-5 edge evidence cache + central-to-edge 补证**
+  - edge 已落地 evidence cache
+  - `GET /api/v1/events/{event_id}/context` 已支持分级 retrieval
+  - `POST /api/v1/actions` 已支持 `increase_observation` / `track_entity`
+  - central 已通过 `EDGE_CONTEXT_URL_MAP` 具备回拉前提
 
----
+- [x] **WP-6 console case visibility**
+  - console backend 已代理 cases / corrections / review API
+  - console frontend 已提供案件与纠错可视化面板
+  - 案件列表在详情加载/错误时保持可见
+
+- [x] **WP-7 文档与治理同步**
+  - `architecture / api_specs / deployment / active-plan` 已同步为当前事实来源
+  - contract governance 已覆盖事件契约、补证链路、training deferred 规则
+  - 文档已明确 training deferred，但 correction/export readiness 在范围内
 
 ## 模块状态
 
 | 模块 | 状态 | 说明 |
 |------|------|------|
-| `console/` | ✅ | 统一控制台（FastAPI + React） |
-| `edge-agent/` | ✅ | 边缘检测五阶段工作流 |
-| `central-agent/` | ✅ | 归档 + 单 Edge 分析 + 全网分析骨架 |
+| `console/` | ✅ | 统一控制台（FastAPI + React），含案件与纠错面板 |
+| `edge-agent/` | ✅ | 边缘检测五阶段工作流 + event package 上报 + evidence cache |
+| `central-agent/` | ✅ | reports archive + case review loop + correction fact store |
 | `svm-filter-service/` | ✅ | 32 维特征在线过滤 |
-| `llm-service/` | ✅ | 本地 llama.cpp 推理 |
+| `llm-service/` | ✅ | edge 本地 llama.cpp 推理 |
+
+## 后续保留项（不在当前执行范围）
+
+- 训练 / 微调 / 重训流水线
+- 模型版本发布、回滚和灰度
+- correction/export 的自动训练触发器
+- 更细粒度的 central case 状态机
 
 ## 当前红线提醒
 
 - 禁止原始 pcap/payload 上云。
-- 每个 Edge 必须可独立查询与独立分析。
+- 每个 Edge 必须可独立检测、独立查询、独立上报。
+- central-to-edge retrieval 必须走受控句柄，不得默认上传原始窗口。
 - 全网综合研判必须手动触发。
 - `console` 必须保持统一入口角色。
+- training 仍 deferred，但 `case`、`retrieval`、`corrections`、导出预留必须继续保留。

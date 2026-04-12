@@ -17,14 +17,20 @@ Client/Admin
       -> central-agent (:8003)
 
 edge-agent -> central-agent
-  仅传结构化 JSON 情报
+  默认上传 event package
+  保留 reports archive 契约用于旧报告视图
+
+central-agent -> edge-agent
+  GET /api/v1/events/{event_id}/context
+  POST /api/v1/actions
 ```
 
 核心约束：
 
 - `console` 是唯一统一控制台入口。
 - `console` 不得绕过 `edge-agent` 直接调用 `svm-filter-service` / `llm-service`。
-- `edge-agent -> central-agent` 禁止上传原始 `pcap/payload/raw bytes/packet hex`。
+- `edge-agent -> central-agent` 禁止默认上传原始 `pcap/payload/raw bytes/packet hex`。
+- `central-agent -> edge-agent` 只允许结构化补证与调查动作。
 - 全网综合研判仅允许手动触发。
 - `central-agent` 不可用时，不得阻断边缘检测闭环完成。
 
@@ -48,8 +54,6 @@ edge-agent -> central-agent
 
 基于演示样本发起检测。
 
-请求：
-
 ```json
 {
   "sample_id": "dns-tunnel.pcapng"
@@ -58,18 +62,7 @@ edge-agent -> central-agent
 
 #### GET `/api/demo-samples`
 
-返回演示样本列表：
-
-```json
-[
-  {
-    "id": "dns-tunnel.pcapng",
-    "filename": "dns-tunnel.pcapng",
-    "display_name": "Dns Tunnel",
-    "size_bytes": 524288
-  }
-]
-```
+返回演示样本列表。
 
 #### GET `/api/status/{task_id}`
 
@@ -78,7 +71,7 @@ edge-agent -> central-agent
 ```json
 {
   "task_id": "uuid-string",
-  "status": "processing|completed|failed",
+  "status": "pending|flow_reconstruction|svm_filtering|llm_inference|completed|failed",
   "stage": "pending|flow_reconstruction|svm_filtering|llm_inference|completed|failed",
   "progress": 75,
   "message": "SVM 初筛丢弃正常流量"
@@ -87,174 +80,170 @@ edge-agent -> central-agent
 
 #### GET `/api/result/{task_id}`
 
-返回检测最终结果：
+返回检测最终结果。当前 `meta.central_reporting` 已从 report-only 元数据升级为事件级元数据：
 
 ```json
 {
   "meta": {
     "task_id": "uuid-string",
-    "timestamp": "2026-04-08T10:00:00Z",
+    "timestamp": "2026-04-12T10:00:00Z",
     "agent_version": "edge-agent-v1",
     "processing_time_ms": 1250,
     "central_reporting": {
       "status": "stored",
-      "report_id": "uuid-string"
+      "event_id": "event-task-001",
+      "case_id": "case-001",
+      "evidence_id": "evidence-task-001"
     }
   },
-  "statistics": {
-    "total_packets": 1500,
-    "total_flows": 150,
-    "normal_flows_dropped": 148,
-    "anomaly_flows_detected": 2,
-    "svm_filter_rate": "98.7%",
-    "bandwidth_reduction": "78.5%"
-  },
+  "statistics": {},
   "threats": [],
-  "metrics": {
-    "original_pcap_size_bytes": 1048576,
-    "json_output_size_bytes": 225280,
-    "bandwidth_saved_percent": 78.5
-  }
+  "metrics": {}
 }
 ```
 
 ### 2.2 central-agent 代理 API
 
-`console/backend/app/central_client.py` 会把 `central-agent` 的归档 / 分析结果适配成前端消费的 view model。
+`console/backend/app/central_client.py` 会把 `central-agent` 的 Edge/Case/Correction 结果适配成前端消费的 view model。
 
 #### GET `/api/edges`
 
-返回控制面 Edge 列表：
-
-```json
-[
-  {
-    "edge_id": "edge1",
-    "display_name": "Edge1",
-    "status": "online",
-    "location": "Central Archive",
-    "last_reported_at": "2026-04-08T10:00:00Z",
-    "threat_count": 2,
-    "risk_level": "medium"
-  }
-]
-```
+返回控制面 Edge 列表。
 
 #### GET `/api/edges/{edge_id}/reports/latest`
 
-返回控制台展示使用的最新 Edge 情报摘要：
-
-```json
-{
-  "edge_id": "edge1",
-  "report_id": "report-001",
-  "generated_at": "2026-04-08T10:00:00Z",
-  "summary": {
-    "headline": "2 threats detected on edge1",
-    "risk_level": "medium",
-    "threat_count": 2,
-    "bandwidth_saved_percent": 78.5
-  },
-  "report": {
-    "meta": {
-      "task_id": "report-001",
-      "timestamp": "2026-04-08T10:00:00Z",
-      "agent_version": "edge-agent",
-      "processing_time_ms": 0
-    },
-    "statistics": {
-      "total_packets": 0,
-      "total_flows": 2,
-      "normal_flows_dropped": 0,
-      "anomaly_flows_detected": 2,
-      "svm_filter_rate": "0.0%",
-      "bandwidth_reduction": "78.5%"
-    },
-    "threats": [],
-    "metrics": {
-      "original_pcap_size_bytes": 0,
-      "json_output_size_bytes": 0,
-      "bandwidth_saved_percent": 78.5
-    }
-  }
-}
-```
+返回控制台展示使用的最新 Edge 报告摘要。
 
 #### GET `/api/edges/{edge_id}/reports`
 
-返回单个 Edge 的历史归档报告列表。返回值为数组，元素字段形状与 `/api/edges/{edge_id}/reports/latest` 一致，用于前端归档页历史切换。
+返回单个 Edge 的历史归档报告列表。
+
+#### POST `/api/edges/{edge_id}/analyze`
+
+触发单 Edge 中心分析。
+
+#### POST `/api/network/analyze`
+
+触发全网综合研判。
+
+#### GET `/api/cases`
+
+返回案件列表。
 
 ```json
 [
   {
-    "edge_id": "edge1",
-    "report_id": "report-002",
-    "generated_at": "2026-04-08T10:00:00Z",
-    "summary": {
-      "headline": "2 threats detected on edge1",
-      "risk_level": "medium",
-      "threat_count": 2,
-      "bandwidth_saved_percent": 78.5
-    },
-    "report": {
-      "meta": {
-        "task_id": "report-002",
-        "timestamp": "2026-04-08T10:00:00Z",
-        "agent_version": "edge-agent",
-        "processing_time_ms": 0,
-        "central_reporting": {
-          "status": "stored",
-          "report_id": "report-002"
-        }
-      },
-      "statistics": {
-        "total_packets": 0,
-        "total_flows": 2,
-        "normal_flows_dropped": 0,
-        "anomaly_flows_detected": 2,
-        "svm_filter_rate": "0.0%",
-        "bandwidth_reduction": "78.5%"
-      },
-      "threats": [],
-      "metrics": {
-        "original_pcap_size_bytes": 0,
-        "json_output_size_bytes": 0,
-        "bandwidth_saved_percent": 78.5
-      }
-    }
+    "case_id": "case-001",
+    "primary_event_id": "event-001",
+    "status": "new",
+    "priority": "medium",
+    "edge_ids": ["edge1"],
+    "opened_at": "2026-04-12T10:00:00+00:00",
+    "updated_at": "2026-04-12T10:00:10+00:00",
+    "final_label": null,
+    "final_confidence": null,
+    "resolution_reason": null
   }
 ]
 ```
 
-#### POST `/api/edges/{edge_id}/analyze`
+#### GET `/api/cases/{case_id}`
 
-手动触发单 Edge 中心分析；控制台返回值仍适配为 `EdgeLatestReport` 风格的展示对象。
-
-#### POST `/api/network/analyze`
-
-手动触发全网综合研判；控制台返回值适配为展示摘要：
+返回单案件详情与当前复核结果。
 
 ```json
 {
-  "analysis_id": "uuid-string",
-  "generated_at": "2026-04-08T10:05:00Z",
-  "summary": {
-    "edge_count": 2,
-    "edges_with_alerts": 1,
-    "total_threats": 3,
-    "highest_risk_edge": "edge1",
-    "recommended_action": "Review edge1 via central-agent"
-  },
-  "edges": [
-    {
-      "edge_id": "edge1",
-      "display_name": "Edge1",
-      "threat_count": 3,
-      "risk_level": "high",
-      "generated_at": "2026-04-08T10:00:00Z"
+  "case_id": "case-001",
+  "primary_event_id": "event-001",
+  "status": "new",
+  "priority": "medium",
+  "edge_ids": ["edge1"],
+  "opened_at": "2026-04-12T10:00:00+00:00",
+  "updated_at": "2026-04-12T10:01:30+00:00",
+  "final_label": null,
+  "final_confidence": null,
+  "resolution_reason": null,
+  "correlation_summary": {
+    "case_id": "case-001",
+    "event_count": 1,
+    "edge_count": 1,
+    "edge_ids": ["edge1"],
+    "label_counts": {
+      "Botnet": 1
     }
-  ]
+  },
+  "events": [
+    {
+      "event_id": "event-001",
+      "edge_id": "edge1",
+      "flow_id": "flow-001",
+      "session_id": "session-001",
+      "source": "edge-agent",
+      "reported_at": "2026-04-12T10:00:00+00:00",
+      "received_at": "2026-04-12T10:00:01+00:00",
+      "event": {}
+    }
+  ],
+  "timeline": [
+    {
+      "entry_type": "context_requested",
+      "payload": {
+        "reason": "edge_signal_low",
+        "level": "summary_plus"
+      }
+    }
+  ],
+  "review": {
+    "decision": "request_more_context",
+    "reason": "edge_signal_low",
+    "level": "summary_plus"
+  }
 }
+```
+
+#### POST `/api/cases/{case_id}/review`
+
+触发 central-agent 对案件执行一次 review loop。
+
+```json
+{
+  "case_id": "case-001",
+  "decision": "confirm|correct|request_more_context",
+  "final_label": "C2",
+  "final_confidence": 0.93,
+  "reason": "Cross-edge signals indicate coordinated beaconing.",
+  "context": {
+    "event_id": "event-001",
+    "evidence_id": "evidence-001",
+    "level": "summary_plus"
+  }
+}
+```
+
+#### GET `/api/corrections`
+
+返回 correction record 列表。
+
+```json
+[
+  {
+    "record_id": "corr-001",
+    "case_id": "case-001",
+    "event_id": "event-001",
+    "edge_id": "edge1",
+    "flow_id": "flow-001",
+    "edge_label": "Botnet",
+    "edge_confidence": 0.76,
+    "central_label": "C2",
+    "central_confidence": 0.93,
+    "correction_reason": "Cross-edge signals indicate coordinated beaconing.",
+    "initial_evidence_summary": {},
+    "retrieved_context_summary": {},
+    "model_versions": {},
+    "review_status": "confirmed",
+    "created_at": "2026-04-12T10:05:00+00:00"
+  }
+]
 ```
 
 ## 3. edge-agent API
@@ -267,100 +256,136 @@ edge-agent -> central-agent
 - `DELETE /api/task/{task_id}`
 - `GET /health`
 
-### 3.2 southbound（给内部推理服务）
+### 3.2 central-to-edge retrieval / action
+
+#### GET `/api/v1/events/{event_id}/context`
+
+central 按需回拉 edge 侧缓存证据。
+
+Query 参数：
+
+- `evidence_id`
+- `level = summary_plus | evidence_plus | correlated_flows | raw_window`
+
+响应：
+
+```json
+{
+  "event_id": "event-001",
+  "evidence_id": "evidence-001",
+  "level": "correlated_flows",
+  "payload": {
+    "summary": {},
+    "evidence": {},
+    "correlated_flows": []
+  }
+}
+```
+
+#### POST `/api/v1/actions`
+
+edge 接收 central 的调查动作。
+
+支持动作：
+
+- `increase_observation`
+- `track_entity`
+
+成功响应：
+
+```json
+{
+  "status": "accepted",
+  "action_type": "increase_observation",
+  "case_id": "case-001",
+  "event_id": "event-001",
+  "tracking_ttl_seconds": 900
+}
+```
+
+### 3.3 southbound（给内部推理服务）
 
 #### edge-agent -> svm-filter-service
 
 `POST /api/classify`
 
-```json
-{
-  "features": {
-    "avg_packet_len": 512.5,
-    "std_packet_len": 128.3
-  }
-}
-```
-
 #### edge-agent -> llm-service
 
 `POST /completion`
 
-```json
-{
-  "prompt": "...",
-  "n_predict": 64,
-  "temperature": 0.1
-}
-```
+## 4. edge-agent -> central-agent 契约
 
-## 4. edge-agent -> central-agent 归档契约
+### 4.1 案件协作主契约
 
-### 4.1 上报端点
+#### POST `/api/v1/events`
 
-#### POST `/api/v1/reports`
-
-请求体为当前实现的 `EdgeReportIn`。当前线上契约为顶层 `edge_id / report_id / source / reported_at` + 嵌套 `intel`，旧的平铺字段描述已归档不再使用：
+当前主协作契约为 `EventPackageIn`：
 
 ```json
 {
   "edge_id": "edge1",
-  "report_id": "task-20260409-0001",
+  "event_id": "event-001",
+  "flow_id": "flow-001",
+  "session_id": "session-001",
+  "case_id": null,
   "source": "edge-agent",
-  "reported_at": "2026-04-09T10:12:30Z",
-  "intel": {
-    "schema_version": "edge-intel/v1",
-    "summary": {
-      "headline": "2 threat(s) detected on edge1",
-      "risk_level": "medium",
-      "threat_count": 2
+  "reported_at": "2026-04-12T10:12:30Z",
+  "event": {
+    "identity": {
+      "event_id": "event-001",
+      "edge_id": "edge1",
+      "flow_id": "flow-001",
+      "session_id": "session-001"
     },
-    "threats": [
-      {
-        "threat_id": "threat-001",
-        "title": "Suspicious DNS beacon",
-        "severity": "medium",
-        "confidence": 0.78,
-        "category": "command-and-control",
-        "summary": "Edge-detected suspicious flow",
-        "evidence": {
-          "five_tuple": {
-            "src_ip": "192.168.1.10",
-            "src_port": 49231,
-            "dst_ip": "203.0.113.8",
-            "dst_port": 53,
-            "protocol": "UDP"
-          },
-          "flow_metadata": {
-            "packet_count": 18,
-            "byte_count": 2048,
-            "duration_ms": 3200
-          },
-          "traffic_tokens": {
-            "token_count": 420,
-            "truncated": true
-          },
-          "edge_classification": {
-            "primary_label": "Suspicious DNS beacon",
-            "secondary_label": "command-and-control",
-            "confidence": 0.78
-          }
-        }
+    "flow_summary": {
+      "src_ip": "192.168.1.10",
+      "dst_ip": "203.0.113.8",
+      "src_port": 49231,
+      "dst_port": 53,
+      "protocol": "UDP",
+      "packet_count": 18,
+      "byte_count": 2048
+    },
+    "edge_assessment": {
+      "edge_label": "Botnet",
+      "edge_confidence": 0.78,
+      "svm_score": 0.91,
+      "llm_label": "C2 Beaconing",
+      "llm_confidence": null,
+      "rule_hits": [],
+      "feature_summary": {},
+      "model_versions": {
+        "edge_agent": "1.0.0",
+        "llm_model": "Qwen3.5-0.8B"
       }
-    ],
-    "statistics": {
-      "total_flows": 150,
-      "anomaly_flows_detected": 2
     },
-    "metrics": {
-      "bandwidth_saved_percent": 81.4
+    "lightweight_evidence": {
+      "key_tokens": [],
+      "protocol_anomalies": [],
+      "behavior_summary": null,
+      "sanitized_snippets": [],
+      "statistical_features": {}
     },
-    "context": {
-      "analysis_constraints": {
-        "max_time_window_s": 60,
-        "max_packet_count": 10,
-        "max_token_length": 690
-      }
+    "local_context": {
+      "similar_event_count": 1,
+      "source_burst_score": null,
+      "destination_burst_score": null,
+      "is_first_seen": true,
+      "impacted_host_count": 1,
+      "recent_neighbor_events": []
+    },
+    "retrieval_handle": {
+      "evidence_id": "evidence-001",
+      "cache_ttl_seconds": 900,
+      "available_levels": [
+        "summary_plus",
+        "evidence_plus",
+        "correlated_flows",
+        "raw_window"
+      ],
+      "max_raw_window_seconds": 10,
+      "supports_correlated_flows": true,
+      "supports_followup_tracking": true
     }
   }
 }
@@ -371,24 +396,35 @@ edge-agent -> central-agent
 ```json
 {
   "status": "stored",
-  "report_id": "task-20260409-0001",
+  "event_id": "event-001",
+  "case_id": "case-001",
   "edge_id": "edge1",
-  "reported_at": "2026-04-09T10:12:30+00:00",
-  "received_at": "2026-04-09T10:12:31+00:00"
+  "reported_at": "2026-04-12T10:12:30+00:00",
+  "received_at": "2026-04-12T10:12:31+00:00"
 }
 ```
 
-### 4.2 允许字段
+### 4.2 历史归档契约（兼容保留）
 
-- `edge_id / report_id / source / reported_at`
-- `intel.summary`
-- `intel.threats`
-- `intel.statistics`
-- `intel.metrics`
-- `intel.tags`
-- `intel.context`
+#### POST `/api/v1/reports`
 
-### 4.3 禁止字段
+`EdgeReportIn` 仍存在，用于：
+
+- 历史报告归档
+- Edge 报告列表 / 最新报告展示
+- 旧报告驱动的单 Edge / network 分析
+
+### 4.3 允许字段
+
+- `event.identity`
+- `event.flow_summary`
+- `event.edge_assessment`
+- `event.lightweight_evidence`
+- `event.local_context`
+- `event.retrieval_handle`
+- 兼容归档时的 `intel.summary/threats/statistics/metrics/tags/context`
+
+### 4.4 禁止字段
 
 任意层级均禁止出现以下字段或等价变体（与 `central-agent/app/security.py` 的校验保持一致）：
 
@@ -405,113 +441,29 @@ edge-agent -> central-agent
 
 ## 5. central-agent API
 
-### GET `/api/v1/edges`
+### 5.1 Edge / Archive
 
-返回归档视图：
+- `GET /api/v1/edges`
+- `GET /api/v1/edges/{edge_id}/reports`
+- `GET /api/v1/edges/{edge_id}/reports/latest`
+- `POST /api/v1/edges/{edge_id}/analyze`
+- `POST /api/v1/network/analyze`
 
-```json
-{
-  "edges": [
-    {
-      "edge_id": "edge1",
-      "report_count": 3,
-      "latest_reported_at": "2026-04-08T10:00:00+00:00",
-      "latest_received_at": "2026-04-08T10:00:01+00:00"
-    }
-  ]
-}
-```
+### 5.2 Case Collaboration
 
-### GET `/api/v1/edges/{edge_id}/reports`
+- `POST /api/v1/events`
+- `GET /api/v1/cases`
+- `GET /api/v1/cases/{case_id}`
+- `POST /api/v1/cases/{case_id}/review`
+- `GET /api/v1/corrections`
 
-返回某个 Edge 的归档列表：
+### 5.3 Training Readiness Rule
 
-```json
-{
-  "edge_id": "edge1",
-  "reports": [
-    {
-      "report_id": "rep-20260408-0001",
-      "edge_id": "edge1",
-      "source": "edge-agent",
-      "reported_at": "2026-04-08T10:00:00+00:00",
-      "received_at": "2026-04-08T10:00:01+00:00",
-      "report": {
-        "schema_version": "edge-intel/v1",
-        "summary": {},
-        "threats": [],
-        "statistics": {},
-        "metrics": {},
-        "tags": [],
-        "context": {}
-      }
-    }
-  ]
-}
-```
+当前 correction record 已作为事实库落地，但训练执行仍 deferred：
 
-### GET `/api/v1/edges/{edge_id}/reports/latest`
-
-返回最新归档，结构同单条 `ReportEnvelope`。
-
-### POST `/api/v1/edges/{edge_id}/analyze`
-
-请求体：
-
-```json
-{
-  "question": "Summarize the most important risks and response priorities for this edge.",
-  "instructions": "",
-  "max_reports": 5
-}
-```
-
-响应：
-
-```json
-{
-  "analysis_id": "uuid-string",
-  "scope": "edge",
-  "edge_id": "edge1",
-  "edge_ids": ["edge1"],
-  "analyzed_report_count": 3,
-  "provider_response_id": "resp_123",
-  "model": "gpt-4o-mini",
-  "analysis": {
-    "summary": "edge summary",
-    "findings": [],
-    "recommended_actions": [],
-    "confidence_notes": ""
-  },
-  "source_reports": [
-    {
-      "report_id": "rep-20260408-0001",
-      "edge_id": "edge1",
-      "reported_at": "2026-04-08T10:00:00+00:00",
-      "source": "edge-agent"
-    }
-  ]
-}
-```
-
-### POST `/api/v1/network/analyze`
-
-请求体：
-
-```json
-{
-  "edge_ids": [],
-  "question": "Compare edges, identify correlated risks, and recommend network-wide response priorities.",
-  "instructions": "",
-  "max_reports_per_edge": 3
-}
-```
-
-响应结构与单 Edge 分析相同，但：
-
-- `scope = "network"`
-- `edge_id = null`
-- `edge_ids` 为实际参与研判的 Edge 列表
+- `correction record`：已进入线上事实存储
+- `training deferred`：暂不做自动训练 / 微调 / 重训
+- `export reserved`：样本导出与后续训练接口预留，但不在当前执行范围
 
 ## 6. 错误响应
 
@@ -525,14 +477,11 @@ edge-agent -> central-agent
 }
 ```
 
-常见错误码：
+`edge-agent` retrieval / action 错误：
 
-| error_code | HTTP | 说明 |
-| --- | --- | --- |
-| `REPORT_ID_CONFLICT` | 409 | `report_id` 已存在 |
-| `REPORT_STORE_FAILED` | 500 | 归档写入失败 |
-| `EDGE_REPORT_NOT_FOUND` | 404 | 指定 Edge 没有归档 |
-| `NETWORK_REPORTS_NOT_FOUND` | 404 | 指定网络范围内没有可分析报告 |
-| `EXTERNAL_LLM_NOT_CONFIGURED` | 503 | 未配置外部 LLM |
-| `EXTERNAL_LLM_UNAVAILABLE` | 503 | 外部 LLM 调用失败 |
-| `EXTERNAL_LLM_INVALID_RESPONSE` | 503 | 外部 LLM 返回结构异常 |
+```json
+{
+  "error_code": "INVALID_CONTEXT_LEVEL",
+  "message": "Unsupported level `invalid`."
+}
+```
