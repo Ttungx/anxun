@@ -1,0 +1,117 @@
+import unittest
+from unittest.mock import AsyncMock
+
+from app.review_loop import ReviewLoop
+
+
+class FakeStore:
+    def __init__(self, event_edge_label: str, available_levels: list[str]):
+        self.corrections: list[dict] = []
+        self.timeline: list[tuple[str, dict]] = []
+        self.resolve_calls: list[dict] = []
+        self._case = {
+            "case_id": "case-001",
+            "status": "investigating",
+            "priority": "medium",
+            "edge_ids": ["edge-a"],
+        }
+        self._events = [
+            {
+                "event_id": "event-001",
+                "edge_id": "edge-a",
+                "flow_id": "flow-001",
+                "event": {
+                    "identity": {"flow_id": "flow-001"},
+                    "edge_assessment": {"edge_label": event_edge_label, "edge_confidence": 0.76},
+                    "lightweight_evidence": {"key_tokens": ["dns"]},
+                    "retrieval_handle": {
+                        "evidence_id": "evidence-001",
+                        "available_levels": available_levels,
+                    },
+                },
+            }
+        ]
+
+    def get_case(self, case_id: str) -> dict:
+        return dict(self._case) if case_id == self._case["case_id"] else None
+
+    def list_case_events(self, case_id: str) -> list[dict]:
+        if case_id != self._case["case_id"]:
+            return []
+        return [dict(item) for item in self._events]
+
+    def build_correlation_summary(self, case_id: str) -> dict:
+        return {"case_id": case_id, "peer_edges": ["edge-b"], "event_count": len(self._events)}
+
+    def append_timeline_entry(self, case_id: str, entry_type: str, payload: dict) -> None:
+        self.timeline.append((entry_type, payload))
+
+    def resolve_case(
+        self,
+        case_id: str,
+        *,
+        final_label: str,
+        final_confidence: float,
+        resolution_reason: str,
+    ) -> None:
+        self.resolve_calls.append(
+            {
+                "case_id": case_id,
+                "final_label": final_label,
+                "final_confidence": final_confidence,
+                "resolution_reason": resolution_reason,
+            }
+        )
+        self._case.update(
+            {
+                "status": "resolved",
+                "final_label": final_label,
+                "final_confidence": final_confidence,
+                "resolution_reason": resolution_reason,
+            }
+        )
+
+    def insert_correction(self, record: dict) -> None:
+        self.corrections.append(record)
+
+
+class ReviewLoopTests(unittest.IsolatedAsyncioTestCase):
+    async def test_review_requests_more_context_when_label_is_low_signal(self):
+        store = FakeStore(event_edge_label="Unknown", available_levels=["summary_plus", "correlated_flows"])
+        edge_client = AsyncMock()
+        edge_client.request_context.return_value = {
+            "status": "requested",
+            "level": "summary_plus",
+            "event_id": "event-001",
+        }
+        loop = ReviewLoop(store=store, llm_client=AsyncMock(), edge_client=edge_client)
+
+        result = await loop.review_case("case-001")
+
+        self.assertEqual(result["decision"], "request_more_context")
+        edge_client.request_context.assert_awaited_once()
+        self.assertEqual(store.timeline[-1][0], "context_requested")
+        self.assertEqual(store.resolve_calls, [])
+
+    async def test_review_writes_correction_when_central_changes_label(self):
+        store = FakeStore(event_edge_label="Botnet", available_levels=["summary_plus"])
+        llm_client = AsyncMock()
+        llm_client.analyze = AsyncMock(
+            return_value={
+                "provider_response_id": "resp-case",
+                "model": "mock-case-model",
+                "analysis": {
+                    "final_label": "C2",
+                    "confidence": 0.91,
+                    "reason": "Repeated beaconing across two edges.",
+                },
+            }
+        )
+        loop = ReviewLoop(store=store, llm_client=llm_client, edge_client=AsyncMock())
+
+        result = await loop.review_case("case-001")
+
+        self.assertEqual(result["decision"], "correct")
+        self.assertEqual(result["final_label"], "C2")
+        self.assertEqual(store.resolve_calls[-1]["final_label"], "C2")
+        self.assertEqual(store.corrections[-1]["central_label"], "C2")

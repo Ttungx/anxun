@@ -1,0 +1,284 @@
+from __future__ import annotations
+
+from typing import Any
+from uuid import uuid4
+
+from fastapi import HTTPException
+
+from .edge_client import EdgeClient
+from .llm_client import ExternalLLMClient
+from .models import utc_now_iso
+from .storage import ReportStore
+
+LOW_SIGNAL_LABELS = {"unknown", "other", "uncertain", "unclassified"}
+
+
+def build_correction_record(
+    case: dict[str, Any],
+    primary_event: dict[str, Any],
+    analysis: dict[str, Any],
+) -> dict[str, Any]:
+    event_payload = primary_event.get("event", {})
+    edge_assessment = event_payload.get("edge_assessment", {})
+    identity = event_payload.get("identity", {})
+    return {
+        "record_id": str(uuid4()),
+        "case_id": case["case_id"],
+        "event_id": primary_event["event_id"],
+        "edge_id": primary_event["edge_id"],
+        "flow_id": primary_event.get("flow_id") or identity.get("flow_id") or "unknown-flow",
+        "edge_label": edge_assessment.get("edge_label", "Unknown"),
+        "edge_confidence": edge_assessment.get("edge_confidence"),
+        "central_label": analysis["final_label"],
+        "central_confidence": analysis["confidence"],
+        "correction_reason": analysis["reason"],
+        "initial_evidence_summary": event_payload.get("lightweight_evidence", {}),
+        "retrieved_context_summary": analysis.get("retrieved_context_summary", {}),
+        "model_versions": analysis.get("model_versions", {}),
+        "review_status": "confirmed",
+        "created_at": utc_now_iso(),
+    }
+
+
+class ReviewLoop:
+    def __init__(
+        self,
+        *,
+        store: ReportStore,
+        llm_client: ExternalLLMClient,
+        edge_client: EdgeClient,
+    ) -> None:
+        self.store = store
+        self.llm_client = llm_client
+        self.edge_client = edge_client
+
+    async def review_case(self, case_id: str) -> dict[str, Any]:
+        case = self.store.get_case(case_id)
+        if not case:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "error_code": "CASE_NOT_FOUND",
+                    "message": f"Case `{case_id}` does not exist.",
+                },
+            )
+
+        events = self.store.list_case_events(case_id)
+        if not events:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "error_code": "CASE_EVENTS_NOT_FOUND",
+                    "message": f"Case `{case_id}` has no events to review.",
+                },
+            )
+
+        correlation = self.store.build_correlation_summary(case_id)
+        primary_event = events[0]
+        event_payload = primary_event.get("event", {})
+        edge_assessment = event_payload.get("edge_assessment", {})
+        retrieval_handle = event_payload.get("retrieval_handle", {})
+
+        edge_label = str(edge_assessment.get("edge_label", "Unknown"))
+        available_levels = self._normalize_levels(retrieval_handle.get("available_levels", []))
+        evidence_id = retrieval_handle.get("evidence_id")
+        retrieval_ready = isinstance(evidence_id, str) and bool(evidence_id.strip()) and bool(available_levels)
+
+        if retrieval_ready and self._should_request_context(
+            edge_label=edge_label,
+            edge_confidence=edge_assessment.get("edge_confidence"),
+            event_payload=event_payload,
+        ):
+            context = await self._request_more_context(
+                case_id=case_id,
+                primary_event=primary_event,
+                evidence_id=evidence_id.strip(),
+                available_levels=available_levels,
+                reason="edge_signal_low",
+            )
+            return {
+                "case_id": case_id,
+                "decision": "request_more_context",
+                "context": context,
+            }
+
+        llm_result = await self.llm_client.analyze(
+            scope="case",
+            question="Review this case, confirm or correct the edge label, and summarize impact.",
+            intel_bundle={
+                "case": case,
+                "events": [event.get("event", {}) for event in events],
+                "correlation": correlation,
+            },
+        )
+        analysis = self._normalize_case_analysis(
+            llm_result=llm_result,
+            edge_label=edge_label,
+            edge_confidence=edge_assessment.get("edge_confidence"),
+            correlation=correlation,
+        )
+
+        if analysis.get("requires_more_context") and retrieval_ready:
+            context = await self._request_more_context(
+                case_id=case_id,
+                primary_event=primary_event,
+                evidence_id=evidence_id.strip(),
+                available_levels=available_levels,
+                reason="llm_requires_more_context",
+            )
+            return {
+                "case_id": case_id,
+                "decision": "request_more_context",
+                "context": context,
+            }
+
+        self.store.resolve_case(
+            case_id,
+            final_label=analysis["final_label"],
+            final_confidence=analysis["confidence"],
+            resolution_reason=analysis["reason"],
+        )
+        decision = "confirm" if analysis["final_label"] == edge_label else "correct"
+        self.store.append_timeline_entry(
+            case_id,
+            "case_reviewed",
+            {
+                "decision": decision,
+                "final_label": analysis["final_label"],
+                "final_confidence": analysis["confidence"],
+                "resolution_reason": analysis["reason"],
+            },
+        )
+
+        if decision == "correct":
+            self.store.insert_correction(build_correction_record(case, primary_event, analysis))
+
+        return {
+            "case_id": case_id,
+            "decision": decision,
+            "final_label": analysis["final_label"],
+            "final_confidence": analysis["confidence"],
+            "reason": analysis["reason"],
+        }
+
+    async def _request_more_context(
+        self,
+        *,
+        case_id: str,
+        primary_event: dict[str, Any],
+        evidence_id: str,
+        available_levels: list[str],
+        reason: str,
+    ) -> dict[str, Any]:
+        level = available_levels[0]
+        context = await self.edge_client.request_context(
+            edge_id=primary_event["edge_id"],
+            event_id=primary_event["event_id"],
+            evidence_id=evidence_id,
+            level=level,
+        )
+        self.store.append_timeline_entry(
+            case_id,
+            "context_requested",
+            {
+                "reason": reason,
+                "edge_id": primary_event["edge_id"],
+                "event_id": primary_event["event_id"],
+                "evidence_id": evidence_id,
+                "level": level,
+                "response": context,
+            },
+        )
+        return context
+
+    def _should_request_context(
+        self,
+        *,
+        edge_label: str,
+        edge_confidence: Any,
+        event_payload: dict[str, Any],
+    ) -> bool:
+        if edge_label.strip().lower() in LOW_SIGNAL_LABELS:
+            return True
+        lightweight = event_payload.get("lightweight_evidence", {})
+        thin = self._is_evidence_thin(lightweight)
+        if not thin:
+            return False
+        if isinstance(edge_confidence, (float, int)):
+            return float(edge_confidence) < 0.6
+        return True
+
+    def _is_evidence_thin(self, lightweight_evidence: Any) -> bool:
+        if not isinstance(lightweight_evidence, dict):
+            return True
+        if not lightweight_evidence:
+            return True
+        signal_count = 0
+        for value in lightweight_evidence.values():
+            if isinstance(value, (list, tuple, set)):
+                signal_count += len(value)
+            elif isinstance(value, dict):
+                signal_count += len(value)
+            elif value not in (None, "", False):
+                signal_count += 1
+        return signal_count < 2
+
+    def _normalize_levels(self, value: Any) -> list[str]:
+        if not isinstance(value, list):
+            return []
+        levels: list[str] = []
+        for item in value:
+            if isinstance(item, str) and item.strip():
+                levels.append(item.strip())
+        return levels
+
+    def _normalize_case_analysis(
+        self,
+        *,
+        llm_result: dict[str, Any],
+        edge_label: str,
+        edge_confidence: Any,
+        correlation: dict[str, Any],
+    ) -> dict[str, Any]:
+        analysis = llm_result.get("analysis", {})
+        if not isinstance(analysis, dict):
+            analysis = {}
+
+        confidence = analysis.get("confidence", edge_confidence)
+        if isinstance(confidence, int):
+            confidence = float(confidence)
+        if not isinstance(confidence, float):
+            confidence = 0.0
+        confidence = max(0.0, min(1.0, confidence))
+
+        final_label = analysis.get("final_label")
+        if not isinstance(final_label, str) or not final_label.strip():
+            final_label = edge_label
+        else:
+            final_label = final_label.strip()
+
+        reason = analysis.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            reason = str(analysis.get("summary", "")).strip() or "Case reviewed with available evidence."
+
+        normalized = {
+            "final_label": final_label,
+            "confidence": confidence,
+            "reason": reason,
+            "retrieved_context_summary": analysis.get("retrieved_context_summary", {}),
+            "model_versions": analysis.get("model_versions", {}),
+            "requires_more_context": bool(analysis.get("requires_more_context", False)),
+        }
+        if not isinstance(normalized["retrieved_context_summary"], dict):
+            normalized["retrieved_context_summary"] = {}
+        if not normalized["retrieved_context_summary"] and correlation:
+            normalized["retrieved_context_summary"] = correlation
+        if not isinstance(normalized["model_versions"], dict):
+            normalized["model_versions"] = {}
+        model = llm_result.get("model")
+        if isinstance(model, str) and model.strip():
+            normalized["model_versions"] = {
+                **normalized["model_versions"],
+                "central": model.strip(),
+            }
+        return normalized

@@ -245,6 +245,21 @@ class ReportStore:
             row = self._case_row(connection, case_id)
         return self._decode_case_row(row) if row else None
 
+    def list_cases(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT
+                    case_id, primary_event_id, status, priority, edge_ids_json,
+                    opened_at, updated_at, final_label, final_confidence, resolution_reason
+                FROM cases
+                ORDER BY updated_at DESC, case_id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [self._decode_case_row(row) for row in rows]
+
     def list_case_events(self, case_id: str, limit: int = 100) -> list[dict[str, Any]]:
         with self._connect() as connection:
             rows = connection.execute(
@@ -258,6 +273,25 @@ class ReportStore:
                 (case_id, limit),
             ).fetchall()
         return [self._decode_case_event_row(row) for row in rows]
+
+    def build_correlation_summary(self, case_id: str) -> dict[str, Any]:
+        events = self.list_case_events(case_id)
+        edge_ids = sorted({event["edge_id"] for event in events})
+        label_counts: dict[str, int] = {}
+        for event in events:
+            edge_assessment = event.get("event", {}).get("edge_assessment", {})
+            label = edge_assessment.get("edge_label")
+            if not isinstance(label, str) or not label.strip():
+                label = "Unknown"
+            normalized_label = label.strip()
+            label_counts[normalized_label] = label_counts.get(normalized_label, 0) + 1
+        return {
+            "case_id": case_id,
+            "event_count": len(events),
+            "edge_count": len(edge_ids),
+            "edge_ids": edge_ids,
+            "label_counts": label_counts,
+        }
 
     def append_timeline_entry(
         self,
@@ -284,6 +318,50 @@ class ReportStore:
             connection.execute(
                 "UPDATE cases SET updated_at = ? WHERE case_id = ?",
                 (timestamp, normalized_case_id),
+            )
+            connection.commit()
+
+    def resolve_case(
+        self,
+        case_id: str,
+        *,
+        final_label: str,
+        final_confidence: float,
+        resolution_reason: str,
+    ) -> None:
+        normalized_case_id = self._validate_identifier(case_id, field_name="case_id")
+        normalized_label = self._validate_identifier(final_label, field_name="final_label")
+        normalized_reason = self._validate_identifier(
+            resolution_reason,
+            field_name="resolution_reason",
+        )
+        if isinstance(final_confidence, int):
+            final_confidence = float(final_confidence)
+        if not isinstance(final_confidence, float):
+            raise ValueError("final_confidence must be numeric.")
+        final_confidence = max(0.0, min(1.0, final_confidence))
+        now = self._normalize_timestamp(utc_now_iso())
+
+        with self._lock, self._connect() as connection:
+            self._require_case_exists(connection, normalized_case_id)
+            connection.execute(
+                """
+                UPDATE cases
+                SET
+                    status = 'resolved',
+                    final_label = ?,
+                    final_confidence = ?,
+                    resolution_reason = ?,
+                    updated_at = ?
+                WHERE case_id = ?
+                """,
+                (
+                    normalized_label,
+                    final_confidence,
+                    normalized_reason,
+                    now,
+                    normalized_case_id,
+                ),
             )
             connection.commit()
 
