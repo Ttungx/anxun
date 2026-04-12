@@ -163,3 +163,35 @@ class CentralReporterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], "conflict")
         self.assertEqual(result["error_code"], "EVENT_ID_CONFLICT")
         self.assertEqual(result["message"], "duplicate event")
+
+    async def test_report_event_returns_failed_on_non_409_http_status_error(self):
+        payload = {"event_id": "event-001", "edge_id": "edge1", "event": {}}
+        request = httpx.Request(
+            "POST",
+            "http://central-agent:8003/api/v1/events",
+            json=payload,
+        )
+        response = httpx.Response(
+            500,
+            json={"message": "central event ingest failed"},
+            request=request,
+        )
+        post_mock = AsyncMock(return_value=response)
+        with patch("app.central_reporter.httpx.AsyncClient.post", new=post_mock):
+            reporter = CentralReporter(base_url="http://central-agent:8003", timeout_seconds=5.0)
+            result = await reporter.report_event(payload)
+        post_mock.assert_awaited_once_with("http://central-agent:8003/api/v1/events", json=payload)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["error_code"], "CENTRAL_EVENT_UPLOAD_FAILED")
+        self.assertEqual(result["message"], "central event ingest failed")
+
+    async def test_report_event_returns_failed_on_generic_exception(self):
+        with patch(
+            "app.central_reporter.httpx.AsyncClient.post",
+            side_effect=RuntimeError("unexpected boom"),
+        ):
+            reporter = CentralReporter(base_url="http://central-agent:8003", timeout_seconds=5.0)
+            result = await reporter.report_event({"event_id": "event-001", "edge_id": "edge1", "event": {}})
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["error_code"], "CENTRAL_EVENT_UPLOAD_FAILED")
+        self.assertEqual(result["message"], "unexpected boom")
