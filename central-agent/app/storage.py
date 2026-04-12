@@ -293,6 +293,56 @@ class ReportStore:
             "label_counts": label_counts,
         }
 
+    def has_pending_context_request(
+        self,
+        case_id: str,
+        *,
+        event_id: str,
+        evidence_id: str,
+    ) -> bool:
+        with self._connect() as connection:
+            requested_rows = connection.execute(
+                """
+                SELECT timeline_id, created_at, payload_json
+                FROM case_timeline
+                WHERE case_id = ? AND entry_type = 'context_requested'
+                ORDER BY created_at DESC, timeline_id DESC
+                """,
+                (case_id,),
+            ).fetchall()
+
+            latest_match: sqlite3.Row | None = None
+            for row in requested_rows:
+                try:
+                    payload = json.loads(row["payload_json"])
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(payload, dict):
+                    continue
+                if payload.get("event_id") == event_id and payload.get("evidence_id") == evidence_id:
+                    latest_match = row
+                    break
+            if latest_match is None:
+                return False
+
+            has_refresh = connection.execute(
+                """
+                SELECT 1
+                FROM case_timeline
+                WHERE case_id = ?
+                  AND entry_type IN ('event_ingested', 'context_received', 'context_attached')
+                  AND (created_at > ? OR (created_at = ? AND timeline_id > ?))
+                LIMIT 1
+                """,
+                (
+                    case_id,
+                    latest_match["created_at"],
+                    latest_match["created_at"],
+                    latest_match["timeline_id"],
+                ),
+            ).fetchone()
+        return not bool(has_refresh)
+
     def append_timeline_entry(
         self,
         case_id: str,
