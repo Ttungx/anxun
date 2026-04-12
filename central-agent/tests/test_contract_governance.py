@@ -43,6 +43,8 @@ build_edge_report_payload = MODULE.build_edge_report_payload
 central_models = load_package_module("central_contract_app", CENTRAL_APP_DIR, "models")
 central_security = load_package_module("central_contract_app", CENTRAL_APP_DIR, "security")
 EdgeReportIn = central_models.EdgeReportIn
+EventPackageIn = central_models.EventPackageIn
+CorrectionRecord = central_models.CorrectionRecord
 DENIED_INTEL_FIELDS = central_security.DENIED_INTEL_FIELDS
 
 
@@ -106,6 +108,33 @@ def build_payload() -> dict:
     )
 
 
+def build_event_package_payload() -> dict:
+    return {
+        "edge_id": "edge1",
+        "event_id": "event-contract-001",
+        "flow_id": "flow-contract-001",
+        "session_id": "session-contract-001",
+        "source": "edge-agent",
+        "reported_at": "2026-04-12T10:00:00+00:00",
+        "event": {
+            "identity": {
+                "event_id": "event-contract-001",
+                "edge_id": "edge1",
+                "flow_id": "flow-contract-001",
+                "session_id": "session-contract-001",
+            },
+            "flow_summary": {"packet_count": 8, "byte_count": 4120},
+            "edge_assessment": {"edge_label": "Botnet", "edge_confidence": 0.93},
+            "lightweight_evidence": {"key_tokens": ["dns", "txt"]},
+            "local_context": {"similar_event_count": 1},
+            "retrieval_handle": {
+                "evidence_id": "evidence-contract-001",
+                "available_levels": ["summary_plus"],
+            },
+        },
+    }
+
+
 class ContractGovernanceTests(unittest.TestCase):
     def test_edge_report_mapper_output_preserves_expected_contract_shape(self):
         payload = build_payload()
@@ -159,3 +188,45 @@ class ContractGovernanceTests(unittest.TestCase):
         self.assertIn("payloadhex", DENIED_INTEL_FIELDS)
         self.assertIn("rawpcap", DENIED_INTEL_FIELDS)
         self.assertIn("packethex", DENIED_INTEL_FIELDS)
+
+    def test_event_package_contract_validates_expected_shape(self):
+        payload = build_event_package_payload()
+        model = EventPackageIn(**payload)
+
+        self.assertEqual(model.edge_id, "edge1")
+        self.assertEqual(model.event_id, "event-contract-001")
+        self.assertEqual(model.event.edge_assessment["edge_label"], "Botnet")
+        self.assertEqual(
+            model.event.retrieval_handle["available_levels"],
+            ["summary_plus"],
+        )
+
+    def test_event_package_rejects_forbidden_payload_like_fields(self):
+        payload = build_event_package_payload()
+        payload["event"]["lightweight_evidence"]["payload_hex"] = "deadbeef"
+
+        with self.assertRaises(ValueError):
+            EventPackageIn(**payload)
+
+    def test_correction_record_contract_captures_fact_store_fields(self):
+        model = CorrectionRecord(
+            record_id="corr-001",
+            case_id="case-001",
+            event_id="event-contract-001",
+            edge_id="edge1",
+            flow_id="flow-contract-001",
+            edge_label="Botnet",
+            edge_confidence=0.93,
+            central_label="C2",
+            central_confidence=0.97,
+            correction_reason="Cross-edge signals indicate a C2 campaign.",
+            initial_evidence_summary={"edge_label": "Botnet"},
+            retrieved_context_summary={"peer_edges": ["edge2"]},
+            model_versions={"edge": "edge-v1", "central": "central-v1"},
+            review_status="confirmed",
+            created_at="2026-04-12T10:05:00+00:00",
+        )
+
+        self.assertEqual(model.central_label, "C2")
+        self.assertEqual(model.review_status, "confirmed")
+        self.assertEqual(model.model_versions["central"], "central-v1")
