@@ -22,7 +22,7 @@ edge-agent -> central-agent
 
 central-agent -> edge-agent
   GET /api/v1/events/{event_id}/context
-  POST /api/v1/actions
+  POST /api/v1/actions   (由 review / investigation loop 按需触发)
 ```
 
 核心约束：
@@ -189,7 +189,17 @@ central-agent -> edge-agent
       "entry_type": "context_requested",
       "payload": {
         "reason": "edge_signal_low",
-        "level": "summary_plus"
+        "level": "summary_plus",
+        "event_id": "event-001",
+        "evidence_id": "evidence-001"
+      }
+    },
+    {
+      "entry_type": "edge_action_dispatched",
+      "payload": {
+        "action_type": "increase_observation",
+        "edge_id": "edge1",
+        "event_id": "event-001"
       }
     }
   ],
@@ -215,7 +225,24 @@ central-agent -> edge-agent
   "context": {
     "event_id": "event-001",
     "evidence_id": "evidence-001",
-    "level": "summary_plus"
+    "level": "summary_plus",
+    "payload": {
+      "summary": {}
+    }
+  }
+}
+```
+
+已解决案件的 `timeline` 中，`case_reviewed` payload 使用 `resolution_reason`，例如：
+
+```json
+{
+  "entry_type": "case_reviewed",
+  "payload": {
+    "decision": "correct",
+    "final_label": "C2",
+    "final_confidence": 0.93,
+    "resolution_reason": "Cross-edge signals indicate coordinated beaconing."
   }
 }
 ```
@@ -284,7 +311,10 @@ Query 参数：
 
 #### POST `/api/v1/actions`
 
-edge 接收 central 的调查动作。
+edge 接收 central 的调查动作。当前由 central 的 review / investigation loop 在以下场景按需触发：
+
+- 已请求更多上下文后，下发 `increase_observation`
+- 已完成高置信度案件裁决且事件支持 follow-up tracking 时，下发 `track_entity`
 
 支持动作：
 
