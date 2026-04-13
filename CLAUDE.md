@@ -22,6 +22,7 @@
    - `console -> edge-agent -> svm-filter-service / llm-service`
    - `console -> central-agent`
    - `edge-agent -> central-agent`（仅结构化情报）
+   - `central-agent -> edge-agent`（按需回拉 context + 下发 `increase_observation` / `track_entity` 动作）
 2. 禁止 `console` 绕过 `edge-agent` 直接调用 `svm-filter-service` / `llm-service`
 3. `edge-agent -> central-agent` 绝对禁止上送原始 pcap、原始 payload、完整十六进制包内容
 4. 边缘红线：时间窗口 `<= 60s`，包数量 `<= 10`
@@ -34,7 +35,7 @@
 |------|-----------|
 | `lead-agent` | 跨服务拆解、路由、harness 控制面治理 |
 | `edge-agent-engineer` | `edge-agent/` 与 edge-side contracts |
-| `central-agent-engineer` | `central-agent/` 接收归档 + 分析编排 |
+| `central-agent-engineer` | `central-agent/` 接收归档 + 分析编排 + central-to-edge action dispatch |
 | `console-developer` | `console/` 管理员流与展示层 |
 | `svm-filter-engineer` / `llm-service-engineer` | 边缘下游运行时服务 |
 | `detection-ml-engineer` / `data-scientist` | 离线训练与分析评估 |

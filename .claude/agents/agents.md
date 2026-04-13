@@ -9,6 +9,7 @@
 - `edge-agent` 检测完成后会写入 `meta.central_reporting`，上报失败不阻断边缘闭环。
 - `console` 已支持单 Edge 历史报告浏览（`GET /api/edges/{edge_id}/reports`）与中心上报状态展示。
 - `central-agent/tests/test_contract_governance.py` 已加入端云契约自动校验，覆盖真实 mapper 输出与 forbidden 字段红线。
+- 端云协作闭环第一阶段已完成：event package 上报、case review loop、context retrieval、central-to-edge action dispatch（`increase_observation` / `track_entity`）全链路打通。
 - 当前剩余治理主线：
   - `TD-012` 多 Edge 实际联动与批量校验
 
@@ -31,8 +32,8 @@
 | --- | --- | --- |
 | `lead-agent` | 跨服务拆解、路由、验收口径、harness 治理 | 具体领域实现细节 |
 | `brainstorm-architect` | 方案探索、优化扫描、问题重构 | 直接落地实现 |
-| `edge-agent-engineer` | `edge-agent/` 编排与上报契约 | `central-agent/` 研判内部、`console/` 展示层 |
-| `central-agent-engineer` | `central-agent/` 归档、单 Edge 分析、全网分析 | `edge-agent/` 检测内部、`console/` 交互 |
+| `edge-agent-engineer` | `edge-agent/` 编排、上报契约、central-to-edge action 接收 | `central-agent/` 研判内部、`console/` 展示层 |
+| `central-agent-engineer` | `central-agent/` 归档、案件 review loop、纠错事实库、central-to-edge action dispatch | `edge-agent/` 检测内部、`console/` 交互 |
 | `console-developer` | `console/` 管理员流与展示面 | 检测/研判内部推理实现 |
 | `svm-filter-engineer` | `svm-filter-service/` 在线推理与加载路径 | 离线训练策略 |
 | `llm-service-engineer` | `llm-service/` 推理服务与输出契约 | 业务编排 ownership |

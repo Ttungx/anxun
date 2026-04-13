@@ -8,9 +8,9 @@ type: project
 
 ## 1. 架构信仰
 
-1. `console` 是统一控制台，不再是“单边缘测试页面”。
+1. `console` 是统一控制台，不再是”单边缘测试页面”。
 2. `edge-agent` 必须可以独立完成边缘检测闭环。
-3. `central-agent` 只消费结构化情报，不重跑边缘检测。
+3. `central-agent` 消费结构化情报、编排案件复核，并可向 edge 下发 `increase_observation` / `track_entity` 动作，但不重跑边缘检测。
 4. 全网综合研判必须由管理员手动触发，不做自动实时联动。
 5. 端云链路永远优先带宽与隐私安全。
 

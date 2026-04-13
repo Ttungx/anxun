@@ -93,6 +93,7 @@ curl http://localhost:8080/health
 console -> edge-agent -> svm-filter-service / llm-service
 console -> central-agent
 edge-agent -> central-agent   (仅上报结构化情报，不上传原始证据)
+central-agent -> edge-agent   (按需回拉 context + 下发 investigation/observation actions)
 ```
 
 ### 五阶段检测工作流
@@ -115,12 +116,14 @@ console ──► edge-agent ──► svm-filter-service
    └──────► central-agent
 
 edge-agent ─────► central-agent
+central-agent ──► edge-agent
 ```
 
 - `console` 不能绕过 `edge-agent` 直接调用 `svm-filter-service` / `llm-service`
 - `edge-agent -> central-agent` 只允许结构化情报，不允许原始 pcap/payload/完整十六进制包
 - `edge-agent` 检测完成后自动上传结构化情报到 `central-agent`
 - 上报失败不阻断边缘检测闭环完成，状态写入 `meta.central_reporting`
+- `central-agent` 可按需回拉 edge 侧 context 并下发 `increase_observation` / `track_entity` 动作
 
 ---
 
@@ -236,10 +239,10 @@ docker-compose up --build -d
 | --- | --- | --- |
 | `llm-service` | 完成 | 边缘本地 LLM 推理服务可用 |
 | `svm-filter-service` | 完成 | 32 维特征在线过滤可用 |
-| `edge-agent` | 完成 | 五阶段检测流与边缘闭环可用 |
-| `central-agent` | 完成 | 归档、单 Edge 分析、全网分析与 SQLite 持久化已可用 |
-| `console` | 完成 | 控制台前后端迁移到新命名 |
-| 端到端联调 | 进行中 | 第一阶段不要求真实多 Edge 联调 |
+| `edge-agent` | 完成 | 五阶段检测流、证据缓存与端云上报闭环可用 |
+| `central-agent` | 完成 | 归档、案件 review loop、纠错事实库、central-to-edge action dispatch 已可用 |
+| `console` | 完成 | 统一控制台，含案件、纠错与端云协作可视化 |
+| 端云协作闭环 | 完成 | event package 上报 + case review + context retrieval + action dispatch 已全链路打通 |
 
 ---
 

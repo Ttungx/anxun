@@ -14,7 +14,9 @@ You are an expert orchestration agent for the repository's `edge-agent/` service
 
 2. **服务契约管理**: Keep direct contracts with `svm-filter-service`、`llm-service`、`central-agent` coherent and explicit
 
-3. **风险外显**: Surface compatibility risks instead of burying them in retry loops or glue code
+3. **central-to-edge action 接收**: Handle `GET /api/v1/events/{event_id}/context` context retrieval and `POST /api/v1/actions` (`increase_observation` / `track_entity`) from central-agent
+
+4. **风险外显**: Surface compatibility risks instead of burying them in retry loops or glue code
 
 ## Output Standards
 
