@@ -118,6 +118,47 @@ class FakeStore:
 
 
 class ReviewLoopTests(unittest.IsolatedAsyncioTestCase):
+    async def test_review_requests_more_context_and_dispatches_increase_observation(self):
+        store = FakeStore(
+            event_edge_label="Botnet",
+            edge_confidence=0.94,
+            lightweight_evidence={"key_tokens": ["dns"]},
+            available_levels=["summary_plus", "correlated_flows"],
+        )
+        edge_client = AsyncMock()
+        edge_client.request_context.return_value = {
+            "event_id": "event-001",
+            "evidence_id": "evidence-001",
+            "level": "summary_plus",
+            "payload": {"summary": {"packet_count": 8}},
+        }
+        edge_client.dispatch_action.return_value = {
+            "status": "accepted",
+            "action_type": "increase_observation",
+            "case_id": "case-001",
+            "event_id": "event-001",
+            "tracking_ttl_seconds": 900,
+        }
+        llm_client = AsyncMock()
+        llm_client.analyze = AsyncMock()
+        loop = ReviewLoop(store=store, llm_client=llm_client, edge_client=edge_client)
+
+        result = await loop.review_case("case-001")
+
+        self.assertEqual(result["decision"], "request_more_context")
+        edge_client.request_context.assert_awaited_once()
+        edge_client.dispatch_action.assert_awaited_once_with(
+            edge_id="edge-a",
+            action_type="increase_observation",
+            case_id="case-001",
+            event_id="event-001",
+            payload={},
+        )
+        llm_client.analyze.assert_not_awaited()
+        self.assertEqual(store.timeline[-1]["entry_type"], "edge_action_dispatched")
+        self.assertEqual(store.timeline[-1]["payload"]["action_type"], "increase_observation")
+        self.assertEqual(store.resolve_calls, [])
+
     async def test_review_requests_more_context_when_evidence_is_thin(self):
         store = FakeStore(
             event_edge_label="Botnet",
@@ -139,8 +180,16 @@ class ReviewLoopTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result["decision"], "request_more_context")
         edge_client.request_context.assert_awaited_once()
+        edge_client.dispatch_action.assert_awaited_once_with(
+            edge_id="edge-a",
+            action_type="increase_observation",
+            case_id="case-001",
+            event_id="event-001",
+            payload={},
+        )
         llm_client.analyze.assert_not_awaited()
-        self.assertEqual(store.timeline[-1]["entry_type"], "context_requested")
+        self.assertEqual(store.timeline[-2]["entry_type"], "context_requested")
+        self.assertEqual(store.timeline[-1]["entry_type"], "edge_action_dispatched")
         self.assertEqual(store.resolve_calls, [])
 
     async def test_review_writes_correction_when_central_changes_label(self):
@@ -172,6 +221,52 @@ class ReviewLoopTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["final_label"], "C2")
         self.assertEqual(store.resolve_calls[-1]["final_label"], "C2")
         self.assertEqual(store.corrections[-1]["central_label"], "C2")
+
+    async def test_review_dispatches_track_entity_after_high_confidence_resolution(self):
+        store = FakeStore(
+            event_edge_label="Botnet",
+            available_levels=["summary_plus"],
+            lightweight_evidence={
+                "key_tokens": ["dns", "txt"],
+                "protocol_anomalies": ["beaconing"],
+            },
+        )
+        store._events[0]["event"]["flow_summary"] = {"dst_ip": "203.0.113.8"}
+        store._events[0]["event"]["retrieval_handle"]["supports_followup_tracking"] = True
+        llm_client = AsyncMock()
+        llm_client.analyze = AsyncMock(
+            return_value={
+                "provider_response_id": "resp-case",
+                "model": "mock-case-model",
+                "analysis": {
+                    "final_label": "C2",
+                    "confidence": 0.93,
+                    "reason": "Cross-edge behavior matches C2 beaconing.",
+                },
+            }
+        )
+        edge_client = AsyncMock()
+        edge_client.dispatch_action.return_value = {
+            "status": "accepted",
+            "action_type": "track_entity",
+            "case_id": "case-001",
+            "event_id": "event-001",
+            "tracked_entity": "203.0.113.8",
+        }
+        loop = ReviewLoop(store=store, llm_client=llm_client, edge_client=edge_client)
+
+        result = await loop.review_case("case-001")
+
+        self.assertEqual(result["decision"], "correct")
+        edge_client.dispatch_action.assert_awaited_once_with(
+            edge_id="edge-a",
+            action_type="track_entity",
+            case_id="case-001",
+            event_id="event-001",
+            payload={"entity": "203.0.113.8"},
+        )
+        self.assertEqual(store.timeline[-1]["entry_type"], "edge_action_dispatched")
+        self.assertEqual(store.timeline[-1]["payload"]["action_type"], "track_entity")
 
     async def test_review_does_not_repeat_context_request_without_new_events(self):
         store = FakeStore(
@@ -251,6 +346,13 @@ class ReviewLoopStoreIntegrationTests(unittest.IsolatedAsyncioTestCase):
             "level": "summary_plus",
             "event_id": "event-001",
         }
+        edge_client.dispatch_action.return_value = {
+            "status": "accepted",
+            "action_type": "increase_observation",
+            "case_id": self.case_id,
+            "event_id": "event-001",
+            "tracking_ttl_seconds": 900,
+        }
         llm_client = AsyncMock()
         llm_client.analyze = AsyncMock(
             return_value={
@@ -277,10 +379,37 @@ class ReviewLoopStoreIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first["decision"], "request_more_context")
         self.assertEqual(second["decision"], "confirm")
         self.assertEqual(edge_client.request_context.await_count, 1)
+        self.assertEqual(edge_client.dispatch_action.await_count, 1)
         llm_client.analyze.assert_awaited_once()
 
 
 class EdgeClientTests(unittest.IsolatedAsyncioTestCase):
+    async def test_dispatch_action_posts_supported_payload(self):
+        client = EdgeClient(edge_url_map={"edge-a": "http://edge-a:8002"})
+        client._post_json = AsyncMock(
+            return_value={"status": "accepted", "action_type": "increase_observation"}
+        )
+
+        result = await client.dispatch_action(
+            edge_id="edge-a",
+            action_type="increase_observation",
+            case_id="case-001",
+            event_id="event-001",
+            payload={"tracking_ttl_seconds": 900},
+        )
+
+        self.assertEqual(result["status"], "accepted")
+        client._post_json.assert_awaited_once_with(
+            "http://edge-a:8002/api/v1/actions",
+            json_body={
+                "action_type": "increase_observation",
+                "case_id": "case-001",
+                "event_id": "event-001",
+                "tracking_ttl_seconds": 900,
+            },
+            edge_id="edge-a",
+        )
+
     async def test_request_context_rejects_unmapped_edge_id(self):
         client = EdgeClient(edge_url_map={"edge-a": "http://edge-a:8002"})
 
