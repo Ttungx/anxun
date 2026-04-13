@@ -11,6 +11,7 @@ from .models import utc_now_iso
 from .storage import ReportStore
 
 LOW_SIGNAL_LABELS = {"unknown", "other", "uncertain", "unclassified"}
+TRACK_ENTITY_CONFIDENCE_THRESHOLD = 0.9
 
 
 def build_correction_record(
@@ -95,8 +96,8 @@ class ReviewLoop:
             retrieval_ready
             and not context_already_pending
             and self._should_request_context(
-            edge_label=edge_label,
-            event_payload=event_payload,
+                edge_label=edge_label,
+                event_payload=event_payload,
             )
         ):
             context = await self._request_more_context(
@@ -105,6 +106,12 @@ class ReviewLoop:
                 evidence_id=evidence_id.strip(),
                 available_levels=available_levels,
                 reason="edge_signal_low",
+            )
+            await self._dispatch_edge_action(
+                case_id=case_id,
+                primary_event=primary_event,
+                action_type="increase_observation",
+                payload={},
             )
             return {
                 "case_id": case_id,
@@ -136,6 +143,12 @@ class ReviewLoop:
                 available_levels=available_levels,
                 reason="llm_requires_more_context",
             )
+            await self._dispatch_edge_action(
+                case_id=case_id,
+                primary_event=primary_event,
+                action_type="increase_observation",
+                payload={},
+            )
             return {
                 "case_id": case_id,
                 "decision": "request_more_context",
@@ -162,6 +175,19 @@ class ReviewLoop:
 
         if decision == "correct":
             self.store.insert_correction(build_correction_record(case, primary_event, analysis))
+
+        tracking_entity = self._tracking_entity(primary_event)
+        if (
+            analysis["confidence"] >= TRACK_ENTITY_CONFIDENCE_THRESHOLD
+            and tracking_entity
+            and bool(retrieval_handle.get("supports_followup_tracking"))
+        ):
+            await self._dispatch_edge_action(
+                case_id=case_id,
+                primary_event=primary_event,
+                action_type="track_entity",
+                payload={"entity": tracking_entity},
+            )
 
         return {
             "case_id": case_id,
@@ -200,6 +226,33 @@ class ReviewLoop:
             },
         )
         return context
+
+    async def _dispatch_edge_action(
+        self,
+        *,
+        case_id: str,
+        primary_event: dict[str, Any],
+        action_type: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        response = await self.edge_client.dispatch_action(
+            edge_id=primary_event["edge_id"],
+            action_type=action_type,
+            case_id=case_id,
+            event_id=primary_event["event_id"],
+            payload=payload,
+        )
+        self.store.append_timeline_entry(
+            case_id,
+            "edge_action_dispatched",
+            {
+                "action_type": action_type,
+                "edge_id": primary_event["edge_id"],
+                "event_id": primary_event["event_id"],
+                "response": response,
+            },
+        )
+        return response
 
     def _should_request_context(
         self,
@@ -283,6 +336,16 @@ class ReviewLoop:
             elif value not in (None, "", False):
                 signal_count += 1
         return signal_count < 2
+
+    def _tracking_entity(self, primary_event: dict[str, Any]) -> str | None:
+        flow_summary = primary_event.get("event", {}).get("flow_summary", {})
+        if not isinstance(flow_summary, dict):
+            return None
+        for key in ("dst_ip", "src_ip", "dst_host", "src_host"):
+            value = flow_summary.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        return None
 
     def _normalize_levels(self, value: Any) -> list[str]:
         if not isinstance(value, list):

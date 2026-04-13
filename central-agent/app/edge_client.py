@@ -36,16 +36,7 @@ class EdgeClient:
         safe_event_id = self._validate_token(event_id, field_name="event_id")
         safe_evidence_id = self._validate_token(evidence_id, field_name="evidence_id")
         safe_level = self._validate_token(level, field_name="level")
-
-        base_url = self.edge_url_map.get(safe_edge_id)
-        if not base_url:
-            raise HTTPException(
-                status_code=400,
-                detail={
-                    "error_code": "EDGE_CONTEXT_UNMAPPED_EDGE",
-                    "message": f"edge_id `{safe_edge_id}` is not mapped in EDGE_CONTEXT_URL_MAP.",
-                },
-            )
+        base_url = self._require_base_url(safe_edge_id)
 
         context_url = f"{base_url}/api/v1/events/{quote(safe_event_id, safe='')}/context"
         try:
@@ -73,6 +64,52 @@ class EdgeClient:
             )
         return body
 
+    async def dispatch_action(
+        self,
+        *,
+        edge_id: str,
+        action_type: str,
+        case_id: str,
+        event_id: str,
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        safe_edge_id = self._validate_edge_id(edge_id)
+        safe_action_type = self._validate_token(action_type, field_name="action_type")
+        safe_case_id = self._validate_token(case_id, field_name="case_id")
+        safe_event_id = self._validate_token(event_id, field_name="event_id")
+        base_url = self._require_base_url(safe_edge_id)
+
+        body = {
+            "action_type": safe_action_type,
+            "case_id": safe_case_id,
+            "event_id": safe_event_id,
+            **(payload or {}),
+        }
+        try:
+            response = await self._post_json(
+                f"{base_url}/api/v1/actions",
+                json_body=body,
+                edge_id=safe_edge_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error_code": "EDGE_ACTION_INVALID_RESPONSE",
+                    "message": f"Edge `{safe_edge_id}` returned non-JSON action payload.",
+                },
+            ) from exc
+
+        if not isinstance(response, dict):
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error_code": "EDGE_ACTION_INVALID_RESPONSE",
+                    "message": f"Edge `{safe_edge_id}` returned an invalid action response.",
+                },
+            )
+        return response
+
     async def _fetch_json(
         self,
         url: str,
@@ -99,6 +136,35 @@ class EdgeClient:
                 detail={
                     "error_code": "EDGE_CONTEXT_FETCH_FAILED",
                     "message": f"Failed to request context from edge `{edge_id}`: {exc}",
+                },
+            ) from exc
+
+    async def _post_json(
+        self,
+        url: str,
+        *,
+        json_body: dict[str, Any],
+        edge_id: str,
+    ) -> Any:
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                response = await client.post(url, json=json_body)
+                response.raise_for_status()
+                return response.json()
+        except httpx.HTTPStatusError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error_code": "EDGE_ACTION_FAILED",
+                    "message": f"Edge action endpoint returned HTTP {exc.response.status_code}.",
+                },
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error_code": "EDGE_ACTION_FAILED",
+                    "message": f"Failed to dispatch action to edge `{edge_id}`: {exc}",
                 },
             ) from exc
 
@@ -173,6 +239,18 @@ class EdgeClient:
                 },
             )
         return normalized
+
+    def _require_base_url(self, edge_id: str) -> str:
+        base_url = self.edge_url_map.get(edge_id)
+        if not base_url:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error_code": "EDGE_CONTEXT_UNMAPPED_EDGE",
+                    "message": f"edge_id `{edge_id}` is not mapped in EDGE_CONTEXT_URL_MAP.",
+                },
+            )
+        return base_url
 
     def _normalize_base_url(self, candidate: str) -> str | None:
         parsed = urlparse(candidate)

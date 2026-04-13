@@ -227,3 +227,43 @@ class CentralAgentApiTests(unittest.TestCase):
         import asyncio
 
         asyncio.run(run_test())
+
+    def test_review_case_requests_more_context_with_action_dispatch_and_keeps_shape(self):
+        async def run_test():
+            payload = build_event_payload("edge1", "event-300")
+            payload["event"]["lightweight_evidence"] = {"key_tokens": ["dns"]}
+            payload["event"]["retrieval_handle"]["supports_followup_tracking"] = True
+            self.main.edge_client.request_context = AsyncMock(
+                return_value={
+                    "event_id": "event-300",
+                    "evidence_id": "evidence-event-300",
+                    "level": "summary_plus",
+                    "payload": {"summary": {"packet_count": 8}},
+                }
+            )
+            self.main.edge_client.dispatch_action = AsyncMock(
+                return_value={
+                    "status": "accepted",
+                    "action_type": "increase_observation",
+                    "case_id": "case-001",
+                    "event_id": "event-300",
+                    "tracking_ttl_seconds": 900,
+                }
+            )
+            self.main.llm_client.analyze = AsyncMock()
+
+            created = await self.main.create_event(self.main.EventPackageIn(**payload))
+            reviewed = await self.main.review_case(created.case_id)
+            detail = await self.main.get_case(created.case_id)
+
+            self.assertEqual(reviewed.decision, "request_more_context")
+            self.assertIsInstance(reviewed.context, dict)
+            self.main.edge_client.request_context.assert_awaited_once()
+            self.main.edge_client.dispatch_action.assert_awaited_once()
+            self.assertEqual(detail.review["decision"], "request_more_context")
+            self.assertEqual(detail.timeline[-1]["entry_type"], "edge_action_dispatched")
+            self.main.llm_client.analyze.assert_not_awaited()
+
+        import asyncio
+
+        asyncio.run(run_test())
