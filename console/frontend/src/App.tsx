@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  getCase,
+  getCases,
+  getCorrections,
   getDemoSamples,
   getEdges,
   getEdgeReports,
@@ -9,9 +12,11 @@ import {
   startDemoDetection,
   startEdgeAnalysis,
   startNetworkAnalysis,
+  triggerCaseReview,
   uploadPcap,
 } from './api/client'
 import styles from './App.module.css'
+import { CaseReviewPanel } from './components/CaseReviewPanel'
 import { DemoSampleLibrary } from './components/DemoSampleLibrary'
 import { OverviewBand } from './components/OverviewBand'
 import { PipelinePanel } from './components/PipelinePanel'
@@ -23,6 +28,9 @@ import { UploadWorkspace } from './components/UploadWorkspace'
 import { WorkflowChain } from './components/WorkflowChain'
 import { buildConsoleViewModel, buildOverviewViewModel, type AppState } from './lib/view-models'
 import type {
+  CaseDetail,
+  CaseSummary,
+  CorrectionRecord,
   DemoSample,
   DetectionResult,
   EdgeReportHistoryItem,
@@ -123,6 +131,15 @@ export default function App() {
   const [networkAnalysis, setNetworkAnalysis] = useState<NetworkAnalysisResult | null>(null)
   const [networkAnalyzeBusy, setNetworkAnalyzeBusy] = useState(false)
   const [networkAnalysisError, setNetworkAnalysisError] = useState<string | null>(null)
+  const [cases, setCases] = useState<CaseSummary[]>([])
+  const [casesLoading, setCasesLoading] = useState(true)
+  const [casesError, setCasesError] = useState<string | null>(null)
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null)
+  const [selectedCase, setSelectedCase] = useState<CaseDetail | null>(null)
+  const [caseDetailLoading, setCaseDetailLoading] = useState(false)
+  const [caseDetailError, setCaseDetailError] = useState<string | null>(null)
+  const [caseReviewBusy, setCaseReviewBusy] = useState(false)
+  const [corrections, setCorrections] = useState<CorrectionRecord[]>([])
   const pollTimeoutRef = useRef<number | null>(null)
   const activeTaskRef = useRef<string | null>(null)
   const requestVersionRef = useRef(0)
@@ -322,6 +339,52 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    let cancelled = false
+
+    void Promise.allSettled([getCases(), getCorrections()])
+      .then(([casesResult, correctionsResult]) => {
+        if (cancelled) return
+
+        if (casesResult.status === 'fulfilled') {
+          setCases(casesResult.value)
+          setSelectedCaseId((currentSelected) => {
+            if (
+              currentSelected &&
+              casesResult.value.some((caseItem) => caseItem.case_id === currentSelected)
+            ) {
+              return currentSelected
+            }
+            return casesResult.value[0]?.case_id ?? null
+          })
+          setCasesError(null)
+        } else {
+          setCases([])
+          setSelectedCaseId(null)
+          setCasesError(
+            casesResult.reason instanceof Error
+              ? casesResult.reason.message
+              : 'Case 列表加载失败',
+          )
+        }
+
+        if (correctionsResult.status === 'fulfilled') {
+          setCorrections(correctionsResult.value)
+        } else {
+          setCorrections([])
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setCasesLoading(false)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
     if (!selectedEdgeId) {
       setSelectedEdgeReport(null)
       setSelectedEdgeReportId(null)
@@ -388,6 +451,39 @@ export default function App() {
       cancelled = true
     }
   }, [selectedEdgeId])
+
+  useEffect(() => {
+    if (!selectedCaseId) {
+      setSelectedCase(null)
+      setCaseDetailError(null)
+      return
+    }
+
+    let cancelled = false
+    setCaseDetailLoading(true)
+    setCaseDetailError(null)
+    setSelectedCase(null)
+
+    void getCase(selectedCaseId)
+      .then((caseDetail) => {
+        if (cancelled) return
+        setSelectedCase(caseDetail)
+      })
+      .catch((loadError) => {
+        if (cancelled) return
+        setSelectedCase(null)
+        setCaseDetailError(loadError instanceof Error ? loadError.message : 'Case 详情加载失败')
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setCaseDetailLoading(false)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [selectedCaseId])
 
   useEffect(() => {
     if (section !== 'workspace' || sampleSource !== 'demo' || demoSamplesRequestKey === 0) {
@@ -492,6 +588,42 @@ export default function App() {
       setNetworkAnalyzeBusy(false)
     }
   }, [])
+
+  const handleCaseReviewRefresh = useCallback(async () => {
+    if (!selectedCaseId) return
+
+    setCaseReviewBusy(true)
+    setCaseDetailError(null)
+
+    try {
+      await triggerCaseReview(selectedCaseId)
+      const [caseDetail, correctionRows] = await Promise.all([
+        getCase(selectedCaseId),
+        getCorrections(),
+      ])
+
+      setSelectedCase(caseDetail)
+      setCorrections(correctionRows)
+      setCases((currentCases) =>
+        currentCases.map((caseItem) =>
+          caseItem.case_id === selectedCaseId
+            ? {
+                ...caseItem,
+                status: caseDetail.status,
+                updated_at: caseDetail.updated_at,
+                final_label: caseDetail.final_label,
+                final_confidence: caseDetail.final_confidence,
+                resolution_reason: caseDetail.resolution_reason,
+              }
+            : caseItem,
+        ),
+      )
+    } catch (reviewError) {
+      setCaseDetailError(reviewError instanceof Error ? reviewError.message : 'Case 复核失败')
+    } finally {
+      setCaseReviewBusy(false)
+    }
+  }, [selectedCaseId])
 
   const currentStage = STAGE_COPY[stage]
   const consoleViewModel = buildConsoleViewModel({
@@ -676,6 +808,22 @@ export default function App() {
                   </div>
                 </>
               )}
+            </section>
+
+            <section className={styles.panel} aria-label="case review">
+              <CaseReviewPanel
+                cases={cases}
+                selectedCaseId={selectedCaseId}
+                selectedCase={selectedCase}
+                corrections={corrections}
+                listLoading={casesLoading}
+                detailLoading={!!selectedCaseId && caseDetailLoading}
+                listError={casesError}
+                detailError={caseDetailError}
+                reviewBusy={caseReviewBusy}
+                onSelectCase={setSelectedCaseId}
+                onRefreshReview={handleCaseReviewRefresh}
+              />
             </section>
           </section>
 

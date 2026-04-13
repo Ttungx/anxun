@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+from collections.abc import Mapping
 from typing import Any
 
 
@@ -11,6 +13,40 @@ def _derive_risk_level(threat_count: int) -> str:
     return "low"
 
 
+def _as_float(value: Any) -> float | None:
+    if value in (None, ""):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _as_non_negative_int(value: Any, *, fallback: int) -> int:
+    numeric = _as_float(value)
+    if numeric is None or not math.isfinite(numeric):
+        return max(fallback, 0)
+    return max(int(numeric), 0)
+
+
+def _normalize_label(value: Any, *, fallback: str = "Unknown") -> str:
+    if isinstance(value, str):
+        value = value.strip()
+        if value:
+            return value
+        return fallback
+    if value is None:
+        return fallback
+    normalized = str(value).strip()
+    return normalized or fallback
+
+
+def _as_mapping(value: Any) -> dict[str, Any]:
+    if isinstance(value, Mapping):
+        return dict(value)
+    return {}
+
+
 def build_edge_report_payload(
     result: dict[str, Any],
     *,
@@ -19,15 +55,16 @@ def build_edge_report_payload(
     max_packet_count: int,
     max_token_length: int,
 ) -> dict[str, Any]:
-    meta = result.get("meta") or {}
-    statistics = dict(result.get("statistics") or {})
-    metrics = dict(result.get("metrics") or {})
+    meta = _as_mapping(result.get("meta"))
+    statistics = _as_mapping(result.get("statistics"))
+    metrics = _as_mapping(result.get("metrics"))
     threats = result.get("threats") or []
-    threat_count = int(statistics.get("anomaly_flows_detected", len(threats)) or 0)
+    threat_count = _as_non_negative_int(statistics.get("anomaly_flows_detected"), fallback=len(threats))
 
     mapped_threats = []
     for threat in threats:
-        classification = dict(threat.get("classification") or {})
+        threat_data = _as_mapping(threat)
+        classification = _as_mapping(threat_data.get("classification"))
         primary_label = classification.get("primary_label") or "Unknown"
         secondary_label = classification.get("secondary_label")
         raw_confidence = classification.get("confidence")
@@ -38,12 +75,12 @@ def build_edge_report_payload(
             except (TypeError, ValueError):
                 normalized_confidence = None
         confidence = normalized_confidence or 0.0
-        five_tuple = dict(threat.get("five_tuple") or {})
-        flow_metadata = dict(threat.get("flow_metadata") or {})
-        token_info = dict(threat.get("token_info") or {})
+        five_tuple = _as_mapping(threat_data.get("five_tuple"))
+        flow_metadata = _as_mapping(threat_data.get("flow_metadata"))
+        token_info = _as_mapping(threat_data.get("token_info"))
         mapped_threats.append(
             {
-                "threat_id": threat.get("id"),
+                "threat_id": threat_data.get("id"),
                 "title": primary_label,
                 "severity": "high" if confidence >= 0.9 else "medium" if confidence >= 0.7 else "low",
                 "confidence": normalized_confidence,
@@ -79,6 +116,85 @@ def build_edge_report_payload(
                     "max_packet_count": max_packet_count,
                     "max_token_length": max_token_length,
                 },
+            },
+        },
+    }
+
+
+def build_event_package(
+    result: dict[str, Any],
+    *,
+    edge_id: str,
+    event_id: str,
+    flow_id: str,
+    session_id: str,
+    evidence_id: str,
+    available_levels: list[str],
+) -> dict[str, Any]:
+    meta = _as_mapping(result.get("meta"))
+    threat = _as_mapping((result.get("threats") or [{}])[0])
+    classification = _as_mapping(threat.get("classification"))
+    flow_metadata = _as_mapping(threat.get("flow_metadata"))
+    token_info = _as_mapping(threat.get("token_info"))
+    five_tuple = _as_mapping(threat.get("five_tuple"))
+    edge_label = _normalize_label(classification.get("primary_label"))
+    llm_label = _normalize_label(classification.get("secondary_label"), fallback=edge_label)
+    edge_confidence = _as_float(classification.get("confidence"))
+
+    return {
+        "edge_id": edge_id,
+        "event_id": event_id,
+        "flow_id": flow_id,
+        "session_id": session_id,
+        "source": "edge-agent",
+        "reported_at": meta.get("timestamp"),
+        "event": {
+            "identity": {
+                "event_id": event_id,
+                "edge_id": edge_id,
+                "flow_id": flow_id,
+                "session_id": session_id,
+            },
+            "flow_summary": {
+                **five_tuple,
+                "packet_count": flow_metadata.get("packet_count"),
+                "byte_count": flow_metadata.get("byte_count"),
+            },
+            "edge_assessment": {
+                "edge_label": edge_label,
+                "edge_confidence": edge_confidence,
+                "svm_score": _as_float(threat.get("svm_score")),
+                "llm_label": llm_label,
+                "llm_confidence": _as_float(classification.get("llm_confidence")),
+                "rule_hits": list(threat.get("rule_hits") or []),
+                "feature_summary": _as_mapping(threat.get("feature_summary")),
+                "model_versions": {
+                    "edge_agent": meta.get("agent_version"),
+                    "llm_model": classification.get("model"),
+                },
+            },
+            "lightweight_evidence": {
+                "key_tokens": list(token_info.get("top_tokens") or []),
+                "protocol_anomalies": list(token_info.get("protocol_anomalies") or []),
+                "behavior_summary": token_info.get("behavior_summary"),
+                "sanitized_snippets": list(token_info.get("sanitized_snippets") or []),
+                "statistical_features": flow_metadata,
+            },
+            "local_context": {
+                "similar_event_count": 1,
+                "source_burst_score": None,
+                "destination_burst_score": None,
+                "is_first_seen": True,
+                "impacted_host_count": 1,
+                "recent_neighbor_events": [],
+            },
+            "retrieval_handle": {
+                "evidence_id": evidence_id,
+                "cache_ttl_seconds": 900,
+                "available_levels": list(available_levels),
+                "max_raw_window_seconds": 10,
+                "supports_correlated_flows": True,
+                "supports_followup_tracking": True,
             },
         },
     }

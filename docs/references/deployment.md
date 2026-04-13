@@ -11,14 +11,16 @@ type: reference
 ```text
 console -> edge-agent -> svm-filter-service / llm-service
 console -> central-agent
-edge-agent -> central-agent (结构化情报上报)
+edge-agent -> central-agent   (event package / reports archive)
+central-agent -> edge-agent   (central-to-edge context retrieval / actions)
 ```
 
 关键约束：
 
 - `console` 是统一控制台入口。
 - `edge-agent` 保持本地检测闭环可独立运行。
-- `central-agent` 只消费结构化 JSON，不接收原始 pcap/payload。
+- `central-agent` 默认只消费结构化 JSON，不接收原始 pcap/payload。
+- 当前开发阶段可调用外部 API 代替中心本地模型；目标架构仍以 central 本地化 LLM 部署为准。
 - 全网综合研判仅手动触发，不自动调度。
 
 ## 2. 资源与依赖
@@ -29,7 +31,8 @@ edge-agent -> central-agent (结构化情报上报)
 |------|------|------|------|
 | 开发/演示 | 4 cores | 8 GB | 20 GB |
 | 边缘节点 | 2-4 cores | 2-4 GB | 10-50 GB SSD |
-| 中心节点（不含大模型本地推理） | 2+ cores | 2+ GB | 10+ GB |
+| 中心节点（当前外部 API 代理模式） | 2+ cores | 2+ GB | 10+ GB |
+| 中心节点（后续本地 LLM 模式） | 8+ cores | 16+ GB | 50+ GB |
 
 ### 2.2 软件版本
 
@@ -49,6 +52,12 @@ edge-agent -> central-agent (结构化情报上报)
 | `svm-filter-service` | 8001 | 开发诊断用途映射宿主 `8001` |
 | `llm-service` | 8080 | 开发诊断用途映射宿主 `8080` |
 
+说明：
+
+- 单机演示可直接暴露以上端口。
+- 多 edge 实际部署时，`central-agent` 到各 edge 的 central-to-edge 通道建议走内网或 VPN。
+- `svm-filter-service` 与 `llm-service` 更适合作为 edge 本机或边缘侧私网依赖，不建议公网暴露。
+
 ## 4. 环境变量
 
 ### 4.1 console
@@ -66,25 +75,33 @@ edge-agent -> central-agent (结构化情报上报)
 |------|------|------|
 | `SVM_SERVICE_URL` | `http://svm-filter-service:8001` | SVM 初筛服务 |
 | `LLM_SERVICE_URL` | `http://llm-service:8080` | 本地 LLM 推理服务 |
-| `CENTRAL_AGENT_URL` | `http://central-agent:8003` | 上报 central-agent（空则跳过自动上报） |
+| `CENTRAL_AGENT_URL` | `http://central-agent:8003` | 上报 `POST /api/v1/events`（空则跳过自动上报） |
 | `CENTRAL_AGENT_TIMEOUT_SECONDS` | `5` | 上报超时（秒） |
 | `EDGE_ID` | `edge1` | 边缘节点 ID |
 | `MAX_TIME_WINDOW` | `60` | 时间窗截断 |
 | `MAX_PACKET_COUNT` | `10` | 包数截断 |
 | `MAX_TOKEN_LENGTH` | `690` | token 长度上限 |
+| `EVIDENCE_CACHE_TTL_SECONDS` | `900` | edge 侧证据缓存 TTL，同时回写到 `retrieval_handle.cache_ttl_seconds` |
 | `LOG_LEVEL` | `INFO` | 日志级别 |
 
 ### 4.3 central-agent
 
 | 变量 | 默认值 | 说明 |
 |------|------|------|
-| `EXTERNAL_LLM_BASE_URL` | 空 | 外部 LLM Base URL（必填） |
-| `EXTERNAL_LLM_API_KEY` | 空 | 外部 LLM API Key（必填） |
-| `EXTERNAL_LLM_MODEL` | `gpt-4o-mini` | 推理模型 |
+| `CENTRAL_AGENT_DB_PATH` | `/app/data/central-agent.db` | central SQLite 路径，包含 reports、cases、corrections |
+| `EDGE_CLIENT_TIMEOUT_SECONDS` | `10` | central-to-edge context retrieval 超时 |
+| `EDGE_CONTEXT_URL_MAP` | `{}` | `edge_id -> base_url` JSON 映射，供 central 回拉 `/api/v1/events/{event_id}/context` |
+| `EXTERNAL_LLM_BASE_URL` | 空 | 开发阶段外部 LLM Base URL |
+| `EXTERNAL_LLM_API_KEY` | 空 | 开发阶段外部 LLM API Key |
+| `EXTERNAL_LLM_MODEL` | `gpt-4o-mini` | 当前中心推理模型标识 |
 | `EXTERNAL_LLM_TIMEOUT_SECONDS` | `45` | 外部 LLM 请求超时 |
-| `CENTRAL_AGENT_DB_PATH` | `/app/data/central-agent.db` | SQLite 归档路径 |
+| `LOG_LEVEL` | `INFO` | 日志级别 |
 
-说明：`central-agent` 不本地加载巨型模型，只通过外部 LLM API 工作。
+说明：
+
+- 当前代码路径使用 `EXTERNAL_LLM_*` 访问外部 API。
+- 这只是算力受限下的开发替代；部署策略仍应按“central 本地 LLM”做网络与隐私边界设计。
+- 多 edge 联动前，必须补齐 `EDGE_CONTEXT_URL_MAP`，否则 central 无法对指定 edge 发起补证。
 
 ## 5. 部署模式
 
@@ -96,10 +113,13 @@ edge-agent -> central-agent (结构化情报上报)
 docker compose up -d llm-service svm-filter-service edge-agent console
 ```
 
-此模式下，`console` 的中央分析入口不可用，但边缘检测闭环应可正常工作。
-`console` 不应对 `central-agent` 健康做启动级硬依赖；中央侧缺席时只降级对应按钮和查询。
+此模式下：
 
-### 5.2 模式 B：完整三层（推荐）
+- `console` 的中央分析、cases、corrections 相关入口应视为降级不可用。
+- `edge-agent` 仍应完成本地检测并返回结果。
+- `CENTRAL_AGENT_URL` 可留空，或保持默认但容忍上报失败。
+
+### 5.2 模式 B：完整三层（当前开发默认）
 
 主 `docker-compose.yml` 已纳入 `central-agent`。启动前请在宿主环境或 `.env` 中准备：
 
@@ -107,6 +127,7 @@ docker compose up -d llm-service svm-filter-service edge-agent console
 export EXTERNAL_LLM_BASE_URL="https://your-llm-endpoint.example/v1"
 export EXTERNAL_LLM_API_KEY="your-api-key"
 export EXTERNAL_LLM_MODEL="gpt-4o-mini"
+export EDGE_CONTEXT_URL_MAP='{"edge1":"http://edge-agent:8002"}'
 ```
 
 启动：
@@ -114,6 +135,15 @@ export EXTERNAL_LLM_MODEL="gpt-4o-mini"
 ```bash
 docker compose up -d
 ```
+
+### 5.3 模式 C：目标形态（central 本地 LLM）
+
+当前仓库尚未把 central 本地模型运行时接进代码路径，但部署时应预留：
+
+- `central-agent` 本机或同私网模型服务
+- `edge-agent` 到 `central-agent` 的结构化 event package 通路
+- `central-agent` 到 edge 的 central-to-edge 补证通路
+- `cases` / `corrections` / reports 的持久化卷和 backup 机制
 
 ## 6. 运行检查
 
@@ -125,19 +155,44 @@ curl -s http://localhost:8080/health
 curl -s http://localhost:8003/health
 ```
 
-central 可用时，可从 console 触发：
+建议补充联调检查：
 
-- `POST /api/edges/{edge_id}/analyze`（单 Edge）
-- `POST /api/network/analyze`（全网手动综合研判）
+1. 从 console 发起一次检测，确认 `meta.central_reporting.event_id/case_id/evidence_id` 已写回结果。
+2. 调 `GET /api/cases` 与 `GET /api/corrections`，确认 central 可查询案件与纠错。
+3. 对某个案件执行 `POST /api/cases/{case_id}/review`，确认 review loop 能返回 `confirm`、`correct` 或 `request_more_context`。
+4. 当 `request_more_context` 发生时，确认 `EDGE_CONTEXT_URL_MAP` 所指 edge 可响应 retrieval。
 
-## 7. 失败策略
+## 7. 数据持久化、backup 与 retention
+
+### 7.1 edge-agent
+
+- `uploads/`：检测上传文件的短期工作目录，应设置清理策略。
+- `EVIDENCE_CACHE_TTL_SECONDS`：控制 event 级证据缓存 retention；当前默认 900 秒。
+- 证据缓存是短期工作内存，不应替代长期归档。
+
+### 7.2 central-agent
+
+- `CENTRAL_AGENT_DB_PATH` 持久化保存：
+  - reports archive
+  - `cases`
+  - `case_events`
+  - `case_timeline`
+  - `corrections`
+- 建议把 `/app/data` 映射到持久卷，并纳入定期 backup。
+- 建议至少区分：
+  - 短期 retention：event 级补证缓存与联调日志
+  - 中期 retention：cases / corrections / reports
+  - 长期 backup：central SQLite 快照或后续数据库备份
+
+## 8. 失败策略
 
 1. `edge-agent` 检测失败仅影响该任务，不影响其他 Edge。
 2. `edge-agent -> central-agent` 上报失败，不阻断本地检测闭环完成。
-3. `central-agent` 外部 LLM 不可用时，分析接口返回失败，但已归档报告仍可查询。
-4. 全网综合研判失败，不影响单 Edge 查询与分析。
+3. `central-agent -> edge-agent` 回拉失败，仅影响当前案件调查，不影响 edge 主链。
+4. `central-agent` 当前外部 LLM 不可用时，cases 与归档仍可查询，但分析/复核能力会失败。
+5. 全网综合研判失败，不影响单 Edge 查询、cases 查看与 corrections 浏览。
 
-## 8. 数据安全与上云红线
+## 9. 数据安全与上云红线
 
 绝对禁止上云字段：
 
@@ -146,9 +201,8 @@ central 可用时，可从 console 触发：
 - 完整十六进制包内容
 - 其他 pcap/payload-like 衍生字段（如 `packet hex`、`application payload`）
 
-补充说明：`prompt`、异常栈、环境变量等敏感调试信息同样不应进入上云契约，但当前 `central-agent` 的强制校验重点仍是 pcap/payload-like 字段。
+补充说明：
 
-仅允许上云：
-
-- `intel` 中的结构化字段（五元组、统计、威胁条目、压缩 token、指标）
-- 顶层必须包含 `edge_id/report_id`，并通过嵌套 `intel` 提供情报主体
+- `prompt`、异常栈、环境变量、本地路径等敏感调试信息同样不应进入上云契约。
+- 默认允许上云的是 event package / correction record / reports archive 中的结构化字段。
+- 若未来开放样本导出，也应走显式人工流程；当前训练执行仍 deferred。

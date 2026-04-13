@@ -7,6 +7,7 @@ from pathlib import Path
 CENTRAL_DIR = Path(__file__).resolve().parents[1]
 EDGE_DIR = CENTRAL_DIR.parents[0] / "edge-agent"
 CENTRAL_APP_DIR = CENTRAL_DIR / "app"
+DOCS_DIR = CENTRAL_DIR.parents[0] / "docs"
 
 
 def load_package_module(package_name: str, package_dir: Path, module_name: str):
@@ -43,6 +44,8 @@ build_edge_report_payload = MODULE.build_edge_report_payload
 central_models = load_package_module("central_contract_app", CENTRAL_APP_DIR, "models")
 central_security = load_package_module("central_contract_app", CENTRAL_APP_DIR, "security")
 EdgeReportIn = central_models.EdgeReportIn
+EventPackageIn = central_models.EventPackageIn
+CorrectionRecord = central_models.CorrectionRecord
 DENIED_INTEL_FIELDS = central_security.DENIED_INTEL_FIELDS
 
 
@@ -106,6 +109,33 @@ def build_payload() -> dict:
     )
 
 
+def build_event_package_payload() -> dict:
+    return {
+        "edge_id": "edge1",
+        "event_id": "event-contract-001",
+        "flow_id": "flow-contract-001",
+        "session_id": "session-contract-001",
+        "source": "edge-agent",
+        "reported_at": "2026-04-12T10:00:00+00:00",
+        "event": {
+            "identity": {
+                "event_id": "event-contract-001",
+                "edge_id": "edge1",
+                "flow_id": "flow-contract-001",
+                "session_id": "session-contract-001",
+            },
+            "flow_summary": {"packet_count": 8, "byte_count": 4120},
+            "edge_assessment": {"edge_label": "Botnet", "edge_confidence": 0.93},
+            "lightweight_evidence": {"key_tokens": ["dns", "txt"]},
+            "local_context": {"similar_event_count": 1},
+            "retrieval_handle": {
+                "evidence_id": "evidence-contract-001",
+                "available_levels": ["summary_plus"],
+            },
+        },
+    }
+
+
 class ContractGovernanceTests(unittest.TestCase):
     def test_edge_report_mapper_output_preserves_expected_contract_shape(self):
         payload = build_payload()
@@ -159,3 +189,116 @@ class ContractGovernanceTests(unittest.TestCase):
         self.assertIn("payloadhex", DENIED_INTEL_FIELDS)
         self.assertIn("rawpcap", DENIED_INTEL_FIELDS)
         self.assertIn("packethex", DENIED_INTEL_FIELDS)
+
+    def test_event_package_contract_validates_expected_shape(self):
+        payload = build_event_package_payload()
+        model = EventPackageIn(**payload)
+
+        self.assertEqual(model.edge_id, "edge1")
+        self.assertEqual(model.event_id, "event-contract-001")
+        self.assertEqual(model.event.edge_assessment["edge_label"], "Botnet")
+        self.assertEqual(
+            model.event.retrieval_handle["available_levels"],
+            ["summary_plus"],
+        )
+
+    def test_event_package_rejects_forbidden_payload_like_fields(self):
+        payload = build_event_package_payload()
+        payload["event"]["lightweight_evidence"]["payload_hex"] = "deadbeef"
+
+        with self.assertRaises(ValueError):
+            EventPackageIn(**payload)
+
+    def test_correction_record_contract_captures_fact_store_fields(self):
+        model = CorrectionRecord(
+            record_id="corr-001",
+            case_id="case-001",
+            event_id="event-contract-001",
+            edge_id="edge1",
+            flow_id="flow-contract-001",
+            edge_label="Botnet",
+            edge_confidence=0.93,
+            central_label="C2",
+            central_confidence=0.97,
+            correction_reason="Cross-edge signals indicate a C2 campaign.",
+            initial_evidence_summary={"edge_label": "Botnet"},
+            retrieved_context_summary={"peer_edges": ["edge2"]},
+            model_versions={"edge": "edge-v1", "central": "central-v1"},
+            review_status="confirmed",
+            created_at="2026-04-12T10:05:00+00:00",
+        )
+
+        self.assertEqual(model.central_label, "C2")
+        self.assertEqual(model.review_status, "confirmed")
+        self.assertEqual(model.model_versions["central"], "central-v1")
+
+    def test_architecture_doc_describes_event_package_and_dual_loops(self):
+        text = (DOCS_DIR / "design-docs" / "architecture.md").read_text(encoding="utf-8")
+        lowered = text.lower()
+
+        self.assertIn("event package", lowered)
+        self.assertIn("retrieval handle", lowered)
+        self.assertIn("ingest", lowered)
+        self.assertIn("triage", lowered)
+        self.assertIn("investigation", lowered)
+        self.assertIn("resolution", lowered)
+        self.assertIn("sense", lowered)
+        self.assertIn("assess", lowered)
+        self.assertIn("cache", lowered)
+        self.assertIn("act", lowered)
+        self.assertIn("edge_action_dispatched", lowered)
+
+    def test_api_spec_mentions_case_collaboration_and_training_rule(self):
+        text = (DOCS_DIR / "references" / "api_specs.md").read_text(encoding="utf-8")
+        lowered = text.lower()
+
+        self.assertIn("/api/v1/events", text)
+        self.assertIn("/api/v1/cases", text)
+        self.assertIn("/api/v1/cases/{case_id}", text)
+        self.assertIn("/api/v1/cases/{case_id}/review", text)
+        self.assertIn("/api/v1/events/{event_id}/context", text)
+        self.assertIn("/api/v1/actions", text)
+        self.assertIn("correction record", lowered)
+        self.assertIn("training deferred", lowered)
+        self.assertIn("export reserved", lowered)
+
+    def test_api_spec_case_detail_examples_use_runtime_review_shapes(self):
+        text = (DOCS_DIR / "references" / "api_specs.md").read_text(encoding="utf-8")
+
+        self.assertIn('"decision": "request_more_context"', text)
+        self.assertIn('"entry_type": "edge_action_dispatched"', text)
+        self.assertIn('"action_type": "increase_observation"', text)
+        self.assertIn('"resolution_reason": "Cross-edge signals indicate coordinated beaconing."', text)
+
+    def test_docs_only_claim_action_dispatch_when_runtime_supports_it(self):
+        edge_client_text = (CENTRAL_APP_DIR / "edge_client.py").read_text(encoding="utf-8")
+        review_loop_text = (CENTRAL_APP_DIR / "review_loop.py").read_text(encoding="utf-8")
+        api_text = (DOCS_DIR / "references" / "api_specs.md").read_text(encoding="utf-8")
+
+        self.assertIn("dispatch_action", edge_client_text)
+        self.assertIn("edge_action_dispatched", review_loop_text)
+        self.assertIn("increase_observation", review_loop_text)
+        self.assertIn("track_entity", review_loop_text)
+        self.assertIn("POST /api/v1/actions", api_text)
+        self.assertIn("由 review / investigation loop 按需触发", api_text)
+
+    def test_deployment_doc_mentions_cache_ttl_connectivity_and_retention(self):
+        text = (DOCS_DIR / "references" / "deployment.md").read_text(encoding="utf-8")
+        lowered = text.lower()
+
+        self.assertIn("EVIDENCE_CACHE_TTL_SECONDS", text)
+        self.assertIn("central-to-edge", lowered)
+        self.assertIn("cases", lowered)
+        self.assertIn("corrections", lowered)
+        self.assertIn("backup", lowered)
+        self.assertIn("retention", lowered)
+
+    def test_active_plan_mentions_case_collaboration_and_training_deferred(self):
+        text = (DOCS_DIR / "exec-plans" / "active-plan.md").read_text(encoding="utf-8")
+        lowered = text.lower()
+
+        self.assertIn("case", lowered)
+        self.assertIn("retrieval", lowered)
+        self.assertIn("console", lowered)
+        self.assertIn("training", lowered)
+        self.assertIn("deferred", lowered)

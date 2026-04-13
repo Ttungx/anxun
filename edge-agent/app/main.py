@@ -29,8 +29,9 @@ from pydantic import BaseModel
 from loguru import logger
 
 from central_reporter import CentralReporter
+from evidence_cache import EvidenceCache
 from flow_processor import FlowProcessor, Flow
-from report_mapper import build_edge_report_payload
+from report_mapper import build_event_package
 from traffic_tokenizer import TrafficTokenizer
 
 
@@ -96,6 +97,7 @@ UPLOAD_DIR = os.environ.get("UPLOAD_DIR", "/app/uploads")
 CENTRAL_AGENT_URL = os.environ.get("CENTRAL_AGENT_URL", "").strip()
 CENTRAL_AGENT_TIMEOUT_SECONDS = float(os.environ.get("CENTRAL_AGENT_TIMEOUT_SECONDS", "5"))
 EDGE_ID = os.environ.get("EDGE_ID", "edge1").strip() or "edge1"
+EVIDENCE_CACHE_TTL_SECONDS = int(os.environ.get("EVIDENCE_CACHE_TTL_SECONDS", "900"))
 
 # 版本信息
 AGENT_VERSION = "1.0.0"
@@ -166,6 +168,7 @@ central_reporter = CentralReporter(
     base_url=CENTRAL_AGENT_URL,
     timeout_seconds=CENTRAL_AGENT_TIMEOUT_SECONDS,
 )
+evidence_cache = EvidenceCache(default_ttl_seconds=EVIDENCE_CACHE_TTL_SECONDS)
 
 
 # ============================================================
@@ -322,25 +325,114 @@ async def attach_central_reporting(task: Task) -> dict[str, Any]:
     if not task.result:
         return {"status": "skipped", "message": "task.result is empty"}
 
+    meta = task.result.setdefault("meta", {})
+    threats = task.result.get("threats") or []
+    primary_threat: dict[str, Any] = {}
+    if threats and isinstance(threats[0], dict):
+        primary_threat = threats[0]
+    flow_id = str(primary_threat.get("id") or f"flow-{task.task_id}")
+    event_id = str(meta.get("event_id") or f"event-{task.task_id}")
+    session_id = str(meta.get("session_id") or task.task_id)
+    evidence_id = str(meta.get("evidence_id") or f"evidence-{task.task_id}")
+    available_levels = ["summary_plus", "evidence_plus", "correlated_flows", "raw_window"]
+
+    event_package = build_event_package(
+        task.result,
+        edge_id=EDGE_ID,
+        event_id=event_id,
+        flow_id=flow_id,
+        session_id=session_id,
+        evidence_id=evidence_id,
+        available_levels=available_levels,
+    )
+    retrieval_handle = event_package.get("event", {}).get("retrieval_handle")
+    if isinstance(retrieval_handle, dict):
+        retrieval_handle["cache_ttl_seconds"] = evidence_cache.default_ttl_seconds
+    meta["event_id"] = event_id
+    meta["session_id"] = session_id
+    meta["evidence_id"] = evidence_id
+    _cache_event_evidence(
+        result=task.result,
+        event_id=event_id,
+        evidence_id=evidence_id,
+    )
+
     try:
-        payload = build_edge_report_payload(
-            task.result,
-            edge_id=EDGE_ID,
-            max_time_window=MAX_TIME_WINDOW,
-            max_packet_count=MAX_PACKET_COUNT,
-            max_token_length=MAX_TOKEN_LENGTH,
-        )
-        status = await central_reporter.report(payload)
+        status = await central_reporter.report_event(event_package)
     except Exception as exc:
         status = {
             "status": "failed",
-            "error_code": "CENTRAL_REPORT_UPLOAD_FAILED",
+            "error_code": "CENTRAL_EVENT_UPLOAD_FAILED",
             "message": str(exc),
         }
 
-    task.result.setdefault("meta", {})["central_reporting"] = status
+    if not status.get("event_id"):
+        status["event_id"] = event_id
+    status["evidence_id"] = evidence_id
+    meta["central_reporting"] = status
     refresh_result_metrics(task.result, task.pcap_size)
     return status
+
+
+def _cache_event_evidence(*, result: dict[str, Any], event_id: str, evidence_id: str) -> None:
+    threats = result.get("threats") or []
+    primary_threat: dict[str, Any] = {}
+    if threats and isinstance(threats[0], dict):
+        primary_threat = threats[0]
+    primary_classification = primary_threat.get("classification") if isinstance(primary_threat, dict) else {}
+    primary_label = "Unknown"
+    if isinstance(primary_classification, dict):
+        primary_label = str(primary_classification.get("primary_label") or "Unknown")
+
+    summary = {
+        "headline": f"{len(threats)} threat(s) detected on {EDGE_ID}",
+        "threat_count": len(threats),
+        "edge_label": primary_label,
+        "reported_at": result.get("meta", {}).get("timestamp"),
+    }
+    evidence = {
+        "threat": primary_threat if isinstance(primary_threat, dict) else {},
+        "statistics": result.get("statistics", {}),
+        "metrics": result.get("metrics", {}),
+    }
+    correlated_flows = []
+    for index, threat in enumerate(threats, start=1):
+        if not isinstance(threat, dict):
+            continue
+        classification = threat.get("classification")
+        flow_metadata = threat.get("flow_metadata")
+        correlated_flows.append(
+            {
+                "flow_id": threat.get("id") or f"{event_id}-flow-{index}",
+                "five_tuple": threat.get("five_tuple", {}),
+                "edge_label": classification.get("primary_label") if isinstance(classification, dict) else None,
+                "confidence": classification.get("confidence") if isinstance(classification, dict) else None,
+                "packet_count": flow_metadata.get("packet_count") if isinstance(flow_metadata, dict) else None,
+                "byte_count": flow_metadata.get("byte_count") if isinstance(flow_metadata, dict) else None,
+            }
+        )
+
+    raw_window = None
+    if isinstance(primary_threat, dict):
+        token_info = primary_threat.get("token_info", {})
+        snippet = None
+        if isinstance(token_info, dict):
+            snippets = token_info.get("sanitized_snippets") or []
+            if snippets:
+                snippet = snippets[0]
+        raw_window = {
+            "window_seconds": min(MAX_TIME_WINDOW, 10),
+            "snippet": snippet,
+        }
+
+    evidence_cache.put(
+        event_id=event_id,
+        evidence_id=evidence_id,
+        summary=summary,
+        evidence=evidence,
+        correlated_flows=correlated_flows,
+        raw_window=raw_window,
+    )
 
 
 async def run_detection_pipeline(task_id: str):
@@ -668,6 +760,64 @@ async def start_detection(
         "task_id": task_id,
         "message": "Detection task started"
     }
+
+
+@app.get("/api/v1/events/{event_id}/context")
+async def get_event_context(event_id: str, level: str, evidence_id: str) -> dict[str, Any]:
+    try:
+        payload = evidence_cache.get(event_id, evidence_id, level=level)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error_code": "INVALID_CONTEXT_LEVEL",
+                "message": str(exc),
+            },
+        ) from exc
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error_code": "EVIDENCE_NOT_FOUND",
+                "message": f"No cached evidence for event_id={event_id}, evidence_id={evidence_id}.",
+            },
+        ) from exc
+
+    return {
+        "event_id": event_id,
+        "evidence_id": evidence_id,
+        "level": level,
+        "payload": payload,
+    }
+
+
+@app.post("/api/v1/actions")
+async def execute_action(request: dict[str, Any]) -> dict[str, Any]:
+    action_type = str(request.get("action_type") or "").strip()
+
+    if action_type == "increase_observation":
+        return {
+            "status": "accepted",
+            "action_type": action_type,
+            "case_id": request.get("case_id"),
+            "event_id": request.get("event_id"),
+            "tracking_ttl_seconds": evidence_cache.default_ttl_seconds,
+        }
+    if action_type == "track_entity":
+        return {
+            "status": "accepted",
+            "action_type": action_type,
+            "case_id": request.get("case_id"),
+            "event_id": request.get("event_id"),
+            "tracked_entity": request.get("entity"),
+        }
+    raise HTTPException(
+        status_code=400,
+        detail={
+            "error_code": "UNSUPPORTED_ACTION",
+            "message": f"Unsupported action `{action_type}`.",
+        },
+    )
 
 
 @app.get("/api/status/{task_id}")

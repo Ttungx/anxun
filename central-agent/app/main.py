@@ -3,23 +3,33 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
+from typing import Any
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
+from .edge_client import EdgeClient
 from .llm_client import ExternalLLMClient
 from .models import (
     AnalysisResponse,
+    CaseListResponse,
+    CaseRecord,
+    CorrectionListResponse,
+    CorrectionRecord,
     EdgeAnalyzeRequest,
     EdgeListItem,
     EdgeListResponse,
     EdgeReportIn,
     EdgeReportsResponse,
+    EventPackageIn,
+    EventStoredResponse,
     NetworkAnalyzeRequest,
     ReportEnvelope,
     ReportStoredResponse,
 )
+from .review_loop import ReviewLoop
 from .storage import ReportStore
 
 
@@ -40,15 +50,46 @@ def create_logger() -> logging.Logger:
     return logger
 
 
+class CaseReviewResponse(BaseModel):
+    case_id: str
+    decision: str
+    final_label: str | None = None
+    final_confidence: float | None = None
+    reason: str | None = None
+    context: dict[str, Any] | None = None
+
+
+class CaseDetailResponse(BaseModel):
+    case_id: str
+    primary_event_id: str
+    status: str
+    priority: str
+    edge_ids: list[str] = Field(default_factory=list)
+    opened_at: str
+    updated_at: str
+    final_label: str | None = None
+    final_confidence: float | None = None
+    resolution_reason: str | None = None
+    correlation_summary: dict[str, Any] = Field(default_factory=dict)
+    events: list[dict[str, Any]] = Field(default_factory=list)
+    timeline: list[dict[str, Any]] = Field(default_factory=list)
+    review: dict[str, Any] = Field(default_factory=dict)
+
+
 logger = create_logger()
 store = ReportStore(os.getenv("CENTRAL_AGENT_DB_PATH", "/app/data/central-agent.db"))
 llm_client = ExternalLLMClient()
+edge_client = EdgeClient()
 
 app = FastAPI(
     title="Tanwei Central Agent",
     description="Cloud-side structured intelligence archive and analysis service",
     version="1.0.0",
 )
+
+
+def get_review_loop() -> ReviewLoop:
+    return ReviewLoop(store=store, llm_client=llm_client, edge_client=edge_client)
 
 
 @app.on_event("startup")
@@ -96,6 +137,84 @@ async def create_report(request: EdgeReportIn) -> ReportStoredResponse:
         edge_id=record["edge_id"],
         reported_at=record["reported_at"],
         received_at=record["received_at"],
+    )
+
+
+@app.post("/api/v1/events", response_model=EventStoredResponse, status_code=201)
+async def create_event(request: EventPackageIn) -> EventStoredResponse:
+    record = request.to_record()
+    try:
+        stored = store.insert_event(record)
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error_code": "EVENT_ID_CONFLICT",
+                "message": f"Event `{record['event_id']}` already exists.",
+            },
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error_code": "EVENT_VALIDATION_FAILED",
+                "message": str(exc),
+            },
+        ) from exc
+    except Exception as exc:
+        logger.exception("failed to store event")
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "error_code": "EVENT_STORE_FAILED",
+                "message": f"Failed to store event: {exc}",
+            },
+        ) from exc
+    return EventStoredResponse(**stored)
+
+
+@app.get("/api/v1/cases", response_model=CaseListResponse)
+async def list_cases(
+    limit: int = Query(default=20, ge=1, le=100),
+) -> CaseListResponse:
+    return CaseListResponse(cases=[CaseRecord(**item) for item in store.list_cases(limit=limit)])
+
+
+@app.get("/api/v1/cases/{case_id}", response_model=CaseDetailResponse)
+async def get_case(case_id: str) -> CaseDetailResponse:
+    case = store.get_case(case_id)
+    if not case:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error_code": "CASE_NOT_FOUND",
+                "message": f"Case `{case_id}` does not exist.",
+            },
+        )
+
+    events = store.list_case_events(case_id)
+    timeline = store.list_case_timeline(case_id, limit=200)
+    return CaseDetailResponse(
+        **case,
+        events=events,
+        timeline=timeline,
+        correlation_summary=store.build_correlation_summary(case_id),
+        review=_latest_review_entry(timeline),
+    )
+
+
+@app.post("/api/v1/cases/{case_id}/review", response_model=CaseReviewResponse)
+async def review_case(case_id: str) -> CaseReviewResponse:
+    result = await get_review_loop().review_case(case_id)
+    return CaseReviewResponse(**result)
+
+
+@app.get("/api/v1/corrections", response_model=CorrectionListResponse)
+async def list_corrections(
+    limit: int = Query(default=20, ge=1, le=100),
+) -> CorrectionListResponse:
+    return CorrectionListResponse(
+        records=[CorrectionRecord(**item) for item in store.list_corrections(limit=limit)]
     )
 
 
@@ -213,3 +332,14 @@ def _source_refs(reports: list[dict[str, object]]) -> list[dict[str, object]]:
         }
         for report in reports
     ]
+
+
+def _latest_review_entry(timeline: list[dict[str, Any]]) -> dict[str, Any]:
+    for item in reversed(timeline):
+        entry_type = item.get("entry_type")
+        payload = item.get("payload")
+        if entry_type == "case_reviewed" and isinstance(payload, dict):
+            return payload
+        if entry_type == "context_requested" and isinstance(payload, dict):
+            return {"decision": "request_more_context", **payload}
+    return {}

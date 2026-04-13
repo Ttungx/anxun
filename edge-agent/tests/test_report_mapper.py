@@ -7,7 +7,7 @@ SERVICE_DIR = Path(__file__).resolve().parents[1]
 if str(SERVICE_DIR) not in sys.path:
     sys.path.insert(0, str(SERVICE_DIR))
 
-from app.report_mapper import build_edge_report_payload
+from app.report_mapper import build_edge_report_payload, build_event_package
 
 
 class ReportMapperTests(unittest.TestCase):
@@ -123,3 +123,133 @@ class ReportMapperTests(unittest.TestCase):
             },
         )
         self._assert_no_forbidden_fields(payload)
+
+    def test_build_event_package_includes_identity_evidence_and_retrieval_handle(self):
+        result = {
+            "meta": {"timestamp": "2026-04-12T09:00:00Z", "agent_version": "edge-agent-v1"},
+            "threats": [
+                {
+                    "classification": {
+                        "primary_label": "Botnet",
+                        "secondary_label": "C2 Beaconing",
+                        "confidence": 0.88,
+                    },
+                    "flow_metadata": {"packet_count": 6, "byte_count": 2048},
+                    "token_info": {"top_tokens": ["dns", "txt"], "protocol_anomalies": ["beaconing"]},
+                    "five_tuple": {
+                        "src_ip": "10.0.0.5",
+                        "dst_ip": "8.8.8.8",
+                        "src_port": 50000,
+                        "dst_port": 443,
+                        "protocol": "TCP",
+                    },
+                }
+            ],
+        }
+
+        package = build_event_package(
+            result=result,
+            edge_id="edge1",
+            event_id="event-001",
+            flow_id="flow-001",
+            session_id="session-001",
+            evidence_id="evidence-001",
+            available_levels=["summary_plus", "evidence_plus"],
+        )
+
+        self.assertEqual(package["event_id"], "event-001")
+        self.assertEqual(package["event"]["identity"]["flow_id"], "flow-001")
+        self.assertEqual(package["event"]["edge_assessment"]["edge_label"], "Botnet")
+        self.assertEqual(package["event"]["retrieval_handle"]["evidence_id"], "evidence-001")
+        self.assertIn("summary_plus", package["event"]["retrieval_handle"]["available_levels"])
+        self._assert_no_forbidden_fields(package)
+
+    def test_build_edge_report_payload_parses_float_like_anomaly_count_string(self):
+        result = {
+            "meta": {"task_id": "task-124", "timestamp": "2026-04-12T10:00:00Z"},
+            "statistics": {"anomaly_flows_detected": "2.0"},
+            "threats": [],
+            "metrics": {},
+        }
+
+        payload = build_edge_report_payload(
+            result=result,
+            edge_id="edge1",
+            max_time_window=60,
+            max_packet_count=10,
+            max_token_length=690,
+        )
+
+        self.assertEqual(payload["intel"]["summary"]["threat_count"], 2)
+        self.assertEqual(payload["intel"]["summary"]["risk_level"], "medium")
+
+    def test_build_event_package_normalizes_missing_edge_and_llm_labels(self):
+        result = {
+            "meta": {"timestamp": "2026-04-12T09:00:00Z"},
+            "threats": [
+                {
+                    "classification": {
+                        "primary_label": None,
+                        "secondary_label": " ",
+                    }
+                }
+            ],
+        }
+
+        package = build_event_package(
+            result=result,
+            edge_id="edge1",
+            event_id="event-002",
+            flow_id="flow-002",
+            session_id="session-002",
+            evidence_id="evidence-002",
+            available_levels=["summary_plus"],
+        )
+
+        self.assertEqual(package["event"]["edge_assessment"]["edge_label"], "Unknown")
+        self.assertEqual(package["event"]["edge_assessment"]["llm_label"], "Unknown")
+
+    def test_build_edge_report_payload_degrades_safely_for_non_mapping_threat_entries(self):
+        result = {
+            "meta": {"task_id": "task-125", "timestamp": "2026-04-12T10:05:00Z"},
+            "statistics": {"anomaly_flows_detected": 2},
+            "threats": ["bad-threat", None],
+            "metrics": {},
+        }
+
+        payload = build_edge_report_payload(
+            result=result,
+            edge_id="edge1",
+            max_time_window=60,
+            max_packet_count=10,
+            max_token_length=690,
+        )
+
+        self.assertEqual(len(payload["intel"]["threats"]), 2)
+        self.assertIsNone(payload["intel"]["threats"][0]["threat_id"])
+        self.assertEqual(payload["intel"]["threats"][0]["title"], "Unknown")
+        self.assertEqual(payload["intel"]["threats"][0]["category"], "Unknown")
+        self.assertEqual(payload["intel"]["threats"][0]["summary"], "Edge-detected suspicious flow")
+        self._assert_no_forbidden_fields(payload)
+
+    def test_build_event_package_degrades_safely_for_non_mapping_first_threat(self):
+        result = {
+            "meta": {"timestamp": "2026-04-12T09:05:00Z"},
+            "threats": ["bad-threat"],
+        }
+
+        package = build_event_package(
+            result=result,
+            edge_id="edge1",
+            event_id="event-003",
+            flow_id="flow-003",
+            session_id="session-003",
+            evidence_id="evidence-003",
+            available_levels=["summary_plus"],
+        )
+
+        self.assertEqual(package["event"]["edge_assessment"]["edge_label"], "Unknown")
+        self.assertEqual(package["event"]["edge_assessment"]["llm_label"], "Unknown")
+        self.assertEqual(package["event"]["lightweight_evidence"]["key_tokens"], [])
+        self.assertEqual(package["event"]["flow_summary"]["packet_count"], None)
+        self._assert_no_forbidden_fields(package)

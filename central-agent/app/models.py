@@ -84,6 +84,121 @@ class EdgeReportIn(BaseModel):
         }
 
 
+class EventEnvelope(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    identity: dict[str, Any]
+    flow_summary: dict[str, Any] = Field(default_factory=dict)
+    edge_assessment: dict[str, Any] = Field(default_factory=dict)
+    lightweight_evidence: dict[str, Any] = Field(default_factory=dict)
+    local_context: dict[str, Any] = Field(default_factory=dict)
+    retrieval_handle: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator(
+        "identity",
+        "flow_summary",
+        "edge_assessment",
+        "lightweight_evidence",
+        "local_context",
+        "retrieval_handle",
+    )
+    @classmethod
+    def validate_event_blocks(cls, value: dict[str, Any]) -> dict[str, Any]:
+        validate_structured_intel(value)
+        return value
+
+
+class EventPackageIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    edge_id: str = Field(..., min_length=1, max_length=128)
+    event_id: str = Field(..., min_length=1, max_length=128)
+    flow_id: str = Field(..., min_length=1, max_length=128)
+    session_id: str = Field(..., min_length=1, max_length=128)
+    case_id: str | None = Field(default=None, max_length=128)
+    source: str = Field(default="edge-agent", max_length=128)
+    reported_at: datetime | None = None
+    event: EventEnvelope
+
+    @field_validator("edge_id", "event_id", "flow_id", "session_id", "source")
+    @classmethod
+    def strip_event_text_fields(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Field must not be empty.")
+        return value
+
+    @field_validator("case_id")
+    @classmethod
+    def strip_case_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        value = value.strip()
+        return value or None
+
+    def to_record(self) -> dict[str, Any]:
+        reported_at = self.reported_at or datetime.now(timezone.utc)
+        return {
+            "event_id": self.event_id,
+            "edge_id": self.edge_id,
+            "flow_id": self.flow_id,
+            "session_id": self.session_id,
+            "case_id": self.case_id,
+            "source": self.source,
+            "reported_at": reported_at.isoformat(),
+            "received_at": utc_now_iso(),
+            "event": self.event.model_dump(mode="json"),
+        }
+
+
+class CorrectionRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    record_id: str = Field(..., min_length=1, max_length=128)
+    case_id: str = Field(..., min_length=1, max_length=128)
+    event_id: str = Field(..., min_length=1, max_length=128)
+    edge_id: str = Field(..., min_length=1, max_length=128)
+    flow_id: str = Field(..., min_length=1, max_length=128)
+    edge_label: str = Field(..., min_length=1, max_length=256)
+    edge_confidence: float | None = Field(default=None, ge=0, le=1)
+    central_label: str = Field(..., min_length=1, max_length=256)
+    central_confidence: float | None = Field(default=None, ge=0, le=1)
+    correction_reason: str = Field(..., min_length=1, max_length=4000)
+    initial_evidence_summary: dict[str, Any] = Field(default_factory=dict)
+    retrieved_context_summary: dict[str, Any] = Field(default_factory=dict)
+    model_versions: dict[str, Any] = Field(default_factory=dict)
+    review_status: str = Field(default="confirmed", min_length=1, max_length=64)
+    created_at: str = Field(default_factory=utc_now_iso)
+
+    @field_validator(
+        "record_id",
+        "case_id",
+        "event_id",
+        "edge_id",
+        "flow_id",
+        "edge_label",
+        "central_label",
+        "correction_reason",
+        "review_status",
+    )
+    @classmethod
+    def strip_correction_text_fields(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Field must not be empty.")
+        return value
+
+    @field_validator(
+        "initial_evidence_summary",
+        "retrieved_context_summary",
+        "model_versions",
+    )
+    @classmethod
+    def validate_correction_blocks(cls, value: dict[str, Any]) -> dict[str, Any]:
+        validate_structured_intel(value)
+        return value
+
+
 class EdgeAnalyzeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -134,6 +249,15 @@ class ReportStoredResponse(BaseModel):
     received_at: str
 
 
+class EventStoredResponse(BaseModel):
+    status: str
+    event_id: str
+    case_id: str
+    edge_id: str
+    reported_at: str
+    received_at: str
+
+
 class ReportEnvelope(BaseModel):
     report_id: str
     edge_id: str
@@ -169,3 +293,32 @@ class EdgeListResponse(BaseModel):
 class EdgeReportsResponse(BaseModel):
     edge_id: str
     reports: list[ReportEnvelope]
+
+
+class CaseRecord(BaseModel):
+    case_id: str
+    primary_event_id: str
+    status: str
+    priority: str
+    edge_ids: list[str] = Field(default_factory=list)
+    opened_at: str
+    updated_at: str
+    final_label: str | None = None
+    final_confidence: float | None = None
+    resolution_reason: str | None = None
+
+
+class CaseTimelineEntry(BaseModel):
+    timeline_id: str
+    case_id: str
+    entry_type: str
+    created_at: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class CaseListResponse(BaseModel):
+    cases: list[CaseRecord] = Field(default_factory=list)
+
+
+class CorrectionListResponse(BaseModel):
+    records: list[CorrectionRecord] = Field(default_factory=list)

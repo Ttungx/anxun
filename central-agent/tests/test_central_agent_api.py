@@ -46,6 +46,33 @@ def build_report_payload(edge_id: str, report_id: str) -> dict:
     }
 
 
+def build_event_payload(edge_id: str, event_id: str, *, edge_label: str = "Botnet") -> dict:
+    return {
+        "edge_id": edge_id,
+        "event_id": event_id,
+        "flow_id": f"flow-{event_id}",
+        "session_id": f"session-{event_id}",
+        "source": "edge-agent",
+        "event": {
+            "identity": {
+                "event_id": event_id,
+                "edge_id": edge_id,
+                "flow_id": f"flow-{event_id}",
+                "session_id": f"session-{event_id}",
+            },
+            "edge_assessment": {
+                "edge_label": edge_label,
+                "edge_confidence": 0.88,
+            },
+            "lightweight_evidence": {"key_tokens": ["dns", "txt"]},
+            "retrieval_handle": {
+                "evidence_id": f"evidence-{event_id}",
+                "available_levels": ["summary_plus"],
+            },
+        },
+    }
+
+
 class CentralAgentApiTests(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.TemporaryDirectory()
@@ -138,6 +165,104 @@ class CentralAgentApiTests(unittest.TestCase):
             self.assertEqual(sorted(network_analysis.edge_ids), ["edge1", "edge2"])
             self.assertEqual(network_analysis.analyzed_report_count, 2)
             self.assertEqual(self.main.llm_client.analyze.await_count, 2)
+
+        import asyncio
+
+        asyncio.run(run_test())
+
+    def test_create_event_and_review_case_round_trip(self):
+        async def run_test():
+            payload = build_event_payload("edge1", "event-100")
+            self.main.llm_client.analyze = AsyncMock(
+                return_value={
+                    "provider_response_id": "resp-case",
+                    "model": "mock-case-model",
+                    "analysis": {
+                        "final_label": "Botnet",
+                        "confidence": 0.89,
+                        "reason": "Edge label already matches available evidence.",
+                    },
+                }
+            )
+
+            created = await self.main.create_event(self.main.EventPackageIn(**payload))
+            reviewed = await self.main.review_case(created.case_id)
+            listed = await self.main.list_cases(limit=10)
+            detail = await self.main.get_case(created.case_id)
+
+            self.assertEqual(created.edge_id, "edge1")
+            self.assertEqual(reviewed.case_id, created.case_id)
+            self.assertEqual(reviewed.decision, "confirm")
+            self.assertGreaterEqual(len(listed.cases), 1)
+            self.assertEqual(detail.case_id, created.case_id)
+            self.assertEqual(detail.review["decision"], "confirm")
+
+        import asyncio
+
+        asyncio.run(run_test())
+
+    def test_review_case_correction_is_listed_in_corrections_endpoint(self):
+        async def run_test():
+            payload = build_event_payload("edge1", "event-200", edge_label="Botnet")
+            self.main.llm_client.analyze = AsyncMock(
+                return_value={
+                    "provider_response_id": "resp-case-correct",
+                    "model": "mock-case-model",
+                    "analysis": {
+                        "final_label": "C2",
+                        "confidence": 0.92,
+                        "reason": "Cross-edge behavior matches C2 beaconing.",
+                    },
+                }
+            )
+
+            created = await self.main.create_event(self.main.EventPackageIn(**payload))
+            reviewed = await self.main.review_case(created.case_id)
+            corrections = await self.main.list_corrections(limit=10)
+
+            self.assertEqual(reviewed.decision, "correct")
+            self.assertEqual(corrections.records[0].case_id, created.case_id)
+            self.assertEqual(corrections.records[0].central_label, "C2")
+
+        import asyncio
+
+        asyncio.run(run_test())
+
+    def test_review_case_requests_more_context_with_action_dispatch_and_keeps_shape(self):
+        async def run_test():
+            payload = build_event_payload("edge1", "event-300")
+            payload["event"]["lightweight_evidence"] = {"key_tokens": ["dns"]}
+            payload["event"]["retrieval_handle"]["supports_followup_tracking"] = True
+            self.main.edge_client.request_context = AsyncMock(
+                return_value={
+                    "event_id": "event-300",
+                    "evidence_id": "evidence-event-300",
+                    "level": "summary_plus",
+                    "payload": {"summary": {"packet_count": 8}},
+                }
+            )
+            self.main.edge_client.dispatch_action = AsyncMock(
+                return_value={
+                    "status": "accepted",
+                    "action_type": "increase_observation",
+                    "case_id": "case-001",
+                    "event_id": "event-300",
+                    "tracking_ttl_seconds": 900,
+                }
+            )
+            self.main.llm_client.analyze = AsyncMock()
+
+            created = await self.main.create_event(self.main.EventPackageIn(**payload))
+            reviewed = await self.main.review_case(created.case_id)
+            detail = await self.main.get_case(created.case_id)
+
+            self.assertEqual(reviewed.decision, "request_more_context")
+            self.assertIsInstance(reviewed.context, dict)
+            self.main.edge_client.request_context.assert_awaited_once()
+            self.main.edge_client.dispatch_action.assert_awaited_once()
+            self.assertEqual(detail.review["decision"], "request_more_context")
+            self.assertEqual(detail.timeline[-1]["entry_type"], "edge_action_dispatched")
+            self.main.llm_client.analyze.assert_not_awaited()
 
         import asyncio
 

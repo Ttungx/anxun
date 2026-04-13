@@ -1,4 +1,5 @@
 import importlib
+import logging
 import sys
 import unittest
 from pathlib import Path
@@ -171,6 +172,117 @@ class ControlPlaneApiTests(unittest.TestCase):
 
         asyncio.run(run_test())
 
+    def test_get_cases_returns_case_summaries(self):
+        async def run_test():
+            payload = [
+                {
+                    "case_id": "case-001",
+                    "primary_event_id": "event-001",
+                    "status": "investigating",
+                    "priority": "high",
+                    "edge_ids": ["edge1"],
+                    "opened_at": "2026-04-07T09:00:00Z",
+                    "updated_at": "2026-04-07T09:05:00Z",
+                    "final_label": None,
+                    "final_confidence": None,
+                    "resolution_reason": None,
+                }
+            ]
+
+            with patch.object(main.central_agent_client, "list_cases", return_value=payload):
+                response = await main.get_cases()
+
+            self.assertEqual(len(response), 1)
+            self.assertEqual(response[0]["case_id"], "case-001")
+            self.assertEqual(response[0]["status"], "investigating")
+
+        import asyncio
+
+        asyncio.run(run_test())
+
+    def test_get_case_returns_case_detail(self):
+        async def run_test():
+            payload = {
+                "case_id": "case-001",
+                "primary_event_id": "event-001",
+                "status": "investigating",
+                "priority": "high",
+                "edge_ids": ["edge1"],
+                "opened_at": "2026-04-07T09:00:00Z",
+                "updated_at": "2026-04-07T09:05:00Z",
+                "final_label": None,
+                "final_confidence": None,
+                "resolution_reason": None,
+                "correlation_summary": {},
+                "events": [],
+                "timeline": [],
+                "review": {"decision": "request_more_context"},
+            }
+
+            with patch.object(main.central_agent_client, "get_case", return_value=payload):
+                response = await main.get_case("case-001")
+
+            self.assertEqual(response["case_id"], "case-001")
+            self.assertEqual(response["review"]["decision"], "request_more_context")
+
+        import asyncio
+
+        asyncio.run(run_test())
+
+    def test_post_case_review_triggers_central_review(self):
+        async def run_test():
+            payload = {
+                "case_id": "case-001",
+                "decision": "resolved",
+                "final_label": "C2",
+                "final_confidence": 0.91,
+                "reason": "Cross-edge correlation confirmed",
+                "context": {"edge_count": 2},
+            }
+
+            with patch.object(main.central_agent_client, "trigger_case_review", return_value=payload):
+                response = await main.review_case("case-001")
+
+            self.assertEqual(response["case_id"], "case-001")
+            self.assertEqual(response["decision"], "resolved")
+
+        import asyncio
+
+        asyncio.run(run_test())
+
+    def test_get_corrections_returns_recent_records(self):
+        async def run_test():
+            payload = [
+                {
+                    "record_id": "corr-001",
+                    "case_id": "case-001",
+                    "event_id": "event-001",
+                    "edge_id": "edge1",
+                    "flow_id": "flow-001",
+                    "edge_label": "Botnet",
+                    "edge_confidence": 0.76,
+                    "central_label": "C2",
+                    "central_confidence": 0.91,
+                    "correction_reason": "Cross-edge evidence contradicts local label",
+                    "initial_evidence_summary": {"edge_label": "Botnet"},
+                    "retrieved_context_summary": {"peer_edges": ["edge2"]},
+                    "model_versions": {"edge": "edge-v1", "central": "central-v2"},
+                    "review_status": "confirmed",
+                    "created_at": "2026-04-07T09:06:00Z",
+                }
+            ]
+
+            with patch.object(main.central_agent_client, "list_corrections", return_value=payload):
+                response = await main.get_corrections()
+
+            self.assertEqual(len(response), 1)
+            self.assertEqual(response[0]["record_id"], "corr-001")
+            self.assertEqual(response[0]["central_label"], "C2")
+
+        import asyncio
+
+        asyncio.run(run_test())
+
 
 class CentralArchiveMappingTests(unittest.TestCase):
     def test_build_detection_result_from_archive_preserves_central_reporting_meta(self):
@@ -205,3 +317,63 @@ class CentralArchiveMappingTests(unittest.TestCase):
             result["meta"]["central_reporting"]["central_report_id"],
             "edge1-report-001",
         )
+
+    def test_list_cases_accepts_top_level_list_payload(self):
+        client = central_client.CentralAgentClient("http://central-agent:8003", logging.getLogger("test"))
+        payload = [
+            {
+                "case_id": "case-001",
+                "status": "investigating",
+            }
+        ]
+
+        with patch.object(client, "_get", return_value=payload):
+            cases = client.list_cases()
+
+        self.assertEqual(cases, payload)
+
+    def test_list_cases_accepts_wrapped_dict_payload(self):
+        client = central_client.CentralAgentClient("http://central-agent:8003", logging.getLogger("test"))
+        payload = {
+            "cases": [
+                {
+                    "case_id": "case-001",
+                    "status": "investigating",
+                }
+            ]
+        }
+
+        with patch.object(client, "_get", return_value=payload):
+            cases = client.list_cases()
+
+        self.assertEqual(cases, payload["cases"])
+
+    def test_list_corrections_accepts_top_level_list_payload(self):
+        client = central_client.CentralAgentClient("http://central-agent:8003", logging.getLogger("test"))
+        payload = [
+            {
+                "record_id": "corr-001",
+                "case_id": "case-001",
+            }
+        ]
+
+        with patch.object(client, "_get", return_value=payload):
+            corrections = client.list_corrections()
+
+        self.assertEqual(corrections, payload)
+
+    def test_list_corrections_accepts_wrapped_dict_payload(self):
+        client = central_client.CentralAgentClient("http://central-agent:8003", logging.getLogger("test"))
+        payload = {
+            "records": [
+                {
+                    "record_id": "corr-001",
+                    "case_id": "case-001",
+                }
+            ]
+        }
+
+        with patch.object(client, "_get", return_value=payload):
+            corrections = client.list_corrections()
+
+        self.assertEqual(corrections, payload["records"])
