@@ -100,6 +100,7 @@ Not owned:
   - 当前 review loop 决定 `confirm / correct / request_more_context`
 - `investigation`
   - 调 edge retrieval、查历史案件、构建 correlation summary
+  - 当案件需要补证或后续观察时，下发 `increase_observation` / `track_entity`
 - `resolution`
   - 产出最终标签、置信度、理由、影响范围，并写入 correction record
 
@@ -213,6 +214,7 @@ central 通过它按需回拉：
 
 - `event_ingested`
 - `context_requested`
+- `edge_action_dispatched`
 - `case_reviewed`
 
 规则：
