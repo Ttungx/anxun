@@ -246,6 +246,7 @@ class ContractGovernanceTests(unittest.TestCase):
         self.assertIn("assess", lowered)
         self.assertIn("cache", lowered)
         self.assertIn("act", lowered)
+        self.assertIn("edge_action_dispatched", lowered)
 
     def test_api_spec_mentions_case_collaboration_and_training_rule(self):
         text = (DOCS_DIR / "references" / "api_specs.md").read_text(encoding="utf-8")
@@ -260,6 +261,26 @@ class ContractGovernanceTests(unittest.TestCase):
         self.assertIn("correction record", lowered)
         self.assertIn("training deferred", lowered)
         self.assertIn("export reserved", lowered)
+
+    def test_api_spec_case_detail_examples_use_runtime_review_shapes(self):
+        text = (DOCS_DIR / "references" / "api_specs.md").read_text(encoding="utf-8")
+
+        self.assertIn('"decision": "request_more_context"', text)
+        self.assertIn('"entry_type": "edge_action_dispatched"', text)
+        self.assertIn('"action_type": "increase_observation"', text)
+        self.assertIn('"resolution_reason": "Cross-edge signals indicate coordinated beaconing."', text)
+
+    def test_docs_only_claim_action_dispatch_when_runtime_supports_it(self):
+        edge_client_text = (CENTRAL_APP_DIR / "edge_client.py").read_text(encoding="utf-8")
+        review_loop_text = (CENTRAL_APP_DIR / "review_loop.py").read_text(encoding="utf-8")
+        api_text = (DOCS_DIR / "references" / "api_specs.md").read_text(encoding="utf-8")
+
+        self.assertIn("dispatch_action", edge_client_text)
+        self.assertIn("edge_action_dispatched", review_loop_text)
+        self.assertIn("increase_observation", review_loop_text)
+        self.assertIn("track_entity", review_loop_text)
+        self.assertIn("POST /api/v1/actions", api_text)
+        self.assertIn("由 review / investigation loop 按需触发", api_text)
 
     def test_deployment_doc_mentions_cache_ttl_connectivity_and_retention(self):
         text = (DOCS_DIR / "references" / "deployment.md").read_text(encoding="utf-8")
