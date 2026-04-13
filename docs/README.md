@@ -23,7 +23,7 @@ docs/
 │   ├── dataset-feature-engineering.md
 │   ├── harness-engineering.md
 │   └── agent-harness.md
-└── superpowers/             # 设计与实施历史
+└── superpowers/specs/       # 设计规格文档（实施历史参考）
 ```
 
 ## Read Paths
