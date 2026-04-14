@@ -165,11 +165,35 @@ central-agent -> edge-agent
   "resolution_reason": null,
   "correlation_summary": {
     "case_id": "case-001",
-    "event_count": 1,
-    "edge_count": 1,
-    "edge_ids": ["edge1"],
+    "event_count": 2,
+    "edge_count": 2,
+    "edge_ids": ["edge1", "edge2"],
     "label_counts": {
-      "Botnet": 1
+      "Botnet": 2
+    },
+    "cross_edge_signal_count": 2,
+    "cross_edge_signals": [
+      {
+        "signal_type": "shared_identity",
+        "signal_key": "host_id",
+        "signal_value": "host_id:workstation-7",
+        "edge_ids": ["edge1", "edge2"],
+        "event_ids": ["event-501", "event-502"],
+        "source_paths": ["event.identity.host_id"]
+      },
+      {
+        "signal_type": "shared_ioc",
+        "signal_key": "ioc",
+        "signal_value": "dns:bad.example",
+        "edge_ids": ["edge1", "edge2"],
+        "event_ids": ["event-501", "event-502"],
+        "source_paths": ["event.lightweight_evidence.iocs[]"]
+      }
+    ],
+    "time_window": {
+      "first_reported_at": "2026-04-14T10:00:00Z",
+      "last_reported_at": "2026-04-14T10:04:00Z",
+      "window_seconds": 240
     }
   },
   "events": [
@@ -208,6 +232,20 @@ central-agent -> edge-agent
     "reason": "edge_signal_low",
     "level": "summary_plus"
   }
+}
+```
+
+已解决案件的 `review` 会包含跨 Edge 关联上下文：
+
+```json
+{
+  "decision": "confirm",
+  "review_scope": "cross_edge",
+  "signal_count": 2,
+  "correlated_edge_ids": ["edge1", "edge2"],
+  "top_signals": [
+    {"signal_type": "shared_identity", "signal_value": "host_id:workstation-7", "edge_ids": ["edge1", "edge2"]}
+  ]
 }
 ```
 

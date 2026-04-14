@@ -278,19 +278,129 @@ class ReportStore:
         events = self.list_case_events(case_id)
         edge_ids = sorted({event["edge_id"] for event in events})
         label_counts: dict[str, int] = {}
+        signal_map: dict[tuple[str, str, str], dict[str, Any]] = {}
+
         for event in events:
-            edge_assessment = event.get("event", {}).get("edge_assessment", {})
+            payload = event.get("event", {})
+            edge_assessment = payload.get("edge_assessment", {})
             label = edge_assessment.get("edge_label")
-            if not isinstance(label, str) or not label.strip():
-                label = "Unknown"
-            normalized_label = label.strip()
+            normalized_label = label.strip() if isinstance(label, str) and label.strip() else "Unknown"
             label_counts[normalized_label] = label_counts.get(normalized_label, 0) + 1
+
+            identity = payload.get("identity", {})
+            for key in ("host_id", "asset_id", "user_id"):
+                value = identity.get(key)
+                if isinstance(value, str) and value.strip():
+                    self._collect_signal(
+                        signal_map,
+                        signal_type="shared_identity",
+                        signal_key=key,
+                        signal_value=f"{key}:{value.strip()}",
+                        edge_id=event["edge_id"],
+                        event_id=event["event_id"],
+                        source_path=f"event.identity.{key}",
+                    )
+
+            evidence = payload.get("lightweight_evidence", {})
+            for raw_ioc in evidence.get("iocs", []) or []:
+                if isinstance(raw_ioc, str) and raw_ioc.strip():
+                    self._collect_signal(
+                        signal_map,
+                        signal_type="shared_ioc",
+                        signal_key="ioc",
+                        signal_value=raw_ioc.strip(),
+                        edge_id=event["edge_id"],
+                        event_id=event["event_id"],
+                        source_path="event.lightweight_evidence.iocs[]",
+                    )
+
+        cross_edge_signals = [
+            {
+                "signal_type": item["signal_type"],
+                "signal_key": item["signal_key"],
+                "signal_value": item["signal_value"],
+                "edge_ids": sorted(item["edge_ids"]),
+                "event_ids": sorted(item["event_ids"]),
+                "source_paths": sorted(item["source_paths"]),
+            }
+            for item in signal_map.values()
+            if len(item["edge_ids"]) >= 2
+        ]
+        cross_edge_signals.sort(key=lambda item: (item["signal_type"], item["signal_value"]))
+
         return {
             "case_id": case_id,
             "event_count": len(events),
             "edge_count": len(edge_ids),
             "edge_ids": edge_ids,
             "label_counts": label_counts,
+            "cross_edge_signal_count": len(cross_edge_signals),
+            "cross_edge_signals": cross_edge_signals,
+            "time_window": self._build_time_window(events),
+        }
+
+    def _collect_signal(
+        self,
+        signal_map: dict[tuple[str, str, str], dict[str, Any]],
+        *,
+        signal_type: str,
+        signal_key: str,
+        signal_value: str,
+        edge_id: str,
+        event_id: str,
+        source_path: str,
+    ) -> None:
+        cache_key = (signal_type, signal_key, signal_value)
+        if cache_key not in signal_map:
+            signal_map[cache_key] = {
+                "signal_type": signal_type,
+                "signal_key": signal_key,
+                "signal_value": signal_value,
+                "edge_ids": set(),
+                "event_ids": set(),
+                "source_paths": set(),
+            }
+        entry = signal_map[cache_key]
+        entry["edge_ids"].add(edge_id)
+        entry["event_ids"].add(event_id)
+        entry["source_paths"].add(source_path)
+
+    def _build_time_window(self, events: list[dict[str, Any]]) -> dict[str, Any]:
+        if not events:
+            return {"first_reported_at": None, "last_reported_at": None, "window_seconds": 0}
+        timestamps = []
+        for event in events:
+            ts = event.get("reported_at")
+            if isinstance(ts, str) and ts.strip():
+                timestamps.append(ts)
+        if not timestamps:
+            return {"first_reported_at": None, "last_reported_at": None, "window_seconds": 0}
+        timestamps.sort()
+        first_ts = timestamps[0]
+        last_ts = timestamps[-1]
+
+        try:
+            from datetime import datetime, timezone
+
+            def parse_iso(s: str) -> datetime:
+                normalized = s
+                if normalized.endswith("Z"):
+                    normalized = f"{normalized[:-1]}+00:00"
+                parsed = datetime.fromisoformat(normalized)
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+                return parsed.astimezone(timezone.utc)
+
+            first_dt = parse_iso(first_ts)
+            last_dt = parse_iso(last_ts)
+            window_seconds = int((last_dt - first_dt).total_seconds())
+        except Exception:
+            window_seconds = 0
+
+        return {
+            "first_reported_at": first_ts,
+            "last_reported_at": last_ts,
+            "window_seconds": max(0, window_seconds),
         }
 
     def has_pending_context_request(

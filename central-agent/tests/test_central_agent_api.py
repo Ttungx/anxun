@@ -341,3 +341,69 @@ class CentralAgentApiTests(unittest.TestCase):
         import asyncio
 
         asyncio.run(run_test())
+
+    def test_case_detail_surfaces_cross_edge_identity_and_ioc_signals(self):
+        async def run_test():
+            first = build_event_payload("edge1", "event-501")
+            first["reported_at"] = "2026-04-14T10:00:00Z"
+            first["event"]["identity"]["host_id"] = "workstation-7"
+            first["event"]["lightweight_evidence"]["iocs"] = ["dns:bad.example"]
+            created = await self.main.create_event(self.main.EventPackageIn(**first))
+
+            second = build_event_payload("edge2", "event-502")
+            second["case_id"] = created.case_id
+            second["reported_at"] = "2026-04-14T10:04:00Z"
+            second["event"]["identity"]["host_id"] = "workstation-7"
+            second["event"]["lightweight_evidence"]["iocs"] = ["dns:bad.example"]
+            await self.main.create_event(self.main.EventPackageIn(**second))
+
+            detail = await self.main.get_case(created.case_id)
+            summary = detail.correlation_summary
+            signals = summary["cross_edge_signals"]
+
+            self.assertEqual(summary["cross_edge_signal_count"], 2)
+            self.assertEqual(summary["time_window"]["window_seconds"], 240)
+            self.assertEqual(signals[0]["signal_type"], "shared_identity")
+            self.assertEqual(signals[0]["signal_value"], "host_id:workstation-7")
+            self.assertEqual(signals[0]["edge_ids"], ["edge1", "edge2"])
+            self.assertEqual(signals[1]["signal_type"], "shared_ioc")
+            self.assertEqual(signals[1]["signal_value"], "dns:bad.example")
+
+        import asyncio
+
+        asyncio.run(run_test())
+
+    def test_review_case_response_exposes_correlation_snapshot(self):
+        async def run_test():
+            first = build_event_payload("edge1", "event-601")
+            first["event"]["identity"]["host_id"] = "workstation-7"
+            created = await self.main.create_event(self.main.EventPackageIn(**first))
+
+            second = build_event_payload("edge2", "event-602")
+            second["case_id"] = created.case_id
+            second["event"]["identity"]["host_id"] = "workstation-7"
+            await self.main.create_event(self.main.EventPackageIn(**second))
+
+            self.main.llm_client.analyze = AsyncMock(
+                return_value={
+                    "provider_response_id": "resp-case-601",
+                    "model": "mock-case-model",
+                    "analysis": {
+                        "final_label": "Botnet",
+                        "confidence": 0.94,
+                        "reason": "Shared host identity aligns across both edges.",
+                    },
+                }
+            )
+
+            reviewed = await self.main.review_case(created.case_id)
+            detail = await self.main.get_case(created.case_id)
+
+            self.assertEqual(reviewed.context["review_scope"], "cross_edge")
+            self.assertEqual(reviewed.context["signal_count"], 1)
+            self.assertEqual(detail.review["review_scope"], "cross_edge")
+            self.assertEqual(detail.review["signal_count"], 1)
+
+        import asyncio
+
+        asyncio.run(run_test())

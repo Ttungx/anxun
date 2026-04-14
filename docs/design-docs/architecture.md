@@ -104,6 +104,23 @@ Not owned:
 - `resolution`
   - 产出最终标签、置信度、理由、影响范围，并写入 correction record
 
+#### 跨 Edge 关联信号
+
+`central-agent` 的 `correlation_summary` 必须说明信号来源、涉及的 `edge_id`、对应 `event_id` 和时间窗：
+
+- `cross_edge_signals`：跨 Edge 共享的 identity 和 IOC 信号列表
+- `cross_edge_signal_count`：跨 Edge 信号数量
+- `time_window`：案件首末事件时间窗
+
+`case_reviewed` payload 必须保留 `review_scope`、`signal_count` 与 `top_signals`，方便 `console` 直接展示跨 Edge 依据：
+
+- `review_scope`：`cross_edge` 或 `single_edge`
+- `correlated_edge_ids`：涉及的 Edge ID 列表
+- `signal_count`：跨 Edge 信号总数
+- `top_signals`：前 3 个最重要信号的摘要
+
+这些关联信号只能来自已允许上云的结构化字段（如 `event.identity.host_id`、`event.lightweight_evidence.iocs`），不能通过默认原始 `payload` 或 `pcap` 推导。
+
 ## 5. 通信 Allowlist / Denylist
 
 ### 5.1 Allowlist

@@ -383,6 +383,53 @@ class ReviewLoopStoreIntegrationTests(unittest.IsolatedAsyncioTestCase):
         llm_client.analyze.assert_awaited_once()
 
 
+class ReviewLoopCrossEdgeContextTests(unittest.IsolatedAsyncioTestCase):
+    async def test_review_returns_cross_edge_context_for_resolved_case(self):
+        store = FakeStore(
+            event_edge_label="Botnet",
+            available_levels=["summary_plus"],
+            lightweight_evidence={"key_tokens": ["dns", "txt"]},
+        )
+        store._case["edge_ids"] = ["edge-a", "edge-b"]
+        store.build_correlation_summary = lambda case_id: {
+            "case_id": case_id,
+            "edge_ids": ["edge-a", "edge-b"],
+            "cross_edge_signal_count": 1,
+            "cross_edge_signals": [
+                {
+                    "signal_type": "shared_ioc",
+                    "signal_key": "ioc",
+                    "signal_value": "dns:bad.example",
+                    "edge_ids": ["edge-a", "edge-b"],
+                    "event_ids": ["event-001", "event-002"],
+                    "source_paths": ["event.lightweight_evidence.iocs[]"],
+                }
+            ],
+            "time_window": {"window_seconds": 240},
+        }
+        llm_client = AsyncMock()
+        llm_client.analyze = AsyncMock(
+            return_value={
+                "provider_response_id": "resp-case",
+                "model": "mock-case-model",
+                "analysis": {
+                    "final_label": "Botnet",
+                    "confidence": 0.93,
+                    "reason": "Signals across both edges confirm the label.",
+                },
+            }
+        )
+        loop = ReviewLoop(store=store, llm_client=llm_client, edge_client=AsyncMock())
+
+        result = await loop.review_case("case-001")
+
+        self.assertEqual(result["decision"], "confirm")
+        self.assertEqual(result["context"]["review_scope"], "cross_edge")
+        self.assertEqual(result["context"]["signal_count"], 1)
+        self.assertEqual(result["context"]["correlated_edge_ids"], ["edge-a", "edge-b"])
+        self.assertEqual(store.timeline[-1]["payload"]["review_scope"], "cross_edge")
+
+
 class EdgeClientTests(unittest.IsolatedAsyncioTestCase):
     async def test_dispatch_action_posts_supported_payload(self):
         client = EdgeClient(edge_url_map={"edge-a": "http://edge-a:8002"})

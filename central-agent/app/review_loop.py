@@ -162,6 +162,7 @@ class ReviewLoop:
             resolution_reason=analysis["reason"],
         )
         decision = "confirm" if analysis["final_label"] == edge_label else "correct"
+        review_context = self._build_review_context(correlation)
         self.store.append_timeline_entry(
             case_id,
             "case_reviewed",
@@ -170,6 +171,7 @@ class ReviewLoop:
                 "final_label": analysis["final_label"],
                 "final_confidence": analysis["confidence"],
                 "resolution_reason": analysis["reason"],
+                **review_context,
             },
         )
 
@@ -195,6 +197,29 @@ class ReviewLoop:
             "final_label": analysis["final_label"],
             "final_confidence": analysis["confidence"],
             "reason": analysis["reason"],
+            "context": review_context,
+        }
+
+    def _build_review_context(self, correlation: dict[str, Any]) -> dict[str, Any]:
+        edge_ids = sorted(
+            str(edge_id) for edge_id in correlation.get("edge_ids", []) if str(edge_id).strip()
+        )
+        signal_rows = correlation.get("cross_edge_signals", []) or []
+        highlights = [
+            {
+                "signal_type": item["signal_type"],
+                "signal_value": item["signal_value"],
+                "edge_ids": item["edge_ids"],
+            }
+            for item in signal_rows[:3]
+            if isinstance(item, dict)
+        ]
+        review_scope = "cross_edge" if len(edge_ids) >= 2 or bool(highlights) else "single_edge"
+        return {
+            "review_scope": review_scope,
+            "correlated_edge_ids": edge_ids,
+            "signal_count": int(correlation.get("cross_edge_signal_count", 0)),
+            "top_signals": highlights,
         }
 
     async def _request_more_context(

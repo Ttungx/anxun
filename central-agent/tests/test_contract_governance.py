@@ -330,3 +330,12 @@ class ContractGovernanceTests(unittest.TestCase):
         self.assertIn("rtk python3 -m unittest console.backend.tests.test_control_plane", text)
         self.assertIn("payload", text.lower())
         self.assertIn("TD-012", text)
+
+    def test_api_spec_documents_cross_edge_correlation_shape(self):
+        text = (DOCS_DIR / "references" / "api_specs.md").read_text(encoding="utf-8")
+
+        self.assertIn("cross_edge_signal_count", text)
+        self.assertIn("cross_edge_signals", text)
+        self.assertIn("signal_type", text)
+        self.assertIn("signal_value", text)
+        self.assertIn("review_scope", text)
