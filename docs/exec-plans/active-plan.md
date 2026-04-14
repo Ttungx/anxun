@@ -1,20 +1,77 @@
 ---
 name: active-plan
-description: 当前执行计划（里程碑完成后暂无活跃工作包）
+description: 当前执行计划（Phase 2 - Multi-Edge Collaboration & Ops）
 type: project
+status: active
+phase: phase-2
 ---
 
 # 探微 (Tanwei) - 当前执行计划
 
-## 状态：无活跃里程碑
+## 状态：Phase 2 - Multi-Edge Collaboration & Ops
 
-Edge/Central 协作闭环第一阶段已于 2026-04-13 全部完成。所有工作包（WP-1 至 WP-7）均已关闭。
+`Phase 1`（Edge/Central 协作闭环第一阶段）已于 `2026-04-13` 完成归档，覆盖 `WP-1` 至 `WP-7`。
 
-归档计划见 `docs/exec-plans/completed/2026-04-edge-central-collab-phase1.md`。
+当前活跃阶段为 `Phase 2 - Multi-Edge Collaboration & Ops`，聚焦把系统从“单 Edge 协作闭环完成”推进到“多 Edge 可部署、可验证、可关联、可运维”的下一阶段能力。
 
-## 已知未启动项（不在任何活跃计划中）
+Phase 1 归档计划见 `docs/exec-plans/completed/2026-04-edge-central-collab-phase1.md`。
 
-- 训练 / 微调 / 重训流水线（deferred）
-- 多 Edge 实际联动与批量校验（见 `docs/exec-plans/tech-debt.md` TD-012）
-- 模型版本发布、回滚和灰度
-- 更细粒度的 central case 状态机
+## 阶段目标
+
+在不突破既有端云边界和部署红线的前提下，完成多 Edge 协同的部署收口、集成验证、中心侧跨 Edge 关联增强，以及控制台多 Edge 控制面增强。
+
+## 阶段划分
+
+- `Phase 1`：单 Edge 到 Edge/Central 协作闭环，已归档完成
+- `Phase 2`：多 Edge 协同与运维化增强，当前活跃阶段
+
+## 工作包状态
+
+- [ ] **WP-8 多 Edge 拓扑与部署收口** `planned`
+  - **目标**：支持 `2 ~ 3` 个 `edge-agent` 实例并行运行，具备独立 `edge_id` 和受控接入关系。
+  - **范围**：多 Edge 编排方式、`edge_id` 区分、central 接入兼容、资源与配置约束。
+  - **交付物**：多 Edge 部署方案、配置约定、启动与路由规则文档。
+  - **验收标准**：至少两个 Edge 可同时运行；`central-agent` 可区分事件来源；`console` 与 central 视图能正确归因到对应 Edge。
+
+- [ ] **WP-9 多 Edge 集成验收与治理** `planned`
+  - **目标**：补齐多 Edge 上报、建案、复核与全网分析的可重复验证链路。
+  - **范围**：多 Edge 上报校验、案件创建与 review 校验、手动 network analyze 校验、结构化上云治理校验。
+  - **交付物**：端到端多 Edge 验证路径、治理校验项、关闭 `TD-012` 的验收依据。
+  - **验收标准**：存在可重复执行的多 Edge 验证流程；手动全网分析可基于多 Edge 数据执行；禁止原始 `pcap/payload` 上云的红线继续成立。
+
+- [ ] **WP-10 Central 跨 Edge 关联增强** `planned`
+  - **目标**：强化 `central-agent` 作为跨 Edge 认知平面的案件关联能力。
+  - **范围**：案件详情中的 correlation summary 增强、同实体/同 IOC/同时间窗的跨 Edge 关联信号、review 与 investigation 语义增强。
+  - **交付物**：更清晰的跨 Edge 关联展示、更明确的中心侧 review 输出、面向操作员的关联说明。
+  - **验收标准**：至少一种跨 Edge 关联结果可端到端查询与复核；案件详情能清楚说明关联来源与归因。
+
+- [ ] **WP-11 Console 多 Edge 控制面增强** `planned`
+  - **目标**：让 `console` 从基础可视化升级为面向多 Edge 的实用控制面。
+  - **范围**：按 `edge_id` 浏览与筛选、跨 Edge 案件导航、统一的手动 network analyze 入口、局部失败下的可用性保持。
+  - **交付物**：多 Edge 浏览/筛选能力、Edge 级与网络级操作入口收口、详情失败时仍保持列表可用的交互约定。
+  - **验收标准**：管理员可从单一入口浏览多个 Edge、查看案件并触发全网分析；详情加载或报错时列表可见性保持稳定。
+
+## 当前不在范围内
+
+- 训练 / 微调 / 重训流水线
+- 模型版本发布、回滚和灰度自动化
+- 自动触发全网综合研判
+- 默认上传原始 `pcap` / `payload` 到 `central-agent`
+
+## 风险与红线
+
+- `console` 仍是唯一统一控制台
+- 每个 Edge 必须保持独立检测、独立查询、独立上报能力
+- 原始 `pcap`、原始 `payload`、完整十六进制包内容不得默认上云
+- 全网综合研判仍为管理员手动触发
+- 多 Edge 扩展不得破坏当前轻量部署约束与资源红线
+
+## 退出条件
+
+当以下条件满足时，`Phase 2` 可归档并退出当前活跃计划：
+
+- `WP-8` 至 `WP-11` 全部完成
+- 多 Edge 部署与验证路径完成文档化
+- central 跨 Edge 关联能力可演示、可复核
+- console 多 Edge 控制面达到可操作状态
+- `active-plan.md` 可切回“无活跃里程碑”或切换到下一阶段计划
