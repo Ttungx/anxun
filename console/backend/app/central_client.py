@@ -115,9 +115,10 @@ class CentralAgentClient:
             self.logger.warning("central-agent unavailable for edge analysis of %s, using fallback data: %s", edge_id, exc)
             return build_mock_latest_report(edge_id, triggered=True)
 
-    def analyze_network(self) -> Dict[str, Any]:
+    def analyze_network(self, *, edge_ids: List[str] | None = None) -> Dict[str, Any]:
         try:
-            analysis = self._post("/api/v1/network/analyze")
+            payload = {"edge_ids": edge_ids} if edge_ids else None
+            analysis = self._post("/api/v1/network/analyze", payload=payload)
             edge_inventory = self._get("/api/v1/edges")
             edge_rows = (
                 edge_inventory.get("edges", [])

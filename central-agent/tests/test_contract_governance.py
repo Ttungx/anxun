@@ -209,6 +209,26 @@ class ContractGovernanceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             EventPackageIn(**payload)
 
+    def test_event_package_with_case_id_still_rejects_forbidden_payload_like_fields(self):
+        payload = build_event_package_payload()
+        payload["edge_id"] = "edge2"
+        payload["event_id"] = "event-contract-002"
+        payload["flow_id"] = "flow-contract-002"
+        payload["session_id"] = "session-contract-002"
+        payload["case_id"] = "case-shared-001"
+        payload["event"]["identity"].update(
+            {
+                "event_id": "event-contract-002",
+                "edge_id": "edge2",
+                "flow_id": "flow-contract-002",
+                "session_id": "session-contract-002",
+            }
+        )
+        payload["event"]["local_context"]["payload_hex"] = "deadbeef"
+
+        with self.assertRaises(ValueError):
+            EventPackageIn(**payload)
+
     def test_correction_record_contract_captures_fact_store_fields(self):
         model = CorrectionRecord(
             record_id="corr-001",
@@ -302,3 +322,11 @@ class ContractGovernanceTests(unittest.TestCase):
         self.assertIn("console", lowered)
         self.assertIn("training", lowered)
         self.assertIn("deferred", lowered)
+
+    def test_deployment_doc_mentions_wp9_validation_sequence(self):
+        text = (DOCS_DIR / "references" / "deployment.md").read_text(encoding="utf-8")
+
+        self.assertIn("rtk python3 -m unittest central-agent.tests.test_central_agent_api", text)
+        self.assertIn("rtk python3 -m unittest console.backend.tests.test_control_plane", text)
+        self.assertIn("payload", text.lower())
+        self.assertIn("TD-012", text)

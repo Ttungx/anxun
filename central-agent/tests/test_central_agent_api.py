@@ -267,3 +267,77 @@ class CentralAgentApiTests(unittest.TestCase):
         import asyncio
 
         asyncio.run(run_test())
+
+    def test_multi_edge_case_review_round_trip_preserves_case_scope(self):
+        async def run_test():
+            first = build_event_payload("edge1", "event-401")
+            created = await self.main.create_event(self.main.EventPackageIn(**first))
+
+            second = build_event_payload("edge2", "event-402")
+            second["case_id"] = created.case_id
+            second["event"]["lightweight_evidence"] = {
+                "key_tokens": ["dns", "txt", "peer-edge"],
+            }
+            await self.main.create_event(self.main.EventPackageIn(**second))
+
+            self.main.llm_client.analyze = AsyncMock(
+                return_value={
+                    "provider_response_id": "resp-case-multi-edge",
+                    "model": "mock-case-model",
+                    "analysis": {
+                        "final_label": "Botnet",
+                        "confidence": 0.91,
+                        "reason": "Multi-edge evidence still supports the original label.",
+                    },
+                }
+            )
+
+            reviewed = await self.main.review_case(created.case_id)
+            detail = await self.main.get_case(created.case_id)
+
+            self.assertEqual(reviewed.decision, "confirm")
+            self.assertEqual(sorted(detail.edge_ids), ["edge1", "edge2"])
+            self.assertEqual(detail.correlation_summary["edge_count"], 2)
+            self.assertEqual(detail.correlation_summary["event_count"], 2)
+            self.assertEqual(detail.review["decision"], "confirm")
+
+        import asyncio
+
+        asyncio.run(run_test())
+
+    def test_network_analyze_scopes_requested_edge_ids_only(self):
+        async def run_test():
+            await self.main.create_report(
+                self.main.EdgeReportIn(**build_report_payload("edge1", "report-401"))
+            )
+            await self.main.create_report(
+                self.main.EdgeReportIn(**build_report_payload("edge2", "report-402"))
+            )
+            await self.main.create_report(
+                self.main.EdgeReportIn(**build_report_payload("edge3", "report-403"))
+            )
+
+            self.main.llm_client.analyze = AsyncMock(
+                return_value={
+                    "provider_response_id": "resp-network-scope",
+                    "model": "mock-network-model",
+                    "analysis": {
+                        "summary": "network summary",
+                        "findings": ["cross-edge pattern"],
+                        "recommended_actions": ["focus on edge1 and edge3"],
+                        "confidence_notes": "moderate confidence",
+                    },
+                }
+            )
+
+            analysis = await self.main.analyze_network(
+                self.main.NetworkAnalyzeRequest(edge_ids=["edge1", "edge3"], max_reports_per_edge=1)
+            )
+
+            self.assertEqual(analysis.scope, "network")
+            self.assertEqual(analysis.edge_ids, ["edge1", "edge3"])
+            self.assertEqual(analysis.analyzed_report_count, 2)
+
+        import asyncio
+
+        asyncio.run(run_test())

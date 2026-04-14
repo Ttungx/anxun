@@ -18,7 +18,7 @@ from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.central_client import CentralAgentClient
 
@@ -100,6 +100,10 @@ class DetectionResponse(BaseModel):
 
 class DemoDetectRequest(BaseModel):
     sample_id: str
+
+
+class NetworkAnalyzeBody(BaseModel):
+    edge_ids: list[str] = Field(default_factory=list)
 
 
 def build_display_name(filename: str) -> str:
@@ -396,8 +400,9 @@ async def analyze_edge(edge_id: str) -> Dict[str, Any]:
 
 
 @app.post("/api/network/analyze")
-async def analyze_network() -> Dict[str, Any]:
-    return central_agent_client.analyze_network()
+async def analyze_network(request: NetworkAnalyzeBody | None = None) -> Dict[str, Any]:
+    edge_ids = request.edge_ids if request else None
+    return central_agent_client.analyze_network(edge_ids=edge_ids or None)
 
 
 @app.get("/api/cases")

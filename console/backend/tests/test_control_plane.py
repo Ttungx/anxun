@@ -172,6 +172,39 @@ class ControlPlaneApiTests(unittest.TestCase):
 
         asyncio.run(run_test())
 
+    def test_post_network_analyze_forwards_selected_edge_ids(self):
+        async def run_test():
+            payload = {
+                "analysis_id": "network-analysis-501",
+                "generated_at": "2026-04-14T11:00:00Z",
+                "summary": {
+                    "edge_count": 1,
+                    "edges_with_alerts": 1,
+                    "total_threats": 2,
+                    "highest_risk_edge": "edge2",
+                    "recommended_action": "Review edge2 first",
+                },
+                "edges": [
+                    {
+                        "edge_id": "edge2",
+                        "display_name": "Edge 2",
+                        "threat_count": 2,
+                        "risk_level": "high",
+                        "generated_at": "2026-04-14T10:58:00Z",
+                    }
+                ],
+            }
+
+            with patch.object(main.central_agent_client, "analyze_network", return_value=payload) as mocked:
+                response = await main.analyze_network(main.NetworkAnalyzeBody(edge_ids=["edge2"]))
+
+            mocked.assert_called_once_with(edge_ids=["edge2"])
+            self.assertEqual(response["edges"][0]["edge_id"], "edge2")
+
+        import asyncio
+
+        asyncio.run(run_test())
+
     def test_get_cases_returns_case_summaries(self):
         async def run_test():
             payload = [
@@ -377,3 +410,80 @@ class CentralArchiveMappingTests(unittest.TestCase):
             corrections = client.list_corrections()
 
         self.assertEqual(corrections, payload["records"])
+
+    def test_network_analyze_filters_edge_cards_to_selected_edge_ids(self):
+        client = central_client.CentralAgentClient("http://central-agent:8003", logging.getLogger("test"))
+
+        analysis_payload = {
+            "analysis_id": "network-analysis-401",
+            "edge_ids": ["edge1", "edge3"],
+            "analysis": {
+                "summary": "network summary",
+                "recommended_actions": ["focus on edge1 and edge3"],
+            },
+        }
+        edge_inventory_payload = {
+            "edges": [
+                {"edge_id": "edge1"},
+                {"edge_id": "edge2"},
+                {"edge_id": "edge3"},
+            ]
+        }
+
+        def build_mock_latest_report(edge_id: str) -> dict:
+            return {
+                "edge_id": edge_id,
+                "report_id": f"{edge_id}-report-latest",
+                "generated_at": "2026-04-14T10:00:00Z",
+                "summary": {
+                    "headline": "Mock report",
+                    "risk_level": "low",
+                    "threat_count": 0,
+                    "bandwidth_saved_percent": 80.0,
+                },
+                "report": {
+                    "meta": {"task_id": f"{edge_id}-task"},
+                    "statistics": {"total_packets": 100, "total_flows": 10},
+                    "threats": [],
+                    "metrics": {"bandwidth_saved_percent": 80.0},
+                },
+            }
+
+        with patch.object(client, "_post", return_value=analysis_payload), patch.object(
+            client,
+            "_get",
+            side_effect=[edge_inventory_payload, build_mock_latest_report("edge1"), build_mock_latest_report("edge3")],
+        ):
+            response = client.analyze_network()
+
+        returned_edge_ids = [edge["edge_id"] for edge in response["edges"]]
+        self.assertEqual(returned_edge_ids, ["edge1", "edge3"])
+
+    def test_get_case_preserves_multi_edge_case_detail_shape(self):
+        async def run_test():
+            payload = {
+                "case_id": "case-401",
+                "primary_event_id": "event-401",
+                "status": "investigating",
+                "priority": "high",
+                "edge_ids": ["edge1", "edge2"],
+                "opened_at": "2026-04-14T10:00:00Z",
+                "updated_at": "2026-04-14T10:05:00Z",
+                "final_label": None,
+                "final_confidence": None,
+                "resolution_reason": None,
+                "correlation_summary": {"edge_count": 2, "edge_ids": ["edge1", "edge2"]},
+                "events": [],
+                "timeline": [],
+                "review": {"decision": "request_more_context"},
+            }
+
+            with patch.object(main.central_agent_client, "get_case", return_value=payload):
+                response = await main.get_case("case-401")
+
+            self.assertEqual(response["edge_ids"], ["edge1", "edge2"])
+            self.assertEqual(response["correlation_summary"]["edge_count"], 2)
+
+        import asyncio
+
+        asyncio.run(run_test())

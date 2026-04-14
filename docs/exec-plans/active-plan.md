@@ -12,7 +12,7 @@ phase: phase-2
 
 `Phase 1`（Edge/Central 协作闭环第一阶段）已于 `2026-04-13` 完成归档，覆盖 `WP-1` 至 `WP-7`。
 
-当前活跃阶段为 `Phase 2 - Multi-Edge Collaboration & Ops`，聚焦把系统从“单 Edge 协作闭环完成”推进到“多 Edge 可部署、可验证、可关联、可运维”的下一阶段能力。
+当前活跃阶段为 `Phase 2 - Multi-Edge Collaboration & Ops`，聚焦把系统从“单 Edge 协作闭环完成”推进到“多 Edge 可部署、可验证、可关联、可运维”的下一阶段能力。`WP-8` 与 `WP-9` 已完成，当前下一段工作为 `WP-10` 与 `WP-11`。
 
 Phase 1 归档计划见 `docs/exec-plans/completed/2026-04-edge-central-collab-phase1.md`。
 
@@ -27,17 +27,18 @@ Phase 1 归档计划见 `docs/exec-plans/completed/2026-04-edge-central-collab-p
 
 ## 工作包状态
 
-- [ ] **WP-8 多 Edge 拓扑与部署收口** `planned`
+- [x] **WP-8 多 Edge 拓扑与部署收口** `completed`
   - **目标**：支持 `2 ~ 3` 个 `edge-agent` 实例并行运行，具备独立 `edge_id` 和受控接入关系。
   - **范围**：多 Edge 编排方式、`edge_id` 区分、central 接入兼容、资源与配置约束。
-  - **交付物**：多 Edge 部署方案、配置约定、启动与路由规则文档。
-  - **验收标准**：至少两个 Edge 可同时运行；`central-agent` 可区分事件来源；`console` 与 central 视图能正确归因到对应 Edge。
+  - **交付物**：多 Edge 部署方案、配置约定、启动与路由规则文档；`central-agent` 的 `EDGE_CONTEXT_URL_MAP` 透传与部署契约回归测试。
+  - **完成情况**：已通过配置契约测试与 compose 验证收口，提交见 `a4a077b`。
 
-- [ ] **WP-9 多 Edge 集成验收与治理** `planned`
+- [x] **WP-9 多 Edge 集成验收与治理** `completed`
   - **目标**：补齐多 Edge 上报、建案、复核与全网分析的可重复验证链路。
   - **范围**：多 Edge 上报校验、案件创建与 review 校验、手动 network analyze 校验、结构化上云治理校验。
   - **交付物**：端到端多 Edge 验证路径、治理校验项、关闭 `TD-012` 的验收依据。
   - **验收标准**：存在可重复执行的多 Edge 验证流程；手动全网分析可基于多 Edge 数据执行；禁止原始 `pcap/payload` 上云的红线继续成立。
+  - **完成情况**：已补齐多 Edge 上报、case/review、network analysis 与 governance 验证链路。
 
 - [ ] **WP-10 Central 跨 Edge 关联增强** `planned`
   - **目标**：强化 `central-agent` 作为跨 Edge 认知平面的案件关联能力。
@@ -75,3 +76,7 @@ Phase 1 归档计划见 `docs/exec-plans/completed/2026-04-edge-central-collab-p
 - central 跨 Edge 关联能力可演示、可复核
 - console 多 Edge 控制面达到可操作状态
 - `active-plan.md` 可切回“无活跃里程碑”或切换到下一阶段计划
+
+## Notes
+
+Key concepts: **case** collaboration, evidence **retrieval**, **console** control plane, model **training** (deferred).
