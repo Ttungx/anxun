@@ -1,37 +1,37 @@
-# Phase 1 WP-8 to WP-11 Active Plan Design
+# Phase 2 Multi-Edge Collaboration and Ops Active Plan Design
 
 ## Context
 
-Tanwei's original Edge/Central collaboration Phase 1 plan was archived on 2026-04-13 with WP-1 through WP-7 marked complete. The repository currently has no active milestone, but the team has decided to continue Phase 1 with a focused follow-on batch of work packages: WP-8 through WP-11.
+Tanwei's original Edge/Central collaboration Phase 1 plan was archived on 2026-04-13 with WP-1 through WP-7 marked complete. The repository currently has no active milestone, and the team has decided that the next batch of work should be represented as a distinct new phase rather than a continuation embedded inside Phase 1.
 
-The design goal is to represent that continuation in `docs/exec-plans/active-plan.md` without rewriting history or weakening the meaning of the archived plan.
+The design goal is to represent `WP-8` through `WP-11` in `docs/exec-plans/active-plan.md` as `Phase 2 - Multi-Edge Collaboration & Ops` without rewriting history or weakening the meaning of the archived Phase 1 plan.
 
 ## Decision Summary
 
-- Keep `docs/exec-plans/completed/2026-04-edge-central-collab-phase1.md` unchanged as the historical record for WP-1 through WP-7.
+- Keep `docs/exec-plans/completed/2026-04-edge-central-collab-phase1.md` unchanged as the historical record for Phase 1 and WP-1 through WP-7.
 - Reuse `docs/exec-plans/active-plan.md` as the single source of truth for current execution.
-- Treat WP-8 through WP-11 as the current active continuation of Phase 1.
-- Do not restate all historical work packages in the active plan; summarize WP-1 through WP-7 as completed background and link to the archive.
+- Represent WP-8 through WP-11 as `Phase 2 - Multi-Edge Collaboration & Ops`.
+- Do not restate all historical work packages in the active plan; summarize Phase 1 as completed background and link to the archive.
 
 ## Why This Structure
 
-This keeps the historical archive trustworthy while making the current execution entry point easy to scan. It also matches the repository's existing convention that `active-plan.md` should describe active work rather than serve as a full project history ledger.
+This keeps the historical archive trustworthy while making the current execution entry point easy to scan. It also avoids muddling Phase 1 completion with a reopened tail, which would make milestone boundaries less reliable over time. It also matches the repository's existing convention that `active-plan.md` should describe active work rather than serve as a full project history ledger.
 
 ## Target Shape of `active-plan.md`
 
 ### 1. Title and Status
 
-The file should be reframed as the current active plan for Phase 1, not a blank placeholder. It should explicitly state that:
+The file should be reframed as the current active plan for Phase 2, not a blank placeholder. It should explicitly state that:
 
-- WP-1 through WP-7 were completed on 2026-04-13
-- Phase 1 follow-on work is now reopened with WP-8 through WP-11 as the active set
-- The archive remains the source for the already completed portion
+- Phase 1 was completed on 2026-04-13
+- Phase 2 is now opened with WP-8 through WP-11 as the active set
+- The Phase 1 archive remains the source for the already completed portion
 
 ### 2. Goal Statement
 
 The active plan should describe this round's goal in one sentence:
 
-Move the system from single-edge collaboration closure to multi-edge deployable, verifiable, correlatable, and operable Phase 1 readiness.
+Move the system from single-edge collaboration closure to multi-edge deployable, verifiable, correlatable, and operable Phase 2 readiness.
 
 ### 3. Work Package Section
 
@@ -44,6 +44,15 @@ The plan should list only WP-8 through WP-11. Each work package should use a con
 - initial status
 
 All four work packages should start in `planned` state.
+
+## Phase Framing
+
+The active plan should make the phase separation explicit:
+
+- `Phase 1`: single-edge Edge/Central collaboration closure, archived as complete
+- `Phase 2`: multi-edge collaboration and operator-facing control-plane strengthening
+
+This framing should appear before the work package list so readers understand why WP numbering continues while the phase changes.
 
 ## Work Package Definitions
 
@@ -162,7 +171,7 @@ The plan must restate the core constraints already established in the architectu
 
 ## Completion / Exit Criteria
 
-This continuation can be archived once:
+Phase 2 can be archived once:
 
 - WP-8 through WP-11 are completed
 - multi-edge deployment and validation are documented
@@ -172,4 +181,4 @@ This continuation can be archived once:
 
 ## Planned Follow-Through
 
-After this spec is approved, the next step is to update `docs/exec-plans/active-plan.md` so it becomes the active execution entry for WP-8 through WP-11 only, while preserving the existing Phase 1 archive untouched.
+After this spec is approved, the next step is to update `docs/exec-plans/active-plan.md` so it becomes the active execution entry for `Phase 2 - Multi-Edge Collaboration & Ops`, covering WP-8 through WP-11 only, while preserving the existing Phase 1 archive untouched.
