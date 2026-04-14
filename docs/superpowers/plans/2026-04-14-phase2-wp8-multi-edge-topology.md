@@ -208,7 +208,7 @@ git commit -m "feat: add multi-edge compose profile"
 
 - [ ] **Step 1: Update the deployment guide with the multi-edge startup example**
 
-```md
+````md
 ### 5.3 模式 C：Phase 2 多 Edge 联调
 
 用于验证 `Phase 2 - Multi-Edge Collaboration & Ops`：
@@ -224,11 +224,11 @@ docker compose --profile multi-edge up -d
 - `edge-agent-edge2` 与 `edge-agent-edge3` 分别作为额外 edge 实例
 - `central-agent` 必须能按 `edge_id` 回拉指定 edge 的 context / actions
 - `console` 仍通过统一入口展示多 Edge 归档、cases 与 network analysis
-```
+````
 
 - [ ] **Step 2: Update the README quickstart to mention the optional multi-edge profile**
 
-```md
+````md
 ### 可选：Phase 2 多 Edge 联调
 
 如需验证多 Edge 协同能力，可在准备好 `EDGE_CONTEXT_URL_MAP` 后执行：
@@ -239,7 +239,7 @@ docker compose --profile multi-edge up -d
 ```
 
 额外启用的服务包括 `edge-agent-edge2` 与 `edge-agent-edge3`。
-```
+````
 
 - [ ] **Step 3: Mark TD-012 as tracked by Phase 2 while still open**
 
