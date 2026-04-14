@@ -136,7 +136,23 @@ export EDGE_CONTEXT_URL_MAP='{"edge1":"http://edge-agent:8002"}'
 docker compose up -d
 ```
 
-### 5.3 模式 C：目标形态（central 本地 LLM）
+### 5.3 模式 C：Phase 2 多 Edge 联调
+
+用于验证 `Phase 2 - Multi-Edge Collaboration & Ops`：
+
+```bash
+export EDGE_CONTEXT_URL_MAP='{"edge1":"http://edge-agent:8002","edge2":"http://edge-agent-edge2:8002","edge3":"http://edge-agent-edge3:8002"}'
+docker compose --profile multi-edge up -d
+```
+
+此模式下：
+
+- `edge-agent` 继续作为 `edge1`
+- `edge-agent-edge2` 与 `edge-agent-edge3` 分别作为额外 edge 实例
+- `central-agent` 必须能按 `edge_id` 回拉指定 edge 的 context / actions
+- `console` 仍通过统一入口展示多 Edge 归档、cases 与 network analysis
+
+### 5.4 模式 D：目标形态（central 本地 LLM）
 
 当前仓库尚未把 central 本地模型运行时接进代码路径，但部署时应预留：
 

@@ -123,6 +123,100 @@ services:
       retries: 3
 
   # ============================================================
+  # Phase 2 多 Edge 实例：edge-agent-edge2
+  # 工程定位：用于多 Edge 协同验证的额外边缘实例
+  # 技术栈：Python 3.10-slim + scapy + FastAPI
+  # ============================================================
+  edge-agent-edge2:
+    build:
+      context: .
+      dockerfile: edge-agent/Dockerfile
+    container_name: tanwei-edge-agent-edge2
+    profiles: ["multi-edge"]
+    ports:
+      - "8004:8002"
+    volumes:
+      - ../../TrafficLLM-master:/app/TrafficLLM:ro
+      - ./edge-agent/uploads-edge2:/app/uploads
+    environment:
+      - SVM_SERVICE_URL=http://svm-filter-service:8001
+      - LLM_SERVICE_URL=http://llm-service:8080
+      - MAX_TIME_WINDOW=60
+      - MAX_PACKET_COUNT=10
+      - MAX_TOKEN_LENGTH=690
+      - LOG_LEVEL=INFO
+      - CENTRAL_AGENT_URL=http://central-agent:8003
+      - CENTRAL_AGENT_TIMEOUT_SECONDS=5
+      - EDGE_ID=edge2
+    depends_on:
+      llm-service:
+        condition: service_healthy
+      svm-filter-service:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 500M
+        reservations:
+          memory: 256M
+    networks:
+      - tanwei-internal
+    restart: "no"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 15s
+      retries: 3
+
+  # ============================================================
+  # Phase 2 多 Edge 实例：edge-agent-edge3
+  # 工程定位：用于多 Edge 协同验证的额外边缘实例
+  # 技术栈：Python 3.10-slim + scapy + FastAPI
+  # ============================================================
+  edge-agent-edge3:
+    build:
+      context: .
+      dockerfile: edge-agent/Dockerfile
+    container_name: tanwei-edge-agent-edge3
+    profiles: ["multi-edge"]
+    ports:
+      - "8005:8002"
+    volumes:
+      - ../../TrafficLLM-master:/app/TrafficLLM:ro
+      - ./edge-agent/uploads-edge3:/app/uploads
+    environment:
+      - SVM_SERVICE_URL=http://svm-filter-service:8001
+      - LLM_SERVICE_URL=http://llm-service:8080
+      - MAX_TIME_WINDOW=60
+      - MAX_PACKET_COUNT=10
+      - MAX_TOKEN_LENGTH=690
+      - LOG_LEVEL=INFO
+      - CENTRAL_AGENT_URL=http://central-agent:8003
+      - CENTRAL_AGENT_TIMEOUT_SECONDS=5
+      - EDGE_ID=edge3
+    depends_on:
+      llm-service:
+        condition: service_healthy
+      svm-filter-service:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 500M
+        reservations:
+          memory: 256M
+    networks:
+      - tanwei-internal
+    restart: "no"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 15s
+      retries: 3
+
+  # ============================================================
   # 容器 4：统一控制台 (console)
   # 工程定位：统一管理员控制台，管理 edge-agent 与后续 central-agent
   # 技术栈：React 18 (前端) + FastAPI (后端代理)
@@ -173,6 +267,7 @@ services:
       - .env
     environment:
       - CENTRAL_AGENT_DB_PATH=/app/data/central-agent.db
+      - EDGE_CONTEXT_URL_MAP=${EDGE_CONTEXT_URL_MAP:-}
       - EXTERNAL_LLM_BASE_URL=${EXTERNAL_LLM_BASE_URL:-}
       - EXTERNAL_LLM_API_KEY=${EXTERNAL_LLM_API_KEY:-}
       - EXTERNAL_LLM_MODEL=${EXTERNAL_LLM_MODEL:-gpt-4o-mini}

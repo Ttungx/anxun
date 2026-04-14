@@ -85,6 +85,17 @@ curl http://localhost:8001/health
 curl http://localhost:8080/health
 ```
 
+### 可选：Phase 2 多 Edge 联调
+
+如需验证多 Edge 协同能力，可在准备好 `EDGE_CONTEXT_URL_MAP` 后执行：
+
+```bash
+export EDGE_CONTEXT_URL_MAP='{"edge1":"http://edge-agent:8002","edge2":"http://edge-agent-edge2:8002","edge3":"http://edge-agent-edge3:8002"}'
+docker compose --profile multi-edge up -d
+```
+
+额外启用的服务包括 `edge-agent-edge2` 与 `edge-agent-edge3`。
+
 ---
 
 ## 架构概览

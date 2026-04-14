@@ -17,13 +17,13 @@
 - Create: `tests/test_phase2_multi_edge_deployment.py`
 - Test: `tests/test_phase2_multi_edge_deployment.py`
 
-- [ ] **Step 1: Write the failing test package marker**
+- [x] **Step 1: Write the failing test package marker**
 
 ```python
 # tests/__init__.py
 ```
 
-- [ ] **Step 2: Write the failing deployment contract test**
+- [x] **Step 2: Write the failing deployment contract test**
 
 ```python
 from pathlib import Path
@@ -65,12 +65,12 @@ class Phase2MultiEdgeDeploymentTests(unittest.TestCase):
         self.assertIn("edge-agent-edge3", text)
 ```
 
-- [ ] **Step 3: Run the new test to verify it fails**
+- [x] **Step 3: Run the new test to verify it fails**
 
 Run: `python3 -m unittest tests.test_phase2_multi_edge_deployment -v`
 Expected: FAIL because `docker-compose.yml`, `docs/references/deployment.md`, and `README.md` do not yet mention the `multi-edge` profile or the extra edge-agent services.
 
-- [ ] **Step 4: Commit the failing test scaffold**
+- [x] **Step 4: Commit the failing test scaffold** (consolidated into the final WP-8 commit)
 
 ```bash
 git add tests/__init__.py tests/test_phase2_multi_edge_deployment.py
@@ -83,7 +83,7 @@ git commit -m "test: lock multi-edge deployment contract"
 - Modify: `docker-compose.yml`
 - Test: `tests/test_phase2_multi_edge_deployment.py`
 
-- [ ] **Step 1: Implement the minimal compose changes for `edge-agent-edge2` and `edge-agent-edge3`**
+- [x] **Step 1: Implement the minimal compose changes for `edge-agent-edge2` and `edge-agent-edge3`**
 
 ```yaml
   edge-agent-edge2:
@@ -171,7 +171,7 @@ git commit -m "test: lock multi-edge deployment contract"
       retries: 3
 ```
 
-- [ ] **Step 2: Add the uploads volumes for the extra edge agents**
+- [x] **Step 2: Add the uploads volumes for the extra edge agents**
 
 ```yaml
 volumes:
@@ -181,17 +181,17 @@ volumes:
   central-agent-data:
 ```
 
-- [ ] **Step 3: Re-run the deployment contract test**
+- [x] **Step 3: Re-run the deployment contract test**
 
 Run: `python3 -m unittest tests.test_phase2_multi_edge_deployment -v`
 Expected: still FAIL, but now only on the deployment/README assertions because the compose profile services exist.
 
-- [ ] **Step 4: Sanity-check the compose graph with Docker Compose**
+- [x] **Step 4: Sanity-check the compose graph with Docker Compose**
 
 Run: `docker compose --profile multi-edge config --services`
 Expected output includes: `edge-agent`, `edge-agent-edge2`, `edge-agent-edge3`, `central-agent`, `console`, `svm-filter-service`, `llm-service`
 
-- [ ] **Step 5: Commit the compose topology change**
+- [x] **Step 5: Commit the compose topology change** (consolidated into the final WP-8 commit)
 
 ```bash
 git add docker-compose.yml
@@ -206,7 +206,7 @@ git commit -m "feat: add multi-edge compose profile"
 - Modify: `docs/exec-plans/tech-debt.md`
 - Test: `tests/test_phase2_multi_edge_deployment.py`
 
-- [ ] **Step 1: Update the deployment guide with the multi-edge startup example**
+- [x] **Step 1: Update the deployment guide with the multi-edge startup example**
 
 ````md
 ### 5.3 模式 C：Phase 2 多 Edge 联调
@@ -226,7 +226,7 @@ docker compose --profile multi-edge up -d
 - `console` 仍通过统一入口展示多 Edge 归档、cases 与 network analysis
 ````
 
-- [ ] **Step 2: Update the README quickstart to mention the optional multi-edge profile**
+- [x] **Step 2: Update the README quickstart to mention the optional multi-edge profile**
 
 ````md
 ### 可选：Phase 2 多 Edge 联调
@@ -241,13 +241,13 @@ docker compose --profile multi-edge up -d
 额外启用的服务包括 `edge-agent-edge2` 与 `edge-agent-edge3`。
 ````
 
-- [ ] **Step 3: Mark TD-012 as tracked by Phase 2 while still open**
+- [x] **Step 3: Mark TD-012 as tracked by Phase 2 while still open**
 
 ```md
 | TD-012 | edge-agent | 多 Edge 实际联动与批量校验路径仍缺少集成 | 中 | 已纳入 `Phase 2` 的 `WP-9` 跟踪；在多 Edge 端云一致性验证完成前保持 open |
 ```
 
-- [ ] **Step 4: Run the deployment contract test and compose service inspection**
+- [x] **Step 4: Run the deployment contract test and compose service inspection**
 
 Run: `python3 -m unittest tests.test_phase2_multi_edge_deployment -v`
 Expected: PASS
@@ -255,7 +255,7 @@ Expected: PASS
 Run: `docker compose --profile multi-edge config --services`
 Expected output includes: `edge-agent`, `edge-agent-edge2`, `edge-agent-edge3`
 
-- [ ] **Step 5: Commit the documentation and tracking updates**
+- [x] **Step 5: Commit the documentation and tracking updates** (consolidated into the final WP-8 commit)
 
 ```bash
 git add README.md docs/references/deployment.md docs/exec-plans/tech-debt.md tests/test_phase2_multi_edge_deployment.py tests/__init__.py
@@ -265,5 +265,43 @@ git commit -m "docs: document phase 2 multi-edge topology"
 ## Self-Review
 
 - Spec coverage: This plan covers WP-8's deployment topology, operator wiring, documentation, and regression visibility. It does not try to implement WP-9 validation, WP-10 correlation changes, or WP-11 control-plane UI changes.
-- Placeholder scan: No `TBD`, `TODO`, or implicit “fill in later” steps remain.
+- Placeholder scan: No `TBD`, `TODO`, or implicit "fill in later" steps remain.
 - Type consistency: The plan consistently uses the `multi-edge` profile name, service names `edge-agent-edge2` and `edge-agent-edge3`, and the same `EDGE_CONTEXT_URL_MAP` contract in tests and docs.
+
+---
+
+## 验收修正 (2026-04-14)
+
+### 发现问题
+
+初始实现后验收发现：
+1. **阻塞问题**：`central-agent` 未接收 `EDGE_CONTEXT_URL_MAP` 环境变量，导致多 Edge 启动后 central 无法按 edge_id 回拉 context
+2. **次要问题**：`uploads-edge2` / `uploads-edge3` 定义了 named volume 但实际使用 bind mount，造成配置不一致
+
+### 修正内容
+
+| 文件 | 修正 |
+|------|------|
+| `docker-compose.yml` | 在 `central-agent.environment` 中添加 `EDGE_CONTEXT_URL_MAP=${EDGE_CONTEXT_URL_MAP:-}` 透传 |
+| `docker-compose.yml` | 删除未使用的 named volume 定义 `uploads-edge2` / `uploads-edge3` |
+| `tests/test_phase2_multi_edge_deployment.py` | 新增 `test_central_agent_receives_edge_context_url_map` 测试用例 |
+| `tests/test_phase2_multi_edge_deployment.py` | 新增 `test_no_unused_named_volumes` 测试用例 |
+
+### 验证结果
+
+```
+$ python3 -m unittest tests.test_phase2_multi_edge_deployment -v
+test_central_agent_receives_edge_context_url_map ... ok
+test_compose_declares_multi_edge_profile_services ... ok
+test_deployment_doc_describes_multi_edge_startup_and_context_map ... ok
+test_no_unused_named_volumes ... ok
+test_readme_mentions_phase2_multi_edge_profile ... ok
+Ran 5 tests - OK
+
+$ EDGE_CONTEXT_URL_MAP='{"edge1":"http://edge-agent:8002","edge2":"http://edge-agent-edge2:8002","edge3":"http://edge-agent-edge3:8002"}' docker compose --profile multi-edge config
+# central-agent.environment 包含 EDGE_CONTEXT_URL_MAP 且值正确展开
+```
+
+### 状态
+
+- [x] 验收修正完成
