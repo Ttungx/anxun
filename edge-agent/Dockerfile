@@ -7,24 +7,22 @@ FROM python:3.10-slim
 # 设置工作目录
 WORKDIR /app
 
-# 安装系统依赖（scapy 需要 tcpdump，其他为网络工具）
+# 安装系统依赖（libpcap-dev 为 scapy 构建时依赖，curl 用于健康检查）
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    tcpdump \
-    tshark \
     libpcap-dev \
     curl \
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean
 
 # 复制依赖文件
-COPY edge-agent/requirements.txt .
+COPY requirements.txt .
 
 # 安装 Python 依赖
 # 注意：禁止引入 PyTorch、TensorFlow
 RUN pip install --no-cache-dir -r requirements.txt
 
 # 复制应用代码
-COPY edge-agent/app/ ./app/
+COPY app/ ./app/
 
 # 创建上传目录
 RUN mkdir -p /app/uploads

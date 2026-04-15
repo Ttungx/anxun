@@ -6,10 +6,10 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY central-agent/requirements.txt ./
+COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY central-agent/app/ ./app/
+COPY app/ ./app/
 
 RUN mkdir -p /app/data
 

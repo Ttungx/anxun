@@ -1,0 +1,16 @@
+.git
+.venv
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+console/frontend/node_modules
+TrafficLLM-master
+qwen3.5-0.8b
+edge-agent/uploads
+edge-agent/uploads-edge2
+edge-agent/uploads-edge3
+data/test_traffic
+!data/test_traffic/demo_show

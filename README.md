@@ -114,7 +114,7 @@ central-agent -> edge-agent   (按需回拉 context + 下发 investigation/obser
 | 1    | 流重组     | 基于五元组的双向流重组             |
 | 2    | 双重截断   | 时间窗口 <= 60s，包数量 <= 10      |
 | 3    | SVM 初筛   | 微秒级二分类，过滤正常流量         |
-| 4    | 跨模态分词 | TrafficLLM 分词，Token 序列 <= 690 |
+| 4    | 跨模态分词 | 内置轻量分词与提示词拼装，Token 序列 <= 690 |
 | 5    | LLM 推理   | Qwen3.5-0.8B 定性标签              |
 
 ### 通信边界约束
@@ -216,7 +216,6 @@ Response: { "threats": [...], "metrics": {...} }
 ├── central-agent/              # 中心智能体归档与分析
 ├── console/                    # 统一控制台与管理员入口
 │
-├── TrafficLLM-master/          # TrafficLLM 依赖 (外部)
 ├── qwen3.5-0.8b/               # 边缘基座模型 (外部)
 └── data/                       # 数据与训练集
 ```

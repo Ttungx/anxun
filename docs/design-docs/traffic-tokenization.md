@@ -53,11 +53,12 @@ Classification:
 
 ---
 
-## TrafficLLM 集成
+## 设计来源说明
 
 ```python
-import sys
-sys.path.insert(0, '/root/anxun/TrafficLLM-master')
-from tokenization.traffic_tokenizer import TrafficTokenizer
-from preprocess.packet_data_preprocess import packet_to_instruction
+class TrafficTokenizer:
+    """项目内置的轻量分词与提示词拼装实现。"""
 ```
+
+当前仓库仅参考 TrafficLLM 的预处理思路，不再把外部 `TrafficLLM-master`
+作为运行时依赖，也不要求在部署环境中挂载该参考项目。

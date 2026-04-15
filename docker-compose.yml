@@ -49,8 +49,8 @@ services:
   # ============================================================
   svm-filter-service:
     build:
-      context: .
-      dockerfile: svm-filter-service/Dockerfile
+      context: ./svm-filter-service
+      dockerfile: Dockerfile
     container_name: tanwei-svm-filter
     ports:
       - "8001:8001"
@@ -83,13 +83,12 @@ services:
   # ============================================================
   edge-agent:
     build:
-      context: .
-      dockerfile: edge-agent/Dockerfile
+      context: ./edge-agent
+      dockerfile: Dockerfile
     container_name: tanwei-edge-agent
     ports:
       - "8002:8002"
     volumes:
-      - ../../TrafficLLM-master:/app/TrafficLLM:ro
       - ./edge-agent/uploads:/app/uploads
     environment:
       - SVM_SERVICE_URL=http://svm-filter-service:8001
@@ -129,14 +128,13 @@ services:
   # ============================================================
   edge-agent-edge2:
     build:
-      context: .
-      dockerfile: edge-agent/Dockerfile
+      context: ./edge-agent
+      dockerfile: Dockerfile
     container_name: tanwei-edge-agent-edge2
     profiles: ["multi-edge"]
     ports:
       - "8004:8002"
     volumes:
-      - ../../TrafficLLM-master:/app/TrafficLLM:ro
       - ./edge-agent/uploads-edge2:/app/uploads
     environment:
       - SVM_SERVICE_URL=http://svm-filter-service:8001
@@ -176,14 +174,13 @@ services:
   # ============================================================
   edge-agent-edge3:
     build:
-      context: .
-      dockerfile: edge-agent/Dockerfile
+      context: ./edge-agent
+      dockerfile: Dockerfile
     container_name: tanwei-edge-agent-edge3
     profiles: ["multi-edge"]
     ports:
       - "8005:8002"
     volumes:
-      - ../../TrafficLLM-master:/app/TrafficLLM:ro
       - ./edge-agent/uploads-edge3:/app/uploads
     environment:
       - SVM_SERVICE_URL=http://svm-filter-service:8001
@@ -258,8 +255,8 @@ services:
   # ============================================================
   central-agent:
     build:
-      context: .
-      dockerfile: central-agent/Dockerfile
+      context: ./central-agent
+      dockerfile: Dockerfile
     container_name: tanwei-central-agent
     ports:
       - "8003:8003"

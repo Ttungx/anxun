@@ -1,11 +1,10 @@
 """
 探微 (Tanwei) - 跨模态分词模块
-复用 TrafficLLM 的预处理逻辑，将流量转换为 Token 序列
+基于项目内置的轻量规则，将流量转换为 Token 序列。
 """
 
 import os
 import sys
-from pathlib import Path
 from typing import List, Optional, Tuple
 from loguru import logger
 
@@ -42,11 +41,6 @@ def setup_logger():
 
 logger = setup_logger()
 
-# 添加 TrafficLLM 路径
-TRAFFICLLM_PATH = os.environ.get("TRAFFICLLM_PATH", "/app/TrafficLLM")
-if os.path.exists(TRAFFICLLM_PATH):
-    sys.path.insert(0, TRAFFICLLM_PATH)
-
 
 class TrafficTokenizer:
     """
@@ -55,7 +49,7 @@ class TrafficTokenizer:
     设计原则：
     1. 不依赖 PyTorch/Transformers 等重型框架
     2. 使用轻量级的文本预处理
-    3. 生成符合 TrafficLLM 指令格式的文本
+    3. 生成与当前检测链兼容的结构化提示词
     """
 
     # Token 长度约束
@@ -211,7 +205,7 @@ class TrafficTokenizer:
 class TrafficTextBuilder:
     """
     流量文本构建器
-    参考 TrafficLLM 的预处理逻辑
+    参考 TrafficLLM 的思路，但实现已内置到当前项目
     """
 
     @staticmethod

@@ -8,8 +8,8 @@
 
 | 属性 | 值 |
 |------|-----|
-| 基础镜像 | ubuntu:22.04（多阶段构建） |
-| llama.cpp 版本 | b4000（可通过环境变量覆盖） |
+| 基础镜像 | ubuntu:22.04 |
+| llama.cpp 版本 | b8795（pinned release） |
 | 模型 | Qwen3.5-0.8B-Q4_K_M.gguf |
 | 模型大小 | ~508MB |
 | 量化方式 | INT4 (Q4_K_M) |
@@ -19,21 +19,62 @@
 
 ## 构建配置
 
+### 可复现构建
+
+镜像构建从干净的代码仓库即可完成，无需人工放置二进制文件。构建流程：
+
+1. `llama-server.tar.gz` 已提交到仓库（通过 `fetch-llama-server.sh` 脚本获取）
+2. Dockerfile 使用 `COPY llama-server.tar.gz` 将 tarball 复制到镜像中
+3. 构建时通过 `LLAMA_SERVER_SHA256` ARG 校验 tarball 完整性
+4. tarball 内含 `llama-server` 二进制及所需共享库，Dockerfile 会一并安装到运行时镜像
+
+**Pin 记录：** `llama-server.lock`
+
+| 字段 | 值 |
+|------|-----|
+| URL | `https://github.com/ggml-org/llama.cpp/releases/download/b8795/llama-b8795-bin-ubuntu-x64.tar.gz` |
+| SHA-256 | `3da9511695825e46d56818d9a9e8694588db8345b2b3cdd122568e52d8ed0c51` |
+
+### 更新 pinned 版本
+
+```bash
+# 1. 编辑 llama-server.lock，更新 url= 和 sha256=
+# 2. 重新下载并验证
+llm-service/fetch-llama-server.sh
+# 3. 提交 llama-server.tar.gz 和 llama-server.lock
+git add llm-service/llama-server.tar.gz llm-service/llama-server.lock
+```
+
 ### 构建参数
 
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
 | `UBUNTU_VERSION` | 22.04 | Ubuntu 基础镜像版本 |
-| `LLAMA_CPP_VERSION` | b4000 | llama.cpp Git 分支/标签 |
+| `LLAMA_SERVER_SHA256` | 见 `llama-server.lock` | tarball SHA-256 校验值 |
 
-可通过 `docker-compose build --build-arg LLAMA_CPP_VERSION=<version>` 覆盖。
+### 构建命令
+
+```bash
+# 从干净代码仓库直接构建（llama-server.tar.gz 已提交）
+docker build -f llm-service/Dockerfile ./llm-service
+```
+
+### 覆盖 SHA-256 校验值
+
+如需使用不同来源的 tarball，可通过 build arg 覆盖校验值：
+
+```bash
+docker build -f llm-service/Dockerfile ./llm-service \
+  --build-arg LLAMA_SERVER_SHA256=<your-sha256>
+```
 
 ### Dockerfile 特性
 
-- **多阶段构建**：分离编译与运行时，最小化镜像体积
-- **层缓存优化**：依赖安装单独分层，版本参数化支持缓存
+- **Pinned artifact with checksum verification**：构建时校验 SHA-256，确保 tarball 与 pinned 版本一致
 - **非 root 用户**：使用 `llm` 用户（UID 1000）运行，提升安全性
 - **健康检查内置**：Dockerfile 中定义 HEALTHCHECK，使用 healthcheck.sh 脚本
+- **最小化运行时**：仅包含 curl 和 ca-certificates 运行时依赖
+- **无源码编译**：不再包含 git clone / cmake 编译步骤
 
 ## 启动参数说明
 
@@ -109,8 +150,10 @@ curl http://localhost:8080/props
 1. 首次启动需加载模型，约需 5-10 秒
 2. 内存限制根据实际运行情况可调整
 3. 模型文件通过 docker-compose.yml 挂载，路径：`./qwen3.5-0.8b:/models:ro`
-4. 构建时如 cmake 选项有弃用警告，需检查 llama.cpp 版本是否更新命名约定
 
-## 版本兼容性
+## 版本历史
 
-llama.cpp 版本 b4000 使用 cmake 选项 `-DLLAMA_BUILD_SERVER=ON`。后续版本可能改用 `-DGGML_BUILD_SERVER=ON`，构建时注意检查输出警告。
+- 旧版 Dockerfile 使用 multi-stage build 从源码编译 llama.cpp
+- 由于网络环境不稳定，git clone 和 cmake build 经常失败
+- 中间版改为人工放置 vendor/llama-server 二进制的方案（需提前准备，仅用于离线覆盖）
+- 当前版使用 pinned artifact + SHA-256 校验，tarball 提交到仓库，从干净代码仓库即可构建
