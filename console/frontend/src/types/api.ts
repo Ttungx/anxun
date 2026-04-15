@@ -138,12 +138,48 @@ export interface NetworkAnalysisResult {
   edges: NetworkAnalysisEdge[]
 }
 
+export interface CorrelationSignal {
+  signal_type: string
+  signal_key: string
+  signal_value: string
+  edge_ids: string[]
+  event_ids: string[]
+  source_paths: string[]
+}
+
+export interface CorrelationSummary {
+  case_id: string
+  event_count: number
+  edge_count: number
+  edge_ids: string[]
+  label_counts: Record<string, number>
+  cross_edge_signal_count: number
+  cross_edge_signals: CorrelationSignal[]
+  time_window: {
+    first_reported_at: string | null
+    last_reported_at: string | null
+    window_seconds: number
+  }
+}
+
+export interface NetworkAnalyzeRequest {
+  edge_ids?: string[]
+}
+
 export interface CaseReviewDecision {
   decision?: string | null
   final_label?: string | null
   final_confidence?: number | null
   reason?: string | null
   context?: Record<string, unknown> | null
+  review_scope?: string
+  signal_count?: number
+  correlated_edge_ids?: string[]
+  top_signals?: Array<{
+    signal_type: string
+    signal_value: string
+    edge_ids: string[]
+  }>
 }
 
 export interface CaseSummary {
@@ -160,7 +196,7 @@ export interface CaseSummary {
 }
 
 export interface CaseDetail extends CaseSummary {
-  correlation_summary: Record<string, unknown>
+  correlation_summary: CorrelationSummary
   events: Array<Record<string, unknown>>
   timeline: Array<Record<string, unknown>>
   review: CaseReviewDecision

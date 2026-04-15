@@ -136,10 +136,13 @@ export default function App() {
   const [casesError, setCasesError] = useState<string | null>(null)
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null)
   const [selectedCase, setSelectedCase] = useState<CaseDetail | null>(null)
+  const [selectedCaseSnapshot, setSelectedCaseSnapshot] = useState<CaseDetail | null>(null)
   const [caseDetailLoading, setCaseDetailLoading] = useState(false)
   const [caseDetailError, setCaseDetailError] = useState<string | null>(null)
   const [caseReviewBusy, setCaseReviewBusy] = useState(false)
   const [corrections, setCorrections] = useState<CorrectionRecord[]>([])
+  const [caseEdgeFilter, setCaseEdgeFilter] = useState<string>('all')
+  const [networkScope, setNetworkScope] = useState<'all' | 'selected'>('all')
   const pollTimeoutRef = useRef<number | null>(null)
   const activeTaskRef = useRef<string | null>(null)
   const requestVersionRef = useRef(0)
@@ -455,6 +458,7 @@ export default function App() {
   useEffect(() => {
     if (!selectedCaseId) {
       setSelectedCase(null)
+      setSelectedCaseSnapshot(null)
       setCaseDetailError(null)
       return
     }
@@ -468,6 +472,7 @@ export default function App() {
       .then((caseDetail) => {
         if (cancelled) return
         setSelectedCase(caseDetail)
+        setSelectedCaseSnapshot(caseDetail)
       })
       .catch((loadError) => {
         if (cancelled) return
@@ -578,7 +583,8 @@ export default function App() {
     setNetworkAnalysisError(null)
 
     try {
-      const analysis = await startNetworkAnalysis()
+      const edgeIds = networkScope === 'selected' && selectedEdgeId ? [selectedEdgeId] : undefined
+      const analysis = await startNetworkAnalysis(edgeIds ? { edge_ids: edgeIds } : {})
       setNetworkAnalysis(analysis)
     } catch (analysisError) {
       setNetworkAnalysisError(
@@ -587,7 +593,7 @@ export default function App() {
     } finally {
       setNetworkAnalyzeBusy(false)
     }
-  }, [])
+  }, [networkScope, selectedEdgeId])
 
   const handleCaseReviewRefresh = useCallback(async () => {
     if (!selectedCaseId) return
@@ -603,6 +609,7 @@ export default function App() {
       ])
 
       setSelectedCase(caseDetail)
+      setSelectedCaseSnapshot(caseDetail)
       setCorrections(correctionRows)
       setCases((currentCases) =>
         currentCases.map((caseItem) =>
@@ -641,6 +648,7 @@ export default function App() {
     : edgesError
       ? '控制面异常'
       : `${edges.length} 个 edge 在线视图`
+  const availableEdgeIds = Array.from(new Set(cases.flatMap((caseItem) => caseItem.edge_ids))).sort()
 
   return (
     <div className={styles.shell}>
@@ -738,10 +746,20 @@ export default function App() {
                   <button
                     type="button"
                     className={styles.secondaryAction}
+                    onClick={() => {
+                      setNetworkScope(networkScope === 'all' ? 'selected' : 'all')
+                    }}
+                    disabled={!selectedEdgeId}
+                  >
+                    {networkScope === 'selected' ? '分析全部 edge' : '仅分析当前 edge'}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.secondaryAction}
                     onClick={handleNetworkAnalyze}
                     disabled={networkAnalyzeBusy}
                   >
-                    {networkAnalyzeBusy ? '全网研判中...' : '触发全网综合研判'}
+                    {networkAnalyzeBusy ? '全网研判中...' : '触发网络研判'}
                   </button>
                 </div>
                 {edgeReportLoading && <div className={styles.emptyState}>最新情报加载中...</div>}
@@ -815,14 +833,23 @@ export default function App() {
                 cases={cases}
                 selectedCaseId={selectedCaseId}
                 selectedCase={selectedCase}
+                selectedCaseSnapshot={selectedCaseSnapshot}
                 corrections={corrections}
                 listLoading={casesLoading}
                 detailLoading={!!selectedCaseId && caseDetailLoading}
                 listError={casesError}
                 detailError={caseDetailError}
                 reviewBusy={caseReviewBusy}
+                caseEdgeFilter={caseEdgeFilter}
+                availableEdgeIds={availableEdgeIds}
                 onSelectCase={setSelectedCaseId}
                 onRefreshReview={handleCaseReviewRefresh}
+                onCaseEdgeFilterChange={(edgeId) => {
+                  setCaseEdgeFilter(edgeId)
+                  if (edgeId !== 'all') {
+                    setSelectedEdgeId(edgeId)
+                  }
+                }}
               />
             </section>
           </section>

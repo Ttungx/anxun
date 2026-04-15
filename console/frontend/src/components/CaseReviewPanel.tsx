@@ -4,14 +4,18 @@ type CaseReviewPanelProps = {
   cases: CaseSummary[]
   selectedCaseId: string | null
   selectedCase: CaseDetail | null
+  selectedCaseSnapshot?: CaseDetail | null
   corrections: CorrectionRecord[]
   listLoading: boolean
   detailLoading: boolean
   listError: string | null
   detailError: string | null
   reviewBusy: boolean
+  caseEdgeFilter: string
+  availableEdgeIds: string[]
   onSelectCase: (caseId: string) => void
   onRefreshReview: () => void
+  onCaseEdgeFilterChange: (edgeId: string) => void
 }
 
 function formatFinalLabel(caseDetail: CaseDetail | null): string {
@@ -33,17 +37,33 @@ export function CaseReviewPanel({
   cases,
   selectedCaseId,
   selectedCase,
+  selectedCaseSnapshot,
   corrections,
   listLoading,
   detailLoading,
   listError,
   detailError,
   reviewBusy,
+  caseEdgeFilter,
+  availableEdgeIds,
   onSelectCase,
   onRefreshReview,
+  onCaseEdgeFilterChange,
 }: CaseReviewPanelProps) {
-  const selectedCaseCorrections = (selectedCase
-    ? corrections.filter((record) => record.case_id === selectedCase.case_id)
+  const visibleCases = cases.filter((caseItem) => {
+    if (caseEdgeFilter === 'all') return true
+    return caseItem.edge_ids.includes(caseEdgeFilter)
+  })
+
+  const snapshotForSelectedCase =
+    selectedCaseSnapshot && selectedCaseSnapshot.case_id === selectedCaseId
+      ? selectedCaseSnapshot
+      : null
+  const caseForDisplay = selectedCase ?? snapshotForSelectedCase
+  const signals = caseForDisplay?.correlation_summary?.cross_edge_signals ?? []
+
+  const selectedCaseCorrections = (caseForDisplay
+    ? corrections.filter((record) => record.case_id === caseForDisplay.case_id)
     : []
   ).sort((left, right) => {
     const leftTime = Date.parse(left.created_at)
@@ -59,6 +79,19 @@ export function CaseReviewPanel({
         <h3>案件复核</h3>
       </div>
 
+      {availableEdgeIds.length > 0 && (
+        <div>
+          <button type="button" onClick={() => onCaseEdgeFilterChange('all')}>
+            全部案件
+          </button>
+          {availableEdgeIds.map((edgeId) => (
+            <button key={edgeId} type="button" onClick={() => onCaseEdgeFilterChange(edgeId)}>
+              {`按 ${edgeId} 筛选案件`}
+            </button>
+          ))}
+        </div>
+      )}
+
       {listError && cases.length === 0 && <p>{listError}</p>}
       {!listError && listLoading && cases.length === 0 && <p>案件加载中...</p>}
       {!listError && !listLoading && cases.length === 0 && (
@@ -68,7 +101,7 @@ export function CaseReviewPanel({
       {cases.length > 0 && (
         <div>
           <div>
-            {cases.map((caseItem) => (
+            {visibleCases.map((caseItem) => (
               <button
                 key={caseItem.case_id}
                 type="button"
@@ -76,21 +109,31 @@ export function CaseReviewPanel({
                 aria-pressed={caseItem.case_id === selectedCaseId}
               >
                 <strong>{caseItem.case_id}</strong>
-                <span>{caseItem.status}</span>
+                <span>{caseItem.edge_ids.join(', ')}</span>
               </button>
             ))}
           </div>
 
-          {selectedCase ? (
+          {caseForDisplay ? (
             <div>
               {detailLoading && <p>案件加载中...</p>}
               {!detailLoading && detailError && <p>{detailError}</p>}
-              <p>案件 ID: {selectedCase.case_id}</p>
-              <p>状态: {selectedCase.status}</p>
-              <p>最终标签: {formatFinalLabel(selectedCase)}</p>
-              <p>最近决策: {formatLatestDecision(selectedCase)}</p>
+              <p>案件 ID: {caseForDisplay.case_id}</p>
+              <p>状态: {caseForDisplay.status}</p>
+              <p>最终标签: {formatFinalLabel(caseForDisplay)}</p>
+              <p>最近决策: {formatLatestDecision(caseForDisplay)}</p>
               <p>纠错记录 {selectedCaseCorrections.length}</p>
               {latestCorrection && <p>最近纠错标签: {latestCorrection.central_label}</p>}
+              {signals.length > 0 && (
+                <div>
+                  <p>{`跨 Edge 信号 ${signals.length}`}</p>
+                  {signals.slice(0, 3).map((signal) => (
+                    <p key={`${signal.signal_type}-${signal.signal_value}`}>
+                      {signal.signal_value}
+                    </p>
+                  ))}
+                </div>
+              )}
               <button
                 type="button"
                 onClick={onRefreshReview}

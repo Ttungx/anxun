@@ -31,6 +31,30 @@ function createDeferred<T>() {
   return { promise, resolve, reject }
 }
 
+function buildCorrelationSummary(caseId: string, edgeIds: string[] = [], signalValues: string[] = []) {
+  return {
+    case_id: caseId,
+    event_count: Math.max(1, signalValues.length || 1),
+    edge_count: edgeIds.length,
+    edge_ids: edgeIds,
+    label_counts: {},
+    cross_edge_signal_count: signalValues.length,
+    cross_edge_signals: signalValues.map((signalValue, index) => ({
+      signal_type: 'shared_ioc',
+      signal_key: `signal-${index + 1}`,
+      signal_value: signalValue,
+      edge_ids: edgeIds,
+      event_ids: [`event-${index + 1}`],
+      source_paths: ['event.lightweight_evidence.iocs[]'],
+    })),
+    time_window: {
+      first_reported_at: null,
+      last_reported_at: null,
+      window_seconds: 0,
+    },
+  }
+}
+
 afterEach(() => {
   vi.clearAllMocks()
 })
@@ -262,7 +286,7 @@ describe('App', () => {
       final_label: null,
       final_confidence: null,
       resolution_reason: null,
-      correlation_summary: {},
+      correlation_summary: buildCorrelationSummary('case-001', ['edge1']),
       events: [],
       timeline: [],
       review: {
@@ -363,7 +387,7 @@ describe('App', () => {
         final_label: null,
         final_confidence: null,
         resolution_reason: null,
-        correlation_summary: {},
+        correlation_summary: buildCorrelationSummary('case-001', ['edge1']),
         events: [],
         timeline: [],
         review: { decision: 'request_more_context' },
@@ -423,7 +447,7 @@ describe('App', () => {
           final_label: null,
           final_confidence: null,
           resolution_reason: null,
-          correlation_summary: {},
+          correlation_summary: buildCorrelationSummary('case-001', ['edge1']),
           events: [],
           timeline: [],
           review: { decision: 'request_more_context' },
@@ -463,7 +487,7 @@ describe('App', () => {
     })
 
     fireEvent.click(screen.getByRole('button', { name: '触发单 edge 分析' }))
-    fireEvent.click(screen.getByRole('button', { name: '触发全网综合研判' }))
+    fireEvent.click(screen.getByRole('button', { name: '触发网络研判' }))
 
     await waitFor(() => {
       expect(client.startEdgeAnalysis).toHaveBeenCalledWith('edge2')
@@ -978,5 +1002,235 @@ describe('App', () => {
 
     expect(screen.getByLabelText('workflow-panel')).toHaveAttribute('data-stage', 'failed')
     expect(screen.getByLabelText('workflow-failed')).toHaveAttribute('data-state', 'failed')
+  })
+
+  it('filters cases by edge and starts scoped network analysis without losing selection', async () => {
+    vi.mocked(client.getCases).mockResolvedValue([
+      {
+        case_id: 'case-001',
+        primary_event_id: 'event-001',
+        status: 'investigating',
+        priority: 'high',
+        edge_ids: ['edge1'],
+        opened_at: '2026-04-14T10:00:00Z',
+        updated_at: '2026-04-14T10:05:00Z',
+        final_label: null,
+        final_confidence: null,
+        resolution_reason: null,
+      },
+      {
+        case_id: 'case-002',
+        primary_event_id: 'event-002',
+        status: 'investigating',
+        priority: 'high',
+        edge_ids: ['edge2', 'edge3'],
+        opened_at: '2026-04-14T10:01:00Z',
+        updated_at: '2026-04-14T10:06:00Z',
+        final_label: null,
+        final_confidence: null,
+        resolution_reason: null,
+      },
+    ])
+    vi.mocked(client.getCase).mockResolvedValue({
+      case_id: 'case-002',
+      primary_event_id: 'event-002',
+      status: 'investigating',
+      priority: 'high',
+      edge_ids: ['edge2', 'edge3'],
+      opened_at: '2026-04-14T10:01:00Z',
+      updated_at: '2026-04-14T10:06:00Z',
+      final_label: null,
+      final_confidence: null,
+      resolution_reason: null,
+      correlation_summary: {
+        case_id: 'case-002',
+        event_count: 2,
+        edge_count: 2,
+        edge_ids: ['edge2', 'edge3'],
+        label_counts: { Botnet: 2 },
+        cross_edge_signal_count: 1,
+        cross_edge_signals: [
+          {
+            signal_type: 'shared_ioc',
+            signal_key: 'ioc',
+            signal_value: 'dns:bad.example',
+            edge_ids: ['edge2', 'edge3'],
+            event_ids: ['event-002', 'event-003'],
+            source_paths: ['event.lightweight_evidence.iocs[]'],
+          },
+        ],
+        time_window: {
+          first_reported_at: '2026-04-14T10:01:00Z',
+          last_reported_at: '2026-04-14T10:03:00Z',
+          window_seconds: 120,
+        },
+      },
+      events: [],
+      timeline: [],
+      review: { decision: 'request_more_context', review_scope: 'cross_edge', signal_count: 1 },
+    })
+    vi.mocked(client.startNetworkAnalysis).mockResolvedValue({
+      analysis_id: 'network-analysis-502',
+      generated_at: '2026-04-14T11:00:00Z',
+      summary: {
+        edge_count: 1,
+        edges_with_alerts: 1,
+        total_threats: 2,
+        highest_risk_edge: 'edge2',
+        recommended_action: 'Review edge2 first',
+      },
+      edges: [
+        {
+          edge_id: 'edge2',
+          display_name: 'Edge 2',
+          threat_count: 2,
+          risk_level: 'high',
+          generated_at: '2026-04-14T10:58:00Z',
+        },
+      ],
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('button', { name: /case-001/i })).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: '按 edge2 筛选案件' }))
+    expect(screen.queryByRole('button', { name: /case-001/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /case-002/i })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '仅分析当前 edge' }))
+    fireEvent.click(screen.getByRole('button', { name: '触发网络研判' }))
+
+    await waitFor(() => {
+      expect(client.startNetworkAnalysis).toHaveBeenCalledWith({ edge_ids: ['edge2'] })
+    })
+    expect(screen.getByText(/dns:bad\.example/)).toBeInTheDocument()
+  })
+
+  it('keeps filtered case rows visible when detail refresh fails and still shows the last known correlation context', async () => {
+    vi.mocked(client.getCases).mockResolvedValue([
+      {
+        case_id: 'case-010',
+        primary_event_id: 'event-010',
+        status: 'investigating',
+        priority: 'high',
+        edge_ids: ['edge2', 'edge3'],
+        opened_at: '2026-04-14T10:10:00Z',
+        updated_at: '2026-04-14T10:15:00Z',
+        final_label: null,
+        final_confidence: null,
+        resolution_reason: null,
+      },
+    ])
+    vi.mocked(client.getCase)
+      .mockResolvedValueOnce({
+        case_id: 'case-010',
+        primary_event_id: 'event-010',
+        status: 'investigating',
+        priority: 'high',
+        edge_ids: ['edge2', 'edge3'],
+        opened_at: '2026-04-14T10:10:00Z',
+        updated_at: '2026-04-14T10:15:00Z',
+        final_label: null,
+        final_confidence: null,
+        resolution_reason: null,
+        correlation_summary: {
+          case_id: 'case-010',
+          event_count: 2,
+          edge_count: 2,
+          edge_ids: ['edge2', 'edge3'],
+          label_counts: { Botnet: 2 },
+          cross_edge_signal_count: 1,
+          cross_edge_signals: [
+            {
+              signal_type: 'shared_identity',
+              signal_key: 'host_id',
+              signal_value: 'host_id:workstation-7',
+              edge_ids: ['edge2', 'edge3'],
+              event_ids: ['event-010', 'event-011'],
+              source_paths: ['event.identity.host_id'],
+            },
+          ],
+          time_window: {
+            first_reported_at: '2026-04-14T10:10:00Z',
+            last_reported_at: '2026-04-14T10:13:00Z',
+            window_seconds: 180,
+          },
+        },
+        events: [],
+        timeline: [],
+        review: { decision: 'confirm', review_scope: 'cross_edge', signal_count: 1 },
+      })
+      .mockRejectedValueOnce(new Error('Case detail unavailable'))
+
+    render(<App />)
+
+    expect(await screen.findByText('host_id:workstation-7')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '刷新并触发复核' }))
+
+    expect(await screen.findByText('Case detail unavailable')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /case-010/i })).toBeInTheDocument()
+    expect(screen.getByText('host_id:workstation-7')).toBeInTheDocument()
+  })
+
+  it('does not show a previous case snapshot while a different case is loading', async () => {
+    const secondCaseLoad = createDeferred<Awaited<ReturnType<typeof client.getCase>>>()
+
+    vi.mocked(client.getCases).mockResolvedValue([
+      {
+        case_id: 'case-101',
+        primary_event_id: 'event-101',
+        status: 'investigating',
+        priority: 'high',
+        edge_ids: ['edge1'],
+        opened_at: '2026-04-15T10:00:00Z',
+        updated_at: '2026-04-15T10:02:00Z',
+        final_label: null,
+        final_confidence: null,
+        resolution_reason: null,
+      },
+      {
+        case_id: 'case-202',
+        primary_event_id: 'event-202',
+        status: 'awaiting_context',
+        priority: 'medium',
+        edge_ids: ['edge2'],
+        opened_at: '2026-04-15T10:01:00Z',
+        updated_at: '2026-04-15T10:03:00Z',
+        final_label: null,
+        final_confidence: null,
+        resolution_reason: null,
+      },
+    ])
+    vi.mocked(client.getCase)
+      .mockResolvedValueOnce({
+        case_id: 'case-101',
+        primary_event_id: 'event-101',
+        status: 'investigating',
+        priority: 'high',
+        edge_ids: ['edge1'],
+        opened_at: '2026-04-15T10:00:00Z',
+        updated_at: '2026-04-15T10:02:00Z',
+        final_label: null,
+        final_confidence: null,
+        resolution_reason: null,
+        correlation_summary: buildCorrelationSummary('case-101', ['edge1'], ['dns:case-a.example']),
+        events: [],
+        timeline: [],
+        review: { decision: 'request_more_context' },
+      })
+      .mockReturnValueOnce(secondCaseLoad.promise)
+
+    render(<App />)
+
+    expect(await screen.findByText('案件 ID: case-101')).toBeInTheDocument()
+    expect(screen.getByText('dns:case-a.example')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /case-202/i }))
+
+    expect(await screen.findByText('案件加载中...')).toBeInTheDocument()
+    expect(screen.queryByText('案件 ID: case-101')).not.toBeInTheDocument()
+    expect(screen.queryByText('dns:case-a.example')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /case-101/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /case-202/i })).toBeInTheDocument()
   })
 })

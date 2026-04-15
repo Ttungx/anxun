@@ -10,6 +10,7 @@ import type {
   EdgeLatestReport,
   EdgeSummary,
   NetworkAnalysisResult,
+  NetworkAnalyzeRequest,
   TaskStatus,
 } from '../types/api'
 
@@ -123,9 +124,13 @@ export async function startEdgeAnalysis(edgeId: string): Promise<EdgeLatestRepor
   return response.json()
 }
 
-export async function startNetworkAnalysis(): Promise<NetworkAnalysisResult> {
+export async function startNetworkAnalysis(
+  request: NetworkAnalyzeRequest = {},
+): Promise<NetworkAnalysisResult> {
   const response = await fetch(`${API_BASE}/network/analyze`, {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
   })
 
   if (!response.ok) {
