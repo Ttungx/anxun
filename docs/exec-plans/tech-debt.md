@@ -17,6 +17,8 @@ type: project
 | ID | 模块 | 问题描述 | 解决日期 | 解决方案 |
 |----|------|----------|----------|----------|
 | TD-012 | edge-agent | 多 Edge 实际联动与批量校验路径仍缺少集成 | 2026-04-14 | `WP-9` 已完成并通过多 Edge 验证链路，测试覆盖多 Edge event package、case/review、network analyze 与 governance |
+| TD-013 | console | `central_client.py` 仅捕获 `httpx.RequestError`，`HTTPStatusError`（4xx/5xx）逃逸降级路径 | 2026-04-15 | 全部 11 处 fallback catch 扩大为 `httpx.HTTPError`，polling/result 响应增加 `raise_for_status()` |
+| TD-014 | llm-service | Dockerfile 依赖手动放置 `vendor/llama-server`，clean checkout 无法构建 | 2026-04-15 | 改为 pinned artifact (`llama-server.tar.gz`) + SHA-256 校验，配合 `llama-server.lock` 和 `fetch-llama-server.sh` |
 | TD-010 | contract-governance | 端云契约尚无自动化 schema 漂移检查 | 2026-04-11 | 已新增 `central-agent/tests/test_contract_governance.py`，用真实 `edge-agent` report mapper 输出校验 `EdgeReportIn` 契约与 forbidden 字段红线 |
 | TD-007 | console | 中央分析代理接口只有 latest 视图，历史报告检索能力不足 | 2026-04-10 | console 已实现 `/api/edges/{edge_id}/reports` 代理与归档历史切换 UI |
 | TD-006 | edge-agent | 尚未直接上报 `EdgeIntelligenceReport` 到 `central-agent` | 2026-04-09 | edge-agent 已自动上报 `EdgeReportIn`，状态写入 `task.result.meta.central_reporting` |

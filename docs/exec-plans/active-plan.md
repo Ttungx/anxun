@@ -13,6 +13,8 @@ Phase 1（Edge/Central 协作闭环第一阶段）已于 `2026-04-13` 完成归�
 
 Phase 2（Multi-Edge Collaboration & Ops）已于 `2026-04-15` 完成归档，覆盖 `WP-8` 至 `WP-11`。
 
+Dependency-Slimming（依赖瘦身与交付修复）已于 `2026-04-15` 完成，覆盖 llm-service 可复现构建与 console httpx 回退行为修复。
+
 当前无活跃里程碑。下一阶段计划待定。
 
 ## 已归档阶段
@@ -35,6 +37,14 @@ Phase 2（Multi-Edge Collaboration & Ops）已于 `2026-04-15` 完成归档，�
 - 多 Edge 验证与治理闭环（WP-9）
 - central 跨 Edge 关联增强（WP-10）
 - console 多 Edge 控制面增强（WP-11）
+
+### Dependency-Slimming: 依赖瘦身与交付修复
+
+规划文档：`docs/exec-plans/2026-04-15-dependency-slimming-acceptance-fix-plan.md`
+
+核心成果：
+- llm-service 可复现构建：pinned artifact (`llama-server.tar.gz`) + SHA-256 校验，clean checkout 即可构建
+- console httpx 回退行为修复：`except httpx.RequestError` → `except httpx.HTTPError`，4xx/5xx 响应不再逃逸降级路径
 
 ## 红线提醒
 

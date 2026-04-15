@@ -30,6 +30,7 @@ data/tran_data
 
 # Uploaded files and test data
 agent-loop/uploads/
+edge-agent/uploads/
 data/test_traffic/
 
 # ============================================================
@@ -48,11 +49,24 @@ dist/
 .venv/
 venv/
 .env
+.env.*
+!.env.example
+.python-version
 
 # Testing
 .pytest_cache/
 .coverage
+.coverage.*
+coverage.xml
 htmlcov/
+
+# Python tooling cache
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.tox/
+.nox/
+.ipynb_checkpoints/
 
 # ============================================================
 # Node.js / Frontend
@@ -63,10 +77,13 @@ dist/
 .vite/
 *.tsbuildinfo
 *.local
+.npm/
+.pnpm-store/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+*.log
 
 # ============================================================
 # IDE / Editor
@@ -88,5 +105,6 @@ Thumbs.db
 # ============================================================
 
 *.tmp
+.tmp/
 *.bak
 *.swp
