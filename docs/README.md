@@ -13,17 +13,18 @@ docs/
 │   └── agent-operating-model.md
 ├── exec-plans/              # 当前计划、归档、技术债
 │   ├── active-plan.md
-│   ├── completed/
+│   ├── completed/           # 已归档计划（Phase 1、Phase 2 详细文档）
+│   │   ├── superpowers-plans/    # WP 实施计划归档
+│   │   └── superpowers-specs/   # 设计规格文档归档
 │   └── tech-debt.md
 ├── questions/               # 技术选型调研与决策记录（面向人类，agent 默认不读取）
 │   └── why-svm-for-traffic-filtering.md
-├── references/              # 可直接给 agent 消费的参考手册
-│   ├── api_specs.md
-│   ├── deployment.md
-│   ├── dataset-feature-engineering.md
-│   ├── harness-engineering.md
-│   └── agent-harness.md
-└── superpowers/specs/       # 设计规格文档（实施历史参考）
+└── references/              # 可直接给 agent 消费的参考手册
+    ├── api_specs.md
+    ├── deployment.md
+    ├── dataset-feature-engineering.md
+    ├── harness-engineering.md
+    └── agent-harness.md
 ```
 
 ## Read Paths

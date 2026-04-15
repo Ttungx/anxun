@@ -1,5 +1,9 @@
 # Phase 2 Work Package Plan Index
 
+> **Archived:** This document is preserved for historical reference. Phase 2 was completed on 2026-04-15.
+>
+> **Note:** Internal file paths reference the original `docs/superpowers/plans/` location. These files are now archived in `docs/exec-plans/completed/superpowers-plans/`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement the selected work-package plan task-by-task. Steps inside each linked plan use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Give Phase 2 a single handoff document that lists every work-package plan, highlights safe parallelization boundaries, and provides ready-to-send prompts for separate Claude Code conversations.
