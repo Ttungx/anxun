@@ -3,7 +3,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 
-import requests
+import httpx
 
 
 def utc_now_iso() -> str:
@@ -16,12 +16,12 @@ class CentralAgentClient:
         self.logger = logger
 
     def _get(self, path: str) -> Any:
-        response = requests.get(f"{self.base_url}{path}", timeout=30)
+        response = httpx.get(f"{self.base_url}{path}", timeout=30)
         response.raise_for_status()
         return response.json()
 
     def _post(self, path: str, payload: Dict[str, Any] | None = None) -> Any:
-        response = requests.post(f"{self.base_url}{path}", json=payload or {}, timeout=120)
+        response = httpx.post(f"{self.base_url}{path}", json=payload or {}, timeout=120)
         response.raise_for_status()
         return response.json()
 
@@ -39,7 +39,7 @@ class CentralAgentClient:
                 latest_report: Dict[str, Any] | None = None
                 try:
                     latest_report = self._get(f"/api/v1/edges/{edge_id}/reports/latest")
-                except requests.RequestException as exc:
+                except httpx.HTTPError as exc:
                     self.logger.warning(
                         "central-agent missing latest report for %s, using archive summary only: %s",
                         edge_id,
@@ -76,7 +76,7 @@ class CentralAgentClient:
                 )
 
             return normalized_edges
-        except requests.RequestException as exc:
+        except httpx.HTTPError as exc:
             self.logger.warning("central-agent unavailable for edge inventory, using fallback data: %s", exc)
             return build_mock_edges()
 
@@ -84,7 +84,7 @@ class CentralAgentClient:
         try:
             payload = self._get(f"/api/v1/edges/{edge_id}/reports/latest")
             return build_edge_latest_report(payload)
-        except requests.RequestException as exc:
+        except httpx.HTTPError as exc:
             self.logger.warning("central-agent unavailable for latest report of %s, using fallback data: %s", edge_id, exc)
             return build_mock_latest_report(edge_id)
 
@@ -97,7 +97,7 @@ class CentralAgentClient:
                 for report_envelope in reports
                 if isinstance(report_envelope, dict)
             ]
-        except requests.RequestException as exc:
+        except httpx.HTTPError as exc:
             self.logger.warning(
                 "central-agent unavailable for report history of %s, using fallback data: %s",
                 edge_id,
@@ -111,7 +111,7 @@ class CentralAgentClient:
             latest_report = self._get(f"/api/v1/edges/{edge_id}/reports/latest")
             headline = extract_analysis_summary(analysis)
             return build_edge_latest_report(latest_report, headline_override=headline)
-        except requests.RequestException as exc:
+        except httpx.HTTPError as exc:
             self.logger.warning("central-agent unavailable for edge analysis of %s, using fallback data: %s", edge_id, exc)
             return build_mock_latest_report(edge_id, triggered=True)
 
@@ -141,7 +141,7 @@ class CentralAgentClient:
 
                 try:
                     latest_report = self._get(f"/api/v1/edges/{edge_id}/reports/latest")
-                except requests.RequestException as exc:
+                except httpx.HTTPError as exc:
                     self.logger.warning(
                         "central-agent missing latest report during network analysis for %s: %s",
                         edge_id,
@@ -189,7 +189,7 @@ class CentralAgentClient:
                 },
                 "edges": edges,
             }
-        except requests.RequestException as exc:
+        except httpx.HTTPError as exc:
             self.logger.warning("central-agent unavailable for network analysis, using fallback data: %s", exc)
             return build_mock_network_analysis()
 
@@ -200,14 +200,14 @@ class CentralAgentClient:
                 cases = payload.get("cases", [])
                 return cases if isinstance(cases, list) else []
             return payload if isinstance(payload, list) else []
-        except requests.RequestException as exc:
+        except httpx.HTTPError as exc:
             self.logger.warning("central-agent unavailable for case inventory: %s", exc)
             return []
 
     def get_case(self, case_id: str) -> Dict[str, Any]:
         try:
             return self._get(f"/api/v1/cases/{case_id}")
-        except requests.RequestException as exc:
+        except httpx.HTTPError as exc:
             self.logger.warning("central-agent unavailable for case detail %s: %s", case_id, exc)
             return {
                 "case_id": case_id,
@@ -229,7 +229,7 @@ class CentralAgentClient:
     def trigger_case_review(self, case_id: str) -> Dict[str, Any]:
         try:
             return self._post(f"/api/v1/cases/{case_id}/review")
-        except requests.RequestException as exc:
+        except httpx.HTTPError as exc:
             self.logger.warning("central-agent unavailable for case review %s: %s", case_id, exc)
             return {
                 "case_id": case_id,
@@ -247,7 +247,7 @@ class CentralAgentClient:
                 records = payload.get("records", [])
                 return records if isinstance(records, list) else []
             return payload if isinstance(payload, list) else []
-        except requests.RequestException as exc:
+        except httpx.HTTPError as exc:
             self.logger.warning("central-agent unavailable for correction list: %s", exc)
             return []
 

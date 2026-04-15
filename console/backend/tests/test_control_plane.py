@@ -5,6 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import httpx
+
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
@@ -487,3 +489,131 @@ class CentralArchiveMappingTests(unittest.TestCase):
         import asyncio
 
         asyncio.run(run_test())
+
+
+class HttpStatusErrorFallbackTests(unittest.TestCase):
+    """Regression tests: httpx.HTTPStatusError must follow the same degraded
+    path as httpx.RequestError so that 4xx/5xx responses do not escape the
+    fallback boundary."""
+
+    def test_central_client_list_edges_falls_back_on_http_status_error(self):
+        response = httpx.Response(503, request=httpx.Request("GET", "http://central/api/v1/edges"))
+        error = httpx.HTTPStatusError("503", request=response.request, response=response)
+
+        with patch.object(central_client.CentralAgentClient, "_get", side_effect=error):
+            client = central_client.CentralAgentClient("http://central", logging.getLogger("test"))
+            payload = client.list_edges()
+
+        self.assertTrue(payload)  # fallback data returned, not exception
+
+    def test_central_client_get_case_returns_unavailable_shape_on_http_status_error(self):
+        response = httpx.Response(404, request=httpx.Request("GET", "http://central/api/v1/cases/case-1"))
+        error = httpx.HTTPStatusError("404", request=response.request, response=response)
+
+        with patch.object(central_client.CentralAgentClient, "_get", side_effect=error):
+            client = central_client.CentralAgentClient("http://central", logging.getLogger("test"))
+            payload = client.get_case("case-1")
+
+        self.assertEqual(payload["status"], "unavailable")
+
+    def test_central_client_list_cases_returns_empty_on_http_status_error(self):
+        response = httpx.Response(500, request=httpx.Request("GET", "http://central/api/v1/cases"))
+        error = httpx.HTTPStatusError("500", request=response.request, response=response)
+
+        with patch.object(central_client.CentralAgentClient, "_get", side_effect=error):
+            client = central_client.CentralAgentClient("http://central", logging.getLogger("test"))
+            payload = client.list_cases()
+
+        self.assertEqual(payload, [])
+
+    def test_central_client_trigger_case_review_returns_unavailable_on_http_status_error(self):
+        response = httpx.Response(502, request=httpx.Request("POST", "http://central/api/v1/cases/case-1/review"))
+        error = httpx.HTTPStatusError("502", request=response.request, response=response)
+
+        with patch.object(central_client.CentralAgentClient, "_post", side_effect=error):
+            client = central_client.CentralAgentClient("http://central", logging.getLogger("test"))
+            payload = client.trigger_case_review("case-1")
+
+        self.assertEqual(payload["decision"], "unavailable")
+
+    def test_central_client_list_corrections_returns_empty_on_http_status_error(self):
+        response = httpx.Response(503, request=httpx.Request("GET", "http://central/api/v1/corrections"))
+        error = httpx.HTTPStatusError("503", request=response.request, response=response)
+
+        with patch.object(central_client.CentralAgentClient, "_get", side_effect=error):
+            client = central_client.CentralAgentClient("http://central", logging.getLogger("test"))
+            payload = client.list_corrections()
+
+        self.assertEqual(payload, [])
+
+    def test_central_client_get_latest_report_returns_mock_on_http_status_error(self):
+        response = httpx.Response(500, request=httpx.Request("GET", "http://central/api/v1/edges/edge1/reports/latest"))
+        error = httpx.HTTPStatusError("500", request=response.request, response=response)
+
+        with patch.object(central_client.CentralAgentClient, "_get", side_effect=error):
+            client = central_client.CentralAgentClient("http://central", logging.getLogger("test"))
+            payload = client.get_latest_report("edge1")
+
+        self.assertIn("edge_id", payload)
+
+    def test_central_client_list_edge_reports_returns_mock_on_http_status_error(self):
+        response = httpx.Response(503, request=httpx.Request("GET", "http://central/api/v1/edges/edge1/reports"))
+        error = httpx.HTTPStatusError("503", request=response.request, response=response)
+
+        with patch.object(central_client.CentralAgentClient, "_get", side_effect=error):
+            client = central_client.CentralAgentClient("http://central", logging.getLogger("test"))
+            payload = client.list_edge_reports("edge1")
+
+        self.assertTrue(isinstance(payload, list))
+
+    def test_central_client_analyze_edge_returns_mock_on_http_status_error(self):
+        response = httpx.Response(500, request=httpx.Request("POST", "http://central/api/v1/edges/edge1/analyze"))
+        error = httpx.HTTPStatusError("500", request=response.request, response=response)
+
+        with patch.object(central_client.CentralAgentClient, "_post", side_effect=error):
+            client = central_client.CentralAgentClient("http://central", logging.getLogger("test"))
+            payload = client.analyze_edge("edge1")
+
+        self.assertIn("edge_id", payload)
+
+    def test_central_client_analyze_network_returns_mock_on_http_status_error(self):
+        response = httpx.Response(503, request=httpx.Request("POST", "http://central/api/v1/network/analyze"))
+        error = httpx.HTTPStatusError("503", request=response.request, response=response)
+
+        with patch.object(central_client.CentralAgentClient, "_post", side_effect=error):
+            client = central_client.CentralAgentClient("http://central", logging.getLogger("test"))
+            payload = client.analyze_network()
+
+        self.assertIn("analysis_id", payload)
+
+    def test_process_detection_uses_mock_result_on_edge_agent_http_status_error(self):
+        """When edge-agent returns a non-2xx response, the detection pipeline
+        must fall back to mock data instead of bubbling the exception."""
+        import asyncio
+
+        task_id = "test-http-status-fallback"
+        file_path = Path("/tmp/test-pcap-dummy.pcap")
+        original_size = 1024
+
+        # Create a dummy file so the finally block can clean it up
+        file_path.write_text("dummy")
+
+        main.tasks[task_id] = {
+            "status": "pending",
+            "stage": "pending",
+            "progress": 0,
+            "message": "",
+            "filename": "test.pcap",
+            "original_size": original_size,
+            "created_at": "2026-04-15T00:00:00Z",
+        }
+
+        error_response = httpx.Response(503, request=httpx.Request("POST", "http://edge-agent:8002/api/detect"))
+        status_error = httpx.HTTPStatusError("503", request=error_response.request, response=error_response)
+
+        with patch("app.main.httpx.post", side_effect=status_error):
+            asyncio.run(main.process_detection(task_id, file_path, original_size))
+
+        self.assertEqual(main.tasks[task_id]["status"], "completed")
+        self.assertIn("result", main.tasks[task_id])
+        main.tasks.pop(task_id, None)

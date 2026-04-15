@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 import aiofiles
-import requests
+import httpx
 from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -177,7 +177,7 @@ async def process_detection(task_id: str, file_path: Path, original_size: int) -
                 "file": (file_path.name, file_content, "application/vnd.tcpdump.pcap")
             }
             logger.debug("[Task %s] Calling edge-agent at %s", task_id, EDGE_AGENT_URL)
-            response = requests.post(
+            response = httpx.post(
                 f"{EDGE_AGENT_URL}/api/detect",
                 files=files,
                 timeout=300,
@@ -193,10 +193,11 @@ async def process_detection(task_id: str, file_path: Path, original_size: int) -
 
             max_attempts = 120
             for _ in range(max_attempts):
-                status_response = requests.get(
+                status_response = httpx.get(
                     f"{EDGE_AGENT_URL}/api/status/{edge_agent_task_id}",
                     timeout=10,
                 )
+                status_response.raise_for_status()
                 status_data = status_response.json()
 
                 stage = status_data.get("stage", "processing")
@@ -225,10 +226,11 @@ async def process_detection(task_id: str, file_path: Path, original_size: int) -
                 tasks[task_id]["message"] = display_message
 
                 if stage == "completed":
-                    result_response = requests.get(
+                    result_response = httpx.get(
                         f"{EDGE_AGENT_URL}/api/result/{edge_agent_task_id}",
                         timeout=10,
                     )
+                    result_response.raise_for_status()
                     tasks[task_id]["result"] = result_response.json()
                     tasks[task_id]["status"] = "completed"
                     logger.info("[Task %s] Detection completed successfully", task_id)
@@ -253,7 +255,7 @@ async def process_detection(task_id: str, file_path: Path, original_size: int) -
                 tasks[task_id]["message"] = "检测超时，任务未在预期时间内完成"
                 logger.error("[Task %s] %s", task_id, timeout_error)
 
-        except requests.exceptions.RequestException as exc:
+        except httpx.HTTPError as exc:
             logger.warning(
                 "[Task %s] Edge-agent unavailable, using mock result: %s", task_id, exc
             )
