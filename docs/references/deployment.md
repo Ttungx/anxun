@@ -223,19 +223,19 @@ curl -s http://localhost:8003/health
 - 默认允许上云的是 event package / correction record / reports archive 中的结构化字段。
 - 若未来开放样本导出，也应走显式人工流程；当前训练执行仍 deferred。
 
-## 6.1 Phase 2 多 Edge 验证路径
+## 10. Phase 2 多 Edge 验证路径
 
-按以下顺序执行 `WP-9` 验收：
+Phase 2 已完成归档（2026-04-15）。验证路径如下：
 
 ```bash
 rtk python3 -m unittest central-agent.tests.test_central_agent_api central-agent.tests.test_contract_governance -v
 rtk python3 -m unittest console.backend.tests.test_control_plane -v
 ```
 
-最低通过标准：
+验收标准：
 
 - 多 Edge `event package` 可挂入同一 `case_id`
-- `case detail` 返回稳定排序的 `edge_ids` 与 `correlation_summary`
+- `case detail` 返回稳定排序的 `edge_ids` 与 `correlation_summary`（含 `cross_edge_signals`、`time_window`）
 - 手动 `network analyze` 可按请求的 `edge_ids` 收敛到目标范围
 - forbidden `payload_hex` / payload-like 字段继续被拒绝
-- `TD-012` 在以上验证通过后关闭
+- `TD-012` 已于 Phase 2 完成时关闭

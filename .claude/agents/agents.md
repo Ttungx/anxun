@@ -1,6 +1,6 @@
 # Tanwei Agents Index
 
-> Last synced: 2026-04-11  
+> Last synced: 2026-04-15  
 > Scope: `console + edge-agent + central-agent` repository
 
 ## 1. 当前项目变更基线
@@ -10,8 +10,12 @@
 - `console` 已支持单 Edge 历史报告浏览（`GET /api/edges/{edge_id}/reports`）与中心上报状态展示。
 - `central-agent/tests/test_contract_governance.py` 已加入端云契约自动校验，覆盖真实 mapper 输出与 forbidden 字段红线。
 - 端云协作闭环第一阶段已完成：event package 上报、case review loop、context retrieval、central-to-edge action dispatch（`increase_observation` / `track_entity`）全链路打通。
-- 当前剩余治理主线：
-  - `TD-012` 多 Edge 实际联动与批量校验
+- **Phase 2 多 Edge 协同已完成**：
+  - 多 Edge 拓扑与部署收口（WP-8）
+  - 多 Edge 验证与治理闭环（WP-9）
+  - central 跨 Edge 关联增强（WP-10）：`correlation_summary` 含 `cross_edge_signals`、`time_window`
+  - console 多 Edge 控制面增强（WP-11）：`edge_ids` 筛选的 `analyze_network`、跨 Edge 案件展示
+- 当前无待处理技术债务。
 
 ## 2. 默认协作闭环
 
