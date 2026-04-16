@@ -73,7 +73,7 @@ docker build -f llm-service/Dockerfile ./llm-service \
 - **Pinned artifact with checksum verification**：构建时校验 SHA-256，确保 tarball 与 pinned 版本一致
 - **非 root 用户**：使用 `llm` 用户（UID 1000）运行，提升安全性
 - **健康检查内置**：Dockerfile 中定义 HEALTHCHECK，使用 healthcheck.sh 脚本
-- **最小化运行时**：仅包含 curl 和 ca-certificates 运行时依赖
+- **最小化运行时**：仅保留 curl、ca-certificates 和 CPU backend 所需的 `libgomp1`
 - **无源码编译**：不再包含 git clone / cmake 编译步骤
 
 ## 启动参数说明
@@ -87,8 +87,9 @@ llama-server \
   --n-gpu-layers 0 \       # CPU 推理（边缘设备无 GPU）
   --threads 2 \            # 推理线程数
   --batch-size 512 \       # 批处理大小（影响吞吐）
-  --n-keep 0 \             # KV cache 保留 token 数
-  --memory-f32 0           # 使用半精度节省内存
+  --parallel 1 \           # 单槽运行，降低内存峰值
+  --keep 0 \               # KV cache 保留 token 数
+  --cache-ram 0            # 关闭 prompt cache，避免低内存环境 OOM
 ```
 
 ## API 调用示例
@@ -142,7 +143,7 @@ curl http://localhost:8080/props
 
 - 非 root 用户运行（UID 1000）
 - 模型文件只读挂载（`:ro`）
-- 最小化运行时依赖（仅 curl 和 ca-certificates）
+- 最小化运行时依赖（仅 curl、ca-certificates 与 `libgomp1`）
 - 无 Python 运行时，纯 C/C++ 实现
 
 ## 注意事项

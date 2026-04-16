@@ -64,6 +64,7 @@ logger = create_logger()
 
 EDGE_AGENT_URL = os.getenv("EDGE_AGENT_URL", "http://edge-agent:8002")
 CENTRAL_AGENT_URL = os.getenv("CENTRAL_AGENT_URL", "http://central-agent:8003")
+EDGE_AGENT_POLL_MAX_ATTEMPTS = int(os.getenv("EDGE_AGENT_POLL_MAX_ATTEMPTS", "600"))
 UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "/app/uploads"))
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 DEMO_SAMPLES_DIR = resolve_demo_samples_dir(Path(__file__))
@@ -191,7 +192,7 @@ async def process_detection(task_id: str, file_path: Path, original_size: int) -
                 "[Task %s] Edge-agent task created: %s", task_id, edge_agent_task_id
             )
 
-            max_attempts = 120
+            max_attempts = EDGE_AGENT_POLL_MAX_ATTEMPTS
             for _ in range(max_attempts):
                 status_response = httpx.get(
                     f"{EDGE_AGENT_URL}/api/status/{edge_agent_task_id}",

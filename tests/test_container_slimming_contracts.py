@@ -7,6 +7,7 @@ COMPOSE = ROOT / "docker-compose.yml"
 EDGE_DOCKERFILE = ROOT / "edge-agent" / "Dockerfile"
 CENTRAL_DOCKERFILE = ROOT / "central-agent" / "Dockerfile"
 SVM_DOCKERFILE = ROOT / "svm-filter-service" / "Dockerfile"
+SVM_REQUIREMENTS = ROOT / "svm-filter-service" / "requirements.txt"
 LLM_DOCKERFILE = ROOT / "llm-service" / "Dockerfile"
 
 
@@ -46,7 +47,9 @@ def test_llm_service_dockerfile_uses_pinned_fetch_or_pinned_base_image():
     assert "COPY vendor/llama-server" not in text
     assert "LLAMA_SERVER_SHA256" in text
     assert "sha256sum -c" in text
-    assert 'cp -d "${LLAMA_DIR}"/*.so* /usr/local/lib/' in text
+    assert "libgomp1" in text
+    assert 'cp -a "${LLAMA_DIR}" /opt/llama' in text
+    assert 'ln -sf /opt/llama/llama-server /usr/local/bin/llama-server' in text
 
 
 def test_llm_service_readme_no_longer_requires_manual_vendor_seed():
@@ -64,8 +67,40 @@ def test_llm_service_lockfile_records_pinned_artifact():
     assert "sha256=" in text
 
 
+def test_llm_service_uses_current_keep_flag_in_runtime_docs_and_compose():
+    compose_text = COMPOSE.read_text(encoding="utf-8")
+    readme_text = (ROOT / "llm-service" / "README.md").read_text(encoding="utf-8")
+
+    assert "--keep 0" in compose_text
+    assert "--parallel 1" in compose_text
+    assert "--cache-ram 0" in compose_text
+    assert "--n-keep" not in compose_text
+    assert "--memory-f32" not in compose_text
+    assert "--keep 0" in readme_text
+    assert "--parallel 1" in readme_text
+    assert "--cache-ram 0" in readme_text
+    assert "--n-keep" not in readme_text
+    assert "--memory-f32" not in readme_text
+
+
 def test_edge_agent_dockerfile_omits_unused_packet_cli_tools():
     text = EDGE_DOCKERFILE.read_text(encoding="utf-8")
 
     assert "tshark" not in text
     assert "tcpdump" not in text
+
+
+def test_svm_filter_service_requirements_cover_runtime_logger_dependency():
+    text = SVM_REQUIREMENTS.read_text(encoding="utf-8")
+
+    assert "loguru" in text
+
+
+def test_edge_agent_main_uses_package_relative_imports():
+    text = (ROOT / "edge-agent" / "app" / "main.py").read_text(encoding="utf-8")
+
+    assert "from .central_reporter import CentralReporter" in text
+    assert "from .evidence_cache import EvidenceCache" in text
+    assert "from .flow_processor import FlowProcessor, Flow" in text
+    assert "from .report_mapper import build_event_package" in text
+    assert "from .traffic_tokenizer import TrafficTokenizer" in text

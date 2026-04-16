@@ -11,8 +11,6 @@ services:
     build:
       context: ./llm-service
       dockerfile: Dockerfile
-      args:
-        - LLAMA_CPP_VERSION=${LLAMA_CPP_VERSION:-b4000}
     image: tanwei-llm-service:latest
     container_name: tanwei-llm-service
     ports:
@@ -27,8 +25,9 @@ services:
       --n-gpu-layers 0
       --threads 2
       --batch-size 512
-      --n-keep 0
-      --memory-f32 0
+      --parallel 1
+      --keep 0
+      --cache-ram 0
     deploy:
       resources:
         limits:
@@ -51,6 +50,7 @@ services:
     build:
       context: ./svm-filter-service
       dockerfile: Dockerfile
+    image: tanwei-svm-filter-service:latest
     container_name: tanwei-svm-filter
     ports:
       - "8001:8001"
@@ -85,6 +85,7 @@ services:
     build:
       context: ./edge-agent
       dockerfile: Dockerfile
+    image: tanwei-edge-agent:latest
     container_name: tanwei-edge-agent
     ports:
       - "8002:8002"
@@ -130,6 +131,7 @@ services:
     build:
       context: ./edge-agent
       dockerfile: Dockerfile
+    image: tanwei-edge-agent:latest
     container_name: tanwei-edge-agent-edge2
     profiles: ["multi-edge"]
     ports:
@@ -176,6 +178,7 @@ services:
     build:
       context: ./edge-agent
       dockerfile: Dockerfile
+    image: tanwei-edge-agent:latest
     container_name: tanwei-edge-agent-edge3
     profiles: ["multi-edge"]
     ports:
@@ -222,9 +225,12 @@ services:
     build:
       context: .
       dockerfile: console/Dockerfile
+    image: tanwei-console:latest
     container_name: tanwei-console
     ports:
       - "3000:8000"
+    volumes:
+      - ./data/test_traffic/demo_show:/app/demo-samples:ro
     environment:
       - EDGE_AGENT_URL=http://edge-agent:8002
       - CENTRAL_AGENT_URL=http://central-agent:8003
@@ -257,6 +263,7 @@ services:
     build:
       context: ./central-agent
       dockerfile: Dockerfile
+    image: tanwei-central-agent:latest
     container_name: tanwei-central-agent
     ports:
       - "8003:8003"

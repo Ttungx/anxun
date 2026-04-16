@@ -176,8 +176,8 @@ class DemoSamplesApiTests(unittest.TestCase):
                 def json(self):
                     return self._payload
 
-            with patch.object(main.requests, "post", return_value=FakeResponse({"task_id": "agent-1"})), patch.object(
-                main.requests,
+            with patch.object(main.httpx, "post", return_value=FakeResponse({"task_id": "agent-1"})), patch.object(
+                main.httpx,
                 "get",
                 side_effect=[
                     FakeResponse({"stage": "completed"}),
@@ -223,8 +223,8 @@ class DemoSamplesApiTests(unittest.TestCase):
                 def json(self):
                     return self._payload
 
-            with patch.object(main.requests, "post", return_value=FakeResponse({"task_id": "agent-2"})), patch.object(
-                main.requests,
+            with patch.object(main.httpx, "post", return_value=FakeResponse({"task_id": "agent-2"})), patch.object(
+                main.httpx,
                 "get",
                 return_value=FakeResponse({"stage": "failed", "error": "boom"}),
             ), patch.object(main.asyncio, "sleep", new=fake_sleep), patch.object(
@@ -268,8 +268,8 @@ class DemoSamplesApiTests(unittest.TestCase):
                 def json(self):
                     return self._payload
 
-            with patch.object(main.requests, "post", return_value=FakeResponse({"task_id": "agent-timeout"})), patch.object(
-                main.requests,
+            with patch.object(main.httpx, "post", return_value=FakeResponse({"task_id": "agent-timeout"})), patch.object(
+                main.httpx,
                 "get",
                 return_value=FakeResponse({"stage": "llm_inference", "progress": 75, "message": "still running"}),
             ), patch.object(main.asyncio, "sleep", new=fake_sleep), patch.object(
@@ -281,6 +281,59 @@ class DemoSamplesApiTests(unittest.TestCase):
             self.assertEqual(main.tasks[task_id]["stage"], "failed")
             self.assertIn("timeout", main.tasks[task_id]["error"].lower())
             self.assertIn("超时", main.tasks[task_id]["message"])
+
+        import asyncio
+        asyncio.run(run_test())
+
+    def test_process_detection_allows_long_running_edge_agent_before_timeout(self):
+        async def run_test():
+            task_id = "task-long-running"
+            file_path = self.upload_dir / "demo_case.pcap"
+            file_path.write_bytes(b"payload")
+            main.initialize_task(task_id, "demo_case.pcap", len(b"payload"))
+
+            class FakeAioFile:
+                async def __aenter__(self):
+                    return self
+
+                async def __aexit__(self, exc_type, exc, tb):
+                    return False
+
+                async def read(self):
+                    return b"payload"
+
+            async def fake_sleep(*args, **kwargs):
+                return None
+
+            class FakeResponse:
+                def __init__(self, payload):
+                    self._payload = payload
+
+                def raise_for_status(self):
+                    return None
+
+                def json(self):
+                    return self._payload
+
+            running_responses = [
+                FakeResponse({"stage": "llm_inference", "progress": 75, "message": "still running"})
+                for _ in range(200)
+            ]
+
+            with patch.object(main.httpx, "post", return_value=FakeResponse({"task_id": "agent-slow"})), patch.object(
+                main.httpx,
+                "get",
+                side_effect=running_responses
+                + [
+                    FakeResponse({"stage": "completed"}),
+                    FakeResponse({"meta": {"task_id": task_id}}),
+                ],
+            ), patch.object(main.asyncio, "sleep", new=fake_sleep), patch.object(
+                main.aiofiles, "open", return_value=FakeAioFile()
+            ):
+                await main.process_detection(task_id, file_path, len(b"payload"))
+
+            self.assertEqual(main.tasks[task_id]["status"], "completed")
 
         import asyncio
         asyncio.run(run_test())

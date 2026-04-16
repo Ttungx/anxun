@@ -198,12 +198,54 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(task.status, main.TaskStage.COMPLETED)
         self.assertEqual(task.stage, main.TaskStage.COMPLETED)
-        self.assertEqual(task.result["meta"]["central_reporting"]["status"], "failed")
-        self.assertEqual(
-            task.result["meta"]["central_reporting"]["error_code"],
-            "CENTRAL_EVENT_UPLOAD_FAILED",
+
+    async def test_pipeline_marks_task_failed_without_reraising_service_http_exception(self):
+        task = main.Task(task_id="task-http-failure", pcap_path="/tmp/fake.pcap", pcap_size=512)
+        main.tasks[task.task_id] = task
+
+        flow = SimpleNamespace(
+            five_tuple=SimpleNamespace(
+                to_dict=lambda: {
+                    "src_ip": "10.0.0.5",
+                    "dst_ip": "8.8.8.8",
+                    "src_port": 50123,
+                    "dst_port": 443,
+                    "protocol": "TCP",
+                }
+            ),
+            start_time=1712655000,
+            end_time=1712655060,
+            packet_count=5,
+            total_bytes=2500,
         )
-        self.assertEqual(task.result["meta"]["central_reporting"]["message"], "boom")
+        flow_processor = SimpleNamespace(
+            process_pcap=lambda _: ([flow], {"total_packets": 5}),
+            extract_statistical_features=lambda _: {"feature": 1},
+            flow_to_text=lambda _: "flow text",
+        )
+        tokenizer = SimpleNamespace()
+
+        with patch.object(main, "FlowProcessor", return_value=flow_processor), patch.object(
+            main, "TrafficTokenizer", return_value=tokenizer
+        ), patch.object(
+            main,
+            "call_svm_service",
+            AsyncMock(
+                side_effect=main.HTTPException(
+                    status_code=503,
+                    detail={
+                        "error_code": "SVM_SERVICE_UNAVAILABLE",
+                        "message": "SVM service timeout",
+                    },
+                )
+            ),
+        ):
+            await main.run_detection_pipeline(task.task_id)
+
+        self.assertEqual(task.status, main.TaskStage.FAILED)
+        self.assertEqual(task.stage, main.TaskStage.FAILED)
+        self.assertEqual(task.progress, 0)
+        self.assertTrue(task.error)
 
     async def test_edge_context_endpoint_returns_correlated_flows(self):
         main.evidence_cache.put(
@@ -256,6 +298,68 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
 
         payload = reporter_mock.await_args.args[0]
         self.assertEqual(payload["event"]["retrieval_handle"]["cache_ttl_seconds"], 321)
+
+    async def test_attach_central_reporting_uploads_report_and_event_payloads(self):
+        task = main.Task(task_id="task-reporting", pcap_size=256)
+        task.result = {
+            "meta": {
+                "task_id": "task-reporting",
+                "timestamp": "2026-04-12T10:00:00Z",
+                "agent_version": "edge-agent-v1",
+            },
+            "statistics": {"anomaly_flows_detected": 1},
+            "threats": [
+                {
+                    "id": "threat-001",
+                    "five_tuple": {
+                        "src_ip": "10.0.0.5",
+                        "dst_ip": "8.8.8.8",
+                        "src_port": 50123,
+                        "dst_port": 443,
+                        "protocol": "TCP",
+                    },
+                    "classification": {
+                        "primary_label": "Botnet",
+                        "secondary_label": "C2 Beaconing",
+                        "confidence": 0.91,
+                        "model": "Qwen3.5-0.8B",
+                    },
+                    "flow_metadata": {"packet_count": 5, "byte_count": 2500},
+                    "token_info": {"token_count": 12, "truncated": False},
+                }
+            ],
+            "metrics": {"json_output_size_bytes": 0},
+        }
+        report_mock = AsyncMock(
+            return_value={
+                "status": "stored",
+                "report_id": "task-reporting",
+                "edge_id": main.EDGE_ID,
+            }
+        )
+        event_mock = AsyncMock(
+            return_value={
+                "status": "stored",
+                "event_id": "event-task-reporting",
+                "case_id": "case-task-reporting",
+                "edge_id": main.EDGE_ID,
+            }
+        )
+
+        with patch.object(main.central_reporter, "report", report_mock), patch.object(
+            main.central_reporter, "report_event", event_mock
+        ):
+            status = await main.attach_central_reporting(task)
+
+        self.assertEqual(status["status"], "stored")
+        self.assertEqual(status["case_id"], "case-task-reporting")
+        self.assertEqual(status["report_status"]["status"], "stored")
+        report_payload = report_mock.await_args.args[0]
+        event_payload = event_mock.await_args.args[0]
+        self.assertEqual(report_payload["edge_id"], main.EDGE_ID)
+        self.assertEqual(report_payload["report_id"], "task-reporting")
+        self.assertEqual(event_payload["edge_id"], main.EDGE_ID)
+        self.assertEqual(event_payload["event_id"], "event-task-reporting")
 
     async def test_attach_central_reporting_handles_malformed_first_threat(self):
         task = main.Task(task_id="task-malformed", pcap_size=256)

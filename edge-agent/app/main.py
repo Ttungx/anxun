@@ -28,11 +28,11 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from loguru import logger
 
-from central_reporter import CentralReporter
-from evidence_cache import EvidenceCache
-from flow_processor import FlowProcessor, Flow
-from report_mapper import build_event_package
-from traffic_tokenizer import TrafficTokenizer
+from .central_reporter import CentralReporter
+from .evidence_cache import EvidenceCache
+from .flow_processor import FlowProcessor, Flow
+from .report_mapper import build_edge_report_payload, build_event_package
+from .traffic_tokenizer import TrafficTokenizer
 
 
 # ============================================================
@@ -357,6 +357,23 @@ async def attach_central_reporting(task: Task) -> dict[str, Any]:
         evidence_id=evidence_id,
     )
 
+    report_payload = build_edge_report_payload(
+        task.result,
+        edge_id=EDGE_ID,
+        max_time_window=MAX_TIME_WINDOW,
+        max_packet_count=MAX_PACKET_COUNT,
+        max_token_length=MAX_TOKEN_LENGTH,
+    )
+
+    try:
+        report_status = await central_reporter.report(report_payload)
+    except Exception as exc:
+        report_status = {
+            "status": "failed",
+            "error_code": "CENTRAL_REPORT_UPLOAD_FAILED",
+            "message": str(exc),
+        }
+
     try:
         status = await central_reporter.report_event(event_package)
     except Exception as exc:
@@ -368,6 +385,7 @@ async def attach_central_reporting(task: Task) -> dict[str, Any]:
 
     if not status.get("event_id"):
         status["event_id"] = event_id
+    status["report_status"] = report_status
     status["evidence_id"] = evidence_id
     meta["central_reporting"] = status
     refresh_result_metrics(task.result, task.pcap_size)
@@ -645,14 +663,16 @@ async def run_detection_pipeline(task_id: str):
 
         logger.info(f"[Task {task_id}] Detection complete: {len(threats)} threats found")
 
-    except HTTPException:
-        # 已经处理的 HTTP 异常
+    except HTTPException as exc:
+        # 后台任务不能继续向 ASGI 层抛出 HTTPException，否则会导致
+        # "response already started" 并让 console 永远轮询不到终态。
         task.status = TaskStage.FAILED
         task.stage = TaskStage.FAILED
         task.progress = 0
-        task.error = "Service unavailable"
+        detail = exc.detail if isinstance(exc.detail, dict) else {}
+        task.error = str(detail.get("message") or exc.detail or "Service unavailable")
+        task.message = "检测失败"
         task.updated_at = time.time()
-        raise
 
     except Exception as e:
         logger.exception(f"[Task {task_id}] Detection failed: {e}")
@@ -660,6 +680,7 @@ async def run_detection_pipeline(task_id: str):
         task.stage = TaskStage.FAILED
         task.progress = 0
         task.error = str(e)
+        task.message = "检测失败"
         task.updated_at = time.time()
 
 
