@@ -1,6 +1,6 @@
 # Tanwei Agents Index
 
-> Last synced: 2026-04-15  
+> Last synced: 2026-04-16  
 > Scope: `console + edge-agent + central-agent` repository
 
 ## 1. 当前项目变更基线
@@ -15,6 +15,11 @@
   - 多 Edge 验证与治理闭环（WP-9）
   - central 跨 Edge 关联增强（WP-10）：`correlation_summary` 含 `cross_edge_signals`、`time_window`
   - console 多 Edge 控制面增强（WP-11）：`edge_ids` 筛选的 `analyze_network`、跨 Edge 案件展示
+- edge-agent 新增 `central_reporter.py`（异步上报客户端）、`report_mapper.py`（结构化事件包构建）、`evidence_cache.py`（TTL 证据缓存 + 四级检索：summary_plus / evidence_plus / correlated_flows / raw_window）
+- central-agent 新增 `review_loop.py`（案件四阶段审查：ingest -> triage -> investigation -> resolution）、`edge_client.py`（central-to-edge 回拉 context + action dispatch）
+- console 新增多 Edge 控制面增强：edge_ids 筛选的 analyze_network、跨 Edge 案例展示
+- SVM 特征向量 32 维六类特征工程规范已落地（`docs/references/dataset-feature-engineering.md`）
+- 依赖瘦身完成：edge-agent 无 PyTorch/TensorFlow，central-agent 仅 FastAPI + pydantic + httpx
 - 当前无待处理技术债务。
 
 ## 2. 默认协作闭环
@@ -47,15 +52,17 @@
 | `docker-expert` | Dockerfile/compose/部署 wiring | 业务逻辑实现 |
 | `evaluator-agent` | 独立验收与证据审查 | 验收阶段改实现 |
 | `doc-gardener` | 文档、计划、harness 一致性治理 | 脱离代码现实的架构发明 |
+| `competition-doc-generator` | 竞赛文档生成（白皮书、申报书、答辩讲稿） | 生产代码实现 |
 
 说明：`example-demo-agent` 仅用于范式示例，不承担生产 ownership。
 
-## 4. 当前责任映射（第一阶段收口后）
+## 4. 当前责任映射（Phase 2 完成后）
 
-- 第一阶段服务实现已完成，当前主责任转向治理与防漂移：
+- Phase 2 多 Edge 协同已完成，当前主责任转向持续优化与竞赛准备：
   - 文档与计划生命周期：`doc-gardener`
   - 契约自动校验维护：`central-agent-engineer` + `edge-agent-engineer`
   - 独立验收：`evaluator-agent`
+  - 竞赛文档生成：`competition-doc-generator`
 
 ## 5. 维护触发条件
 

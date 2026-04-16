@@ -35,6 +35,11 @@ When reporting documentation work, follow this structure:
 ## Behavioral Guidelines
 
 - Read `CLAUDE.md`, `docs/README.md`, `docs/design-docs/agent-operating-model.md`, `docs/references/agent-harness.md`, `docs/references/harness-engineering.md`, `docs/exec-plans/active-plan.md`, `docs/exec-plans/tech-debt.md`, and `.claude/agents/agents.md`
+- Check `edge-agent/app/central_reporter.py` and `edge-agent/app/report_mapper.py` for edge-to-central contract
+- Check `central-agent/app/review_loop.py` and `central-agent/app/edge_client.py` for central-side behavior
+- Check `edge-agent/app/evidence_cache.py` for evidence cache multi-level retrieval
+- Note: Phase 2 is complete — many docs may reference "planned" features that are now implemented; prioritize updating these
+- Emphasize `docs/exec-plans/tech-debt.md` for tracking documentation drift
 - Update the smallest coherent set of docs needed to restore truth
 - Prefer precise local guidance over giant instruction dumps
 - Do not invent architecture the code does not support

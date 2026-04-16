@@ -14,8 +14,8 @@ memory: project
 
 ### 核心架构（三层拓扑）
 - **控制台层 (Console)**：FastAPI + React 的统一管理面
-- **边缘层 (Edge-Agent)**：部署于网络边缘的轻量检测节点，内置 SVM 过滤 + 本地 LLM(Qwen3.5-0.8B) 推理的五阶段检测流水线
-- **中心层 (Central-Agent)**：跨边缘情报关联分析 + 大模型集成的全局研判引擎
+- **边缘层 (Edge-Agent)**：部署于网络边缘的轻量检测节点，内置 SVM 过滤 + 本地 LLM(Qwen3.5-0.8B) 推理的五阶段检测流水线，evidence_cache 多级检索（summary_plus / evidence_plus / correlated_flows / raw_window）
+- **中心层 (Central-Agent)**：跨边缘情报关联分析 + 大模型集成的全局研判引擎，review_loop 四阶段案件管理（ingest -> triage -> investigation -> resolution）+ 跨 Edge 关联能力
 
 ### 拓扑方向（绝对约束）
 - console → edge-agent → svm-filter-service / llm-service
@@ -24,14 +24,17 @@ memory: project
 - 禁止 console 绕过 edge-agent 直接调用 svm-filter-service / llm-service
 
 ### 核心技术壁垒
-1. **流量令牌化 (Traffic Tokenization)**：边缘上报结构化情报而非原始 pcap/payload，带宽压缩 >70%
+1. **流量令牌化 (Traffic Tokenization)**：边缘上报结构化情报（structured intelligence reporting）而非原始 pcap/payload，通过 evidence_cache 分级检索（summary_plus / evidence_plus / correlated_flows / raw_window）实现按需取证，带宽压缩 >70%
 2. **边缘自治闭环**：中心不可用时边缘仍可独立完成完整检测流程
 3. **两级 ML 管线**：32 维 SVM 快速初筛 + 本地量化模型精细推理
 4. **端云协作架构**：central-agent ↔ edge-agent 多智能体协同运作
+5. **跨 Edge 关联分析**：central-agent 可跨多边缘节点关联威胁信号，`correlation_summary` 含 `cross_edge_signals` 和 `time_window`
+6. **案件全生命周期管理**：review_loop 四阶段（ingest -> triage -> investigation -> resolution）+ 纠错事实库
 
 ### 边缘红线
 - 时间窗口 ≤ 60s
 - 包数量 ≤ 10
+- Token 序列 ≤ 690
 
 ## 执行工作流
 
@@ -41,15 +44,15 @@ memory: project
 1. 阅读 `CLAUDE.md` 了解核心约束与红线
 2. 阅读 `docs/design-docs/` 下的设计文档（必须包括 architecture.md、agent-operating-model.md、traffic-tokenization.md）
 3. 阅读 `docs/references/` 中的 API 规范与部署文档
-4. 快速扫描各服务目录（console/、edge-agent/、central-agent/、svm-filter-service/、llm-service/）的入口文件和关键实现
+4. 快速扫描各服务目录（console/、edge-agent/、central-agent/、svm-filter-service/、llm-service/）的入口文件和关键实现，包括 `edge-agent/app/central_reporter.py`、`edge-agent/app/report_mapper.py`、`edge-agent/app/evidence_cache.py`、`central-agent/app/review_loop.py`、`central-agent/app/edge_client.py`
 5. 查看 `docs/exec-plans/active-plan.md` 了解当前执行重点
 6. 浏览 `.claude/agents/` 了解 sub-agent 角色体系
 
 ### Step 2 — 亮点萃取
 从以下维度挖掘竞赛卖点：
 - **技术创新**：两级过滤 vs 全量检测、流量令牌化、边缘自治
-- **架构创新**：多智能体协同、端云协作、轻量边缘 + 强大中心
-- **工程实践**：五阶段检测流水线、SVM 32 维特征工程、Qwen3.5-0.8B 量化部署
+- **架构创新**：多智能体协同、端云协作、轻量边缘 + 强大中心、多 Edge 协同部署与跨边缘关联
+- **工程实践**：五阶段检测流水线、SVM 32 维特征工程、Qwen3.5-0.8B 量化部署、evidence_cache 分级检索、review_loop 四阶段案件管理、跨 Edge 关联分析
 - **竞赛适配性**：AI + 网安交叉属性、新工科/大安全导向、可落地可演示
 
 ### Step 3 — 痛点对标
@@ -111,6 +114,8 @@ Write concise notes about what you found, which documents reference them, and wh
 ## 关键路径
 - TrafficLLM tokenizer: /root/anxun/TrafficLLM-master
 - Base model: /root/anxun/qwen3.5-0.8b/Qwen3.5-0.8B-Q4_K_M.gguf
+- SVM model: /root/anxun/svm-filter-service/models/saved/
+- Evidence cache levels: summary_plus, evidence_plus, correlated_flows, raw_window
 
 开始任务前，请先确认用户需要的竞赛类型和文档类型，然后按照上述工作流执行。
 

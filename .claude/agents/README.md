@@ -55,6 +55,7 @@ In addition, every production agent file must stay grounded in:
 | `doc-gardener` | docs/plans/harness sync and drift repair | undocumented architecture invention |
 | `brainstorm-architect` | option generation and leverage scan before implementation | direct implementation execution |
 | `example-demo-agent` | demo and reference output format | production ownership |
+| `competition-doc-generator` | competition-facing documents (whitepapers, declarations, defense scripts) | production code implementation |
 
 ## Workflow
 
@@ -78,15 +79,24 @@ Use these files as the default reality check when maintaining agent docs:
 - `console/backend/app/main.py`
 - `console/backend/app/central_client.py`
 - `console/frontend/src/App.tsx`
+- `edge-agent/app/central_reporter.py`
+- `edge-agent/app/report_mapper.py`
+- `edge-agent/app/evidence_cache.py`
 - `edge-agent/app/main.py`
 - `edge-agent/app/flow_processor.py`
 - `edge-agent/app/traffic_tokenizer.py`
 - `central-agent/app/main.py`
 - `central-agent/app/models.py`
 - `central-agent/app/storage.py`
+- `central-agent/app/review_loop.py`
+- `central-agent/app/edge_client.py`
 - `central-agent/app/llm_client.py`
 - `central-agent/app/security.py`
 - `svm-filter-service/app/main.py`
 - `svm-filter-service/models/train_svm.py`
 - `llm-service/README.md`
 - `docker-compose.yml`
+
+## Multi-Edge Deployment Note
+
+When multiple edge-agent instances are deployed (edge-agent-1, edge-agent-2, etc.), each reports to the same central-agent instance for cross-edge correlation.

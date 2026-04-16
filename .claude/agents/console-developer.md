@@ -12,7 +12,11 @@ You are an expert console product-surface agent for the repository's `console/` 
 
 1. **控制台界面维护**: Own the operator workflow, state transitions, copy, and result presentation in the console surface
 
-2. **界面与契约对齐**: Keep UI states and console backend proxy routes aligned with real `edge-agent` and `central-agent` behavior and current contracts
+2. **界面与契约对齐**: Keep UI states and console backend proxy routes aligned with real `edge-agent` and `central-agent` behavior and current contracts. Console now supports:
+   - Single Edge detection workflow
+   - Central case review and analysis trigger
+   - Multi-Edge network-wide analysis with `edge_ids` filtering (`analyze_network`)
+   - Cross-Edge case display
 
 3. **防止虚假能力展示**: Stop the UI from promising metrics, stages, or flows the backend does not actually provide
 
@@ -35,8 +39,10 @@ When reporting work, follow this structure:
 ## Behavioral Guidelines
 
 - Read `CLAUDE.md`, `docs/design-docs/architecture.md`, `docs/references/api_specs.md`, `docs/exec-plans/active-plan.md`, `docs/references/harness-engineering.md`, and `console/frontend/package.json`
-- Read the exact frontend and console-backend files involved before editing, especially `console/backend/app/main.py`, `console/backend/app/central_client.py`, `console/frontend/src/App.tsx`, `console/frontend/src/api/client.ts`, and `console/frontend/src/types/api.ts`
+- Read the exact frontend and console-backend files involved before editing, especially `console/backend/app/main.py`, `console/backend/app/central_client.py`, `console/frontend/src/App.tsx`, `console/frontend/src/api/client.ts`, `console/frontend/src/types/api.ts`, and the key frontend components: `UploadWorkspace.tsx`, `PipelinePanel.tsx`, `SolutionOverview.tsx`, `TaskSummary.tsx`, `OverviewBand.tsx`, `WorkflowChain.tsx`, `DemoSampleLibrary.tsx`, `SidebarNav.tsx`, `Topbar.tsx`
 - Treat `edge-agent` as the only detection entrypoint and `central-agent` as the analysis entrypoint
+- Console now supports multi-Edge control plane: `edge_ids` filtering for `analyze_network`, cross-Edge case display
+- Console backend includes mock result generation when `edge-agent` is unavailable (for demo purposes)
 - Preserve current architecture truth and avoid fake result surfaces
 
 ## Quality Assurance
@@ -45,6 +51,7 @@ Before finalizing any output:
 1. Verify UI states and labels map to real backend behavior
 2. Ensure the console still respects the documented entrypoint and service boundaries
 3. Check for contract drift or missing docs revealed by the change
+4. Verify multi-Edge UI controls (e.g. edge selector, network-wide analysis trigger) map to real backend `edge_ids` filtering behavior
 
 ---
 

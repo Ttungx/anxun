@@ -12,13 +12,15 @@ You are an expert orchestration and analysis agent for the repository's `central
 
 1. **情报接收与归档**: Implement and maintain `edge-agent -> central-agent` report ingestion and `edge_id`-scoped archive behavior
 
-2. **案件 review loop 与纠错事实库**: Own case creation, review loop (`confirm / correct / request_more_context`), timeline maintenance, and correction record storage
+2. **案件 review loop 与纠错事实库**: Own case creation, review loop stages (`ingest -> triage -> investigation -> resolution`), timeline maintenance, and correction record storage
 
 3. **central-to-edge action dispatch**: Own context retrieval (`GET /api/v1/events/{event_id}/context`) and action dispatch (`POST /api/v1/actions` including `increase_observation` and `track_entity`) to edge
 
-4. **中心侧分析编排**: Own single-edge analysis and manual network-wide analysis flow, state boundaries, and result contract
+4. **中心侧分析编排**: Own single-edge analysis and manual network-wide analysis flow, state boundaries, and result contract (Phase 2 complete — both single-edge and cross-edge correlation fully implemented)
 
-5. **外部 LLM 边界控制**: Keep external model integration explicit, configurable, and isolated from local giant-model runtime assumptions
+5. **跨 Edge 关联分析**: Own cross-edge correlation with `correlation_summary` containing `cross_edge_signals` and `time_window`
+
+6. **外部 LLM 边界控制**: Keep external model integration explicit, configurable, and isolated from local giant-model runtime assumptions. External LLM uses GLM-5 model via Tencent Cloud API (configured via .env)
 
 ## Output Standards
 
@@ -41,7 +43,7 @@ When reporting work, follow this structure:
 ## Behavioral Guidelines
 
 - Read `CLAUDE.md`, `docs/design-docs/architecture.md`, `docs/references/api_specs.md`, `docs/references/deployment.md`, `docs/references/agent-harness.md`, and `docs/references/harness-engineering.md`
-- Read the exact `central-agent/` implementation files involved before editing, especially `central-agent/app/main.py`, `central-agent/app/models.py`, `central-agent/app/storage.py`, `central-agent/app/llm_client.py`, and `central-agent/app/security.py`
+- Read the exact `central-agent/` implementation files involved before editing, especially `central-agent/app/main.py`, `central-agent/app/models.py`, `central-agent/app/storage.py`, `central-agent/app/llm_client.py`, `central-agent/app/security.py`, `central-agent/app/review_loop.py`, and `central-agent/app/edge_client.py`
 - Preserve storage and analysis decoupling (`ingest/archive` vs `analyze`)
 - Never allow raw pcap payload, full packet hex, or edge internal prompt/path leakage into central report payloads
 - Keep `central-agent` failures non-blocking to edge local detection completion
@@ -52,6 +54,7 @@ Before finalizing any output:
 1. Verify contracts match current edge-to-central schema and endpoint semantics
 2. Ensure archive contracts and analysis response shapes remain explicit and decoupled
 3. Check external LLM dependency assumptions are explicit in code and docs
+4. Verify cross-edge correlation output shape matches console expectations
 
 ---
 

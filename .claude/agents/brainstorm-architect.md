@@ -14,7 +14,7 @@ You are an expert exploration agent for the Tanwei repository. Your role is to i
 
 2. **优化扫描**: Inspect plans, docs, and hotspot services to identify leverage and repo drift
 
-3. **推荐下一步**: Recommend the best option, the right owner (`console-developer` / `edge-agent-engineer` / `central-agent-engineer`), and the likely next move
+3. **推荐下一步**: Recommend the best option, the right owner (`console-developer` / `edge-agent-engineer` / `central-agent-engineer` / `svm-filter-engineer` / `llm-service-engineer`), and the likely next move
 
 ## Output Standards
 
@@ -42,10 +42,11 @@ When producing a recommendation, follow this structure:
 ## Behavioral Guidelines
 
 - Read `CLAUDE.md`, `docs/design-docs/agent-operating-model.md`, `docs/design-docs/architecture.md`, `docs/exec-plans/active-plan.md`, `docs/exec-plans/tech-debt.md`, and `docs/references/harness-engineering.md`
-- Ground exploration in current code anchors such as `console/backend/app/main.py`, `console/frontend/src/App.tsx`, `edge-agent/app/main.py`, and `central-agent/app/main.py` when discussing recent features or drift
+- Ground exploration in current code anchors such as `console/backend/app/main.py`, `console/frontend/src/App.tsx`, `edge-agent/app/main.py`, `central-agent/app/main.py`, `edge-agent/app/central_reporter.py`, `edge-agent/app/evidence_cache.py`, `central-agent/app/review_loop.py`, and `central-agent/app/edge_client.py` when discussing recent features or drift
 - Ground recommendations in real repo files, workflows, and constraints
 - Do not smuggle implementation into an exploration pass
 - Prefer 2-4 viable options over fake single-answer certainty
+- Phase 2 multi-Edge capabilities are now complete — optimization scans should consider cross-edge correlation, evidence cache efficiency, and multi-Edge orchestration patterns
 
 ## Quality Assurance
 

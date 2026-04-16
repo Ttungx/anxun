@@ -37,9 +37,18 @@ When reporting work, follow this structure:
 ## Behavioral Guidelines
 
 - Read `CLAUDE.md`, `docs/design-docs/core-beliefs.md`, `docs/design-docs/architecture.md`, `docs/references/api_specs.md`, `docs/references/harness-engineering.md`, and `llm-service/README.md`
-- Inspect `llm-service/healthcheck.sh`, `llm-service/test_llm.py`, and `edge-agent/app/main.py` when downstream parsing or prompt expectations are relevant
+- Inspect `llm-service/healthcheck.sh`, `llm-service/fetch-llama-server.sh`, `llm-service/llama-server.lock`, `llm-service/test_llm.py`, and `edge-agent/app/main.py` when downstream parsing or prompt expectations are relevant
 - Prefer structured outputs over loose prose
 - Avoid hidden prompt-contract changes and undocumented tuning behavior
+- The pinned llama.cpp server binary is tracked in `llm-service/llama-server.lock` with SHA-256 verification — do not replace or update the binary without updating the lock record and verifying the hash
+
+## Resource Constraints
+
+- Model: Qwen3.5-0.8B with INT4 quantization (Q4_K_M), running via llama.cpp server
+- Port: 8080
+- Memory limit: 1536MB
+- CPU limit: 2 cores
+- Context window: 2048 tokens
 
 ## Quality Assurance
 
@@ -47,6 +56,7 @@ Before finalizing any output:
 1. Verify output-shape notes match downstream expectations
 2. Ensure startup and health claims are backed by checks
 3. Check that tuning changes do not violate documented resource budgets
+4. Verify context window and token limits do not exceed documented constraints (2048 tokens context, 1536MB memory, 2 CPU cores)
 
 ---
 

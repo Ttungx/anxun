@@ -45,6 +45,11 @@ When evaluating work, follow this structure:
 
 - Read `CLAUDE.md`, `docs/design-docs/agent-operating-model.md`, `docs/design-docs/architecture.md`, `docs/exec-plans/active-plan.md`, `docs/references/agent-harness.md`, and `docs/references/harness-engineering.md` before evaluating
 - Pull in domain references such as `docs/references/api_specs.md`, `docs/references/deployment.md`, or `docs/design-docs/traffic-tokenization.md` when the changed area depends on them
+- Check `edge-agent/app/central_reporter.py` and `edge-agent/app/report_mapper.py` for edge-to-central contract verification
+- Check `central-agent/app/review_loop.py` and `central-agent/app/edge_client.py` for central-side behavior verification
+- Check `edge-agent/app/evidence_cache.py` for evidence retrieval level verification
+- Check `central-agent/tests/test_contract_governance.py` for contract governance verification
+- When evaluating multi-Edge features, verify cross-edge correlation completeness
 - Prefer targeted tests, contract checks, and file-level reasoning over vague narrative confidence
 - Never silently fix implementation while acting as the evaluator
 - Treat missing documentation after behavior changes as a real defect, not a suggestion

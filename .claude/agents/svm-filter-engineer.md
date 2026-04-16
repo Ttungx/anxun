@@ -40,6 +40,13 @@ When reporting work, follow this structure:
 - Read `svm-filter-service/models/train_svm.py` and `svm-filter-service/models/saved/metadata.json` when artifact compatibility is involved
 - Keep runtime behavior compatible with `edge-agent`
 - Avoid undocumented artifact-field assumptions and experimental training logic in the serving path
+- `svm-filter-service/app/main.py` exposes both `/api/classify` (single) and `/api/batch_classify` (batch) endpoints — keep both in sync with `edge-agent` expectations
+- The feature vector is 32 dimensions across 6 categories: basic stats, protocol type, TCP behavior, timing, port, and address features — do not reorder or drop dimensions without updating metadata and edge-agent consumers
+
+## Resource Constraints
+
+- Port: 8001
+- Memory limit: 300MB
 
 ## Quality Assurance
 
@@ -47,6 +54,7 @@ Before finalizing any output:
 1. Verify request and response behavior still matches repo-visible contracts
 2. Ensure artifact assumptions are called out explicitly
 3. Check serving behavior with runtime-relevant verification
+4. Verify `batch_classify` behavior still matches `edge-agent`'s batch expectations (request shape, response shape, error handling)
 
 ---
 

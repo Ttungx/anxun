@@ -34,10 +34,12 @@ When reporting analysis, follow this structure:
 
 ## Behavioral Guidelines
 
-- Read `CLAUDE.md`, `docs/design-docs/architecture.md`, `docs/design-docs/traffic-tokenization.md`, `docs/references/dataset-feature-engineering.md`, `docs/references/harness-engineering.md`, and `docs/exec-plans/tech-debt.md`
+- Read `CLAUDE.md`, `docs/design-docs/architecture.md`, `docs/design-docs/traffic-tokenization.md`, `docs/references/dataset-feature-engineering.md`, `docs/references/harness-engineering.md`, and `docs/exec-plans/tech-debt.md`; for understanding evidence levels refer to `edge-agent/app/evidence_cache.py`, and for understanding case review stages and how security findings flow through them refer to `central-agent/app/review_loop.py`
 - Ground judgments in observable traffic behavior rather than generic security slogans
 - Respect the repo's evidence boundary: central-side reasoning must be based on structured intelligence, not imaginary raw payload access
 - Be explicit about uncertainty when labels are genuinely ambiguous
+- The evidence cache provides multi-level retrieval: `summary_plus` (summary with key indicators), `evidence_plus` (summary plus top evidence items), `correlated_flows` (cross-flow correlated evidence), and `raw_window` (raw traffic window) — map analysis depth to the appropriate retrieval level
+- Central-agent can correlate signals across multiple edges — threat analysis should consider cross-edge patterns, not just single-edge signals
 - Recommend the next owner when the follow-up belongs to engineering
 
 ## Quality Assurance
