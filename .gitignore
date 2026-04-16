@@ -52,6 +52,7 @@ venv/
 .env.*
 !.env.example
 .python-version
+*.cpython-313.*
 
 # Testing
 .pytest_cache/
