@@ -23,7 +23,6 @@ export function ResultArchive({
     return (
       <section className={styles.card}>
         <header className={styles.header}>
-          <span className={styles.eyebrow}>RESULT ARCHIVE</span>
           <h2>结果归档</h2>
         </header>
         <div className={styles.emptyState}>
@@ -46,7 +45,6 @@ export function ResultArchive({
     <section className={styles.card}>
       <header className={styles.header}>
         <div>
-          <span className={styles.eyebrow}>RESULT ARCHIVE</span>
           <h2>结果归档</h2>
         </div>
         <div className={styles.summaryPill}>
@@ -57,7 +55,6 @@ export function ResultArchive({
 
       <section className={styles.summarySection} aria-label="归档总览">
         <div className={styles.sectionHeading}>
-          <span className={styles.sectionEyebrow}>ARCHIVE SUMMARY</span>
           <h3>归档总览</h3>
         </div>
 
@@ -94,7 +91,6 @@ export function ResultArchive({
 
       <section className={styles.summarySection} aria-label="中心上报">
         <div className={styles.sectionHeading}>
-          <span className={styles.sectionEyebrow}>CENTRAL REPORTING</span>
           <h3>中心上报</h3>
         </div>
 
@@ -123,7 +119,6 @@ export function ResultArchive({
 
       <section className={styles.summarySection} aria-label="历史报告">
         <div className={styles.sectionHeading}>
-          <span className={styles.sectionEyebrow}>REPORT HISTORY</span>
           <h3>历史报告</h3>
         </div>
 
@@ -174,7 +169,6 @@ export function ResultArchive({
 
       <section className={styles.threatSection} aria-label="威胁证据">
         <div className={styles.sectionHeading}>
-          <span className={styles.sectionEyebrow}>THREAT EVIDENCE</span>
           <h3>威胁证据</h3>
         </div>
 

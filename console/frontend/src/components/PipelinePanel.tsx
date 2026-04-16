@@ -24,7 +24,6 @@ export function PipelinePanel({ stage, progress, message }: PipelinePanelProps) 
     <section className={styles.card}>
       <div className={styles.header}>
         <div>
-          <span className={styles.eyebrow}>PIPELINE TRACE</span>
           <h3>{activeStage.label}</h3>
         </div>
         <div className={styles.headerMeta}>

@@ -10,14 +10,13 @@ export function SolutionOverview({ viewModel }: SolutionOverviewProps) {
     <section className={styles.section} aria-labelledby="solution-overview-title">
       <header className={styles.hero}>
         <div>
-          <span className={styles.eyebrow}>SYSTEM NARRATIVE</span>
           <h2 id="solution-overview-title" className={styles.title}>方案概览</h2>
           <p className={styles.lead}>
             以边缘侧预筛为入口，把抓包样本转为可解释的威胁档案，并把量化结果直接映射到工作台。
           </p>
         </div>
         <p className={styles.pipelineLine}>
-          Pcap -&gt; Flow Reconstruction -&gt; SVM Filtering -&gt; LLM Inference -&gt; Threat Archive
+          Pcap → 流重组 → SVM 初筛 → LLM 推理 → 威胁归档
         </p>
       </header>
 

@@ -75,7 +75,6 @@ export function CaseReviewPanel({
   return (
     <section aria-label="case review panel">
       <div>
-        <span>Case Review</span>
         <h3>案件复核</h3>
       </div>
 

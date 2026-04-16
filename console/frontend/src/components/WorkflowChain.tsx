@@ -24,7 +24,6 @@ export function WorkflowChain({ items, activeStage }: WorkflowChainProps) {
   return (
     <section className={styles.panel} aria-label="workflow-panel" data-stage={activeStage}>
       <div className={styles.panelHeader}>
-        <span className={styles.panelEyebrow}>Stage Filtering</span>
         <h3>检测链路</h3>
       </div>
 

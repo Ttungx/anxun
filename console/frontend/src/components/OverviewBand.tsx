@@ -10,7 +10,6 @@ export function OverviewBand({ viewModel }: OverviewBandProps) {
     <section className={styles.overviewBand} aria-labelledby="overview-band-title">
       <div className={styles.overviewHero}>
         <div className={styles.sectionIntro}>
-          <span className={styles.sectionEyebrow}>Four-container Detection Flow</span>
           <h2 id="overview-band-title" className={styles.sectionTitle}>总览概况</h2>
           <p className={styles.sectionLead}>
             pcap 样本进入边缘侧后，先完成流重组和 SVM 预筛，再把异常候选交给 LLM 研判，并把压降收益写入威胁归档。
@@ -30,7 +29,6 @@ export function OverviewBand({ viewModel }: OverviewBandProps) {
       <div className={styles.overviewGrid}>
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
-            <span className={styles.panelEyebrow}>Four-container Flow</span>
             <h3>架构骨架</h3>
           </div>
           <div className={styles.stackList}>
@@ -45,7 +43,6 @@ export function OverviewBand({ viewModel }: OverviewBandProps) {
 
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
-            <span className={styles.panelEyebrow}>Detection Roles</span>
             <h3>系统角色</h3>
           </div>
           <div className={styles.stackList}>

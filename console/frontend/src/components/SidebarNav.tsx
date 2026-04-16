@@ -18,7 +18,6 @@ export function SidebarNav({ activeSection, onSelectSection, statusLabel }: Side
   return (
     <aside className={styles.sidebar}>
       <div className={styles.brandBlock}>
-        <span className={styles.brandEyebrow}>CONSOLE CONTROL PLANE</span>
         <h1 className={styles.brandTitle}>探微控制台</h1>
         <p className={styles.brandText}>
           统一管理 edge-agent 本地检测与 central-agent 中心研判，坚持只上传结构化 JSON 情报。
@@ -46,7 +45,7 @@ export function SidebarNav({ activeSection, onSelectSection, statusLabel }: Side
       </nav>
 
       <div className={styles.sidebarFooter}>
-        <span className={styles.sidebarBadge}>ADMIN STATUS</span>
+        <span className={styles.sidebarBadge}>运行状态</span>
         <strong className={styles.sidebarValue}>{statusLabel}</strong>
       </div>
     </aside>

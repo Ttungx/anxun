@@ -40,7 +40,6 @@ export function Topbar({
   return (
     <header className={styles.topbar}>
       <div className={styles.topbarCopy}>
-        <span className={styles.topbarEyebrow}>Tanwei Console</span>
         <h2 className={styles.topbarTitle}>{sectionCopy.title}</h2>
         <p className={styles.topbarDetail}>{sectionCopy.detail}</p>
       </div>

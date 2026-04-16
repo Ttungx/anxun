@@ -36,6 +36,6 @@ describe('SolutionOverview', () => {
     expect(screen.getByText('关键证据')).toBeInTheDocument()
     expect(screen.getByText('系统组成')).toBeInTheDocument()
     expect(screen.getByText('91.7%')).toBeInTheDocument()
-    expect(screen.getByText('Pcap -> Flow Reconstruction -> SVM Filtering -> LLM Inference -> Threat Archive')).toBeInTheDocument()
+    expect(screen.getByText('Pcap → 流重组 → SVM 初筛 → LLM 推理 → 威胁归档')).toBeInTheDocument()
   })
 })
