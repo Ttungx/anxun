@@ -215,6 +215,8 @@ Response: { "threats": [...], "metrics": {...} }
 ├── edge-agent/                 # 边缘智能体编排与情报生产
 ├── central-agent/              # 中心智能体归档与分析
 ├── console/                    # 统一控制台与管理员入口
+├── train/                      # 训练流水线
+│   └── new_tun/                # Qwen-3.5 LoRA 微调 (Colab/ModelScope)
 │
 ├── qwen3.5-0.8b/               # 边缘基座模型 (外部)
 └── data/                       # 数据与训练集
@@ -252,6 +254,7 @@ docker-compose up --build -d
 | `edge-agent` | 完成 | 五阶段检测流、证据缓存与端云上报闭环可用 |
 | `central-agent` | 完成 | 归档、案件 review loop、纠错事实库、central-to-edge action dispatch 已可用 |
 | `console` | 完成 | 统一控制台，含案件、纠错与端云协作可视化 |
+| `train/new_tun` | 增补中 | Qwen-3.5 LoRA 微调流水线 (Colab/ModelScope) |
 | 端云协作闭环 | 完成 | event package 上报 + case review + context retrieval + action dispatch 已全链路打通 |
 
 ---

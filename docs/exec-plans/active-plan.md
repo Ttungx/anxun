@@ -1,13 +1,13 @@
 ---
 name: active-plan
-description: 当前执行计划（无活跃里程碑）
+description: 当前执行计划（Demo Classification Credibility 规划中）
 type: project
-status: idle
+status: pending
 ---
 
 # 探微 (Tanwei) - 当前执行计划
 
-## 状态：无活跃里程碑
+## 状态：下一阶段规划中
 
 Phase 1（Edge/Central 协作闭环第一阶段）已于 `2026-04-13` 完成归档，覆盖 `WP-1` 至 `WP-7`。
 
@@ -15,7 +15,23 @@ Phase 2（Multi-Edge Collaboration & Ops）已于 `2026-04-15` 完成归档，�
 
 Dependency-Slimming（依赖瘦身与交付修复）已于 `2026-04-15` 完成，覆盖 llm-service 可复现构建与 console httpx 回退行为修复。
 
-当前无活跃里程碑。下一阶段计划待定。
+Container-Slimming（容器构建优化）已于 `2026-04-16` 完成，覆盖镜像源配置优化。
+
+## 下一阶段规划
+
+### Demo Classification Credibility（演示可信分类）
+
+规划文档：
+- 设计规范：`docs/superpowers/specs/2026-04-16-demo-classification-credibility-design.md`
+- 实现计划：`docs/superpowers/plans/2026-04-16-demo-classification-credibility-plan.md`
+
+目标：将当前"链路可跑但分类不可信"的检测结果升级为"首屏结论可信、可讲述、可演示"。
+
+核心改动范围：
+- `edge-agent/app/classification_contract.py` - 结构化 LLM 输出契约
+- `edge-agent/app/classification_guardrails.py` - 最小 guardrail 策略
+- `edge-agent/app/incident_aggregator.py` - 事件级聚合
+- `console/backend/app/edge_routing.py` - 边缘路由与单 Edge 目标语义
 
 ## 已归档阶段
 
