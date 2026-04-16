@@ -13,3 +13,6 @@ joblib==1.3.2
 
 # HTTP client for health checks
 httpx==0.26.0
+
+# Structured logging used by app.main
+loguru==0.7.2

@@ -29,8 +29,8 @@ TrafficLLM-master/
 data/tran_data
 
 # Uploaded files and test data
-agent-loop/uploads/
-edge-agent/uploads/
+agent-loop/uploads*/
+edge-agent/uploads*/
 data/test_traffic/
 
 # ============================================================
