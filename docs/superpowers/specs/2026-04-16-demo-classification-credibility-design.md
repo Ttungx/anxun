@@ -3,12 +3,12 @@ name: demo-classification-credibility-master-design
 description: 探微”演示可信”工作的总控设计文档，负责拆分并编排多 agent 并行工作流
 type: project
 status: partially_implemented
-updated_at: 2026-04-17
+updated_at: 2026-04-18
 implementation_notes: |
-  Workstream A (classification contract) - IMPLEMENTED
-  Workstream B (guardrail + aggregation) - IMPLEMENTED
-  Workstream C (multi-edge routing) - IMPLEMENTED
-  Workstream D (central/console presentation) - PENDING
+  Workstream A (classification contract) - COMPLETED (archived to completed/specs/)
+  Workstream B (guardrail + aggregation) - COMPLETED (archived to completed/specs/)
+  Workstream C (multi-edge routing) - COMPLETED (archived to completed/specs/)
+  Workstream D (central/console presentation) - IN_PROGRESS (比赛文档已创建，incident-first 渲染已实现)
 ---
 
 # Demo Classification Credibility Master Design
@@ -35,12 +35,12 @@ implementation_notes: |
 
 ## Workstream Overview
 
-### Workstream A: Edge Classification Contract
+### Workstream A: Edge Classification Contract (COMPLETED)
 
 目标是把 edge 侧 LLM 分类从自由文本解析切换到严格结构化契约。
 
-- 子 design: [2026-04-17-edge-classification-contract-design.md](./2026-04-17-edge-classification-contract-design.md)
-- 子 plan: [../plans/2026-04-17-edge-classification-contract-plan.md](../plans/2026-04-17-edge-classification-contract-plan.md)
+- 子 design: [completed/specs/2026-04-17-edge-classification-contract-design.md](../completed/specs/2026-04-17-edge-classification-contract-design.md)
+- 子 plan: [completed/plans/2026-04-17-edge-classification-contract-plan.md](../completed/plans/2026-04-17-edge-classification-contract-plan.md)
 
 这一条线负责：
 
@@ -48,12 +48,12 @@ implementation_notes: |
 - 严格解析、标签白名单、非法输出降级
 - 为后续 guardrail 和 incident 聚合提供稳定输入
 
-### Workstream B: Edge Guardrail and Aggregation
+### Workstream B: Edge Guardrail and Aggregation (COMPLETED)
 
-目标是在 edge 侧新增“保守兜底 + 事件聚合”能力，把逐流噪声结果变成少量可信 incident。
+目标是在 edge 侧新增”保守兜底 + 事件聚合”能力，把逐流噪声结果变成少量可信 incident。
 
-- 子 design: [2026-04-17-edge-guardrail-aggregation-design.md](./2026-04-17-edge-guardrail-aggregation-design.md)
-- 子 plan: [../plans/2026-04-17-edge-guardrail-aggregation-plan.md](../plans/2026-04-17-edge-guardrail-aggregation-plan.md)
+- 子 design: [completed/specs/2026-04-17-edge-guardrail-aggregation-design.md](../completed/specs/2026-04-17-edge-guardrail-aggregation-design.md)
+- 子 plan: [completed/plans/2026-04-17-edge-guardrail-aggregation-plan.md](../completed/plans/2026-04-17-edge-guardrail-aggregation-plan.md)
 
 这一条线负责：
 
@@ -61,12 +61,12 @@ implementation_notes: |
 - threat -> incident 聚合
 - edge report payload 中的 `incidents` 与最终标签字段
 
-### Workstream C: Multi-Edge Routing
+### Workstream C: Multi-Edge Routing (COMPLETED)
 
-目标是把测试入口的语义修正成“默认定向到单 edge，只有显式广播时才多 edge fan-out”。
+目标是把测试入口的语义修正成”默认定向到单 edge，只有显式广播时才多 edge fan-out”。
 
-- 子 design: [2026-04-17-multi-edge-routing-design.md](./2026-04-17-multi-edge-routing-design.md)
-- 子 plan: [../plans/2026-04-17-multi-edge-routing-plan.md](../plans/2026-04-17-multi-edge-routing-plan.md)
+- 子 design: [completed/specs/2026-04-17-multi-edge-routing-design.md](../completed/specs/2026-04-17-multi-edge-routing-design.md)
+- 子 plan: [completed/plans/2026-04-17-multi-edge-routing-plan.md](../completed/plans/2026-04-17-multi-edge-routing-plan.md)
 
 这一条线负责：
 
@@ -74,7 +74,7 @@ implementation_notes: |
 - console frontend 的 edge 选择和 broadcast 开关
 - 单 edge 检测与广播对比模式的接口语义
 
-### Workstream D: Central, Console, and Competition Presentation
+### Workstream D: Central, Console, and Competition Presentation (IN_PROGRESS)
 
 目标是让 central / console 消费统一的可信结果，并同时交付人读的比赛文档。
 
@@ -131,19 +131,25 @@ implementation_notes: |
 - Design: [2026-04-16-demo-classification-credibility-design.md](./2026-04-16-demo-classification-credibility-design.md)
 - Plan: [../plans/2026-04-16-demo-classification-credibility-plan.md](../plans/2026-04-16-demo-classification-credibility-plan.md)
 
-### Child Designs
+### Child Designs (Completed - archived to completed/specs/)
 
-- [2026-04-17-edge-classification-contract-design.md](./2026-04-17-edge-classification-contract-design.md)
-- [2026-04-17-edge-guardrail-aggregation-design.md](./2026-04-17-edge-guardrail-aggregation-design.md)
-- [2026-04-17-multi-edge-routing-design.md](./2026-04-17-multi-edge-routing-design.md)
-- [2026-04-17-central-console-demo-presentation-design.md](./2026-04-17-central-console-demo-presentation-design.md)
+- [2026-04-17-edge-classification-contract-design.md](../completed/specs/2026-04-17-edge-classification-contract-design.md) - COMPLETED
+- [2026-04-17-edge-guardrail-aggregation-design.md](../completed/specs/2026-04-17-edge-guardrail-aggregation-design.md) - COMPLETED
+- [2026-04-17-multi-edge-routing-design.md](../completed/specs/2026-04-17-multi-edge-routing-design.md) - COMPLETED
 
-### Child Plans
+### Child Designs (Active)
 
-- [../plans/2026-04-17-edge-classification-contract-plan.md](../plans/2026-04-17-edge-classification-contract-plan.md)
-- [../plans/2026-04-17-edge-guardrail-aggregation-plan.md](../plans/2026-04-17-edge-guardrail-aggregation-plan.md)
-- [../plans/2026-04-17-multi-edge-routing-plan.md](../plans/2026-04-17-multi-edge-routing-plan.md)
-- [../plans/2026-04-17-central-console-demo-presentation-plan.md](../plans/2026-04-17-central-console-demo-presentation-plan.md)
+- [2026-04-17-central-console-demo-presentation-design.md](./2026-04-17-central-console-demo-presentation-design.md) - IN_PROGRESS
+
+### Child Plans (Completed - archived to completed/plans/)
+
+- [2026-04-17-edge-classification-contract-plan.md](../completed/plans/2026-04-17-edge-classification-contract-plan.md) - COMPLETED
+- [2026-04-17-edge-guardrail-aggregation-plan.md](../completed/plans/2026-04-17-edge-guardrail-aggregation-plan.md) - COMPLETED
+- [2026-04-17-multi-edge-routing-plan.md](../completed/plans/2026-04-17-multi-edge-routing-plan.md) - COMPLETED
+
+### Child Plans (Active)
+
+- [2026-04-17-central-console-demo-presentation-plan.md](../plans/2026-04-17-central-console-demo-presentation-plan.md) - IN_PROGRESS
 
 ## Follow-Through
 

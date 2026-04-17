@@ -1,5 +1,9 @@
 # Demo Classification Credibility Master Implementation Plan
 
+> **Status Update (2026-04-18):** Workstream A, B, C are COMPLETED and archived. Workstream D is IN_PROGRESS.
+>
+> Completed child plans have been moved to `docs/superpowers/completed/plans/`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Coordinate the demo-credibility project as four parallel workstreams with one master control path, so multiple agents can work concurrently without conflicting boundaries.
@@ -191,10 +195,15 @@ Only do this commit if the master docs changed after execution review. If no fac
 
 ## Child Plan Index
 
-- Workstream A: `docs/superpowers/plans/2026-04-17-edge-classification-contract-plan.md`
-- Workstream B: `docs/superpowers/plans/2026-04-17-edge-guardrail-aggregation-plan.md`
-- Workstream C: `docs/superpowers/plans/2026-04-17-multi-edge-routing-plan.md`
-- Workstream D: `docs/superpowers/plans/2026-04-17-central-console-demo-presentation-plan.md`
+### Completed (archived to completed/plans/)
+
+- Workstream A: `docs/superpowers/completed/plans/2026-04-17-edge-classification-contract-plan.md` - COMPLETED
+- Workstream B: `docs/superpowers/completed/plans/2026-04-17-edge-guardrail-aggregation-plan.md` - COMPLETED
+- Workstream C: `docs/superpowers/completed/plans/2026-04-17-multi-edge-routing-plan.md` - COMPLETED
+
+### Active
+
+- Workstream D: `docs/superpowers/plans/2026-04-17-central-console-demo-presentation-plan.md` - IN_PROGRESS
 
 ## Self-Review
 

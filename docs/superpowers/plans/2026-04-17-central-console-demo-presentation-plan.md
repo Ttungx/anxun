@@ -1,5 +1,15 @@
 # Central, Console, and Competition Presentation Implementation Plan
 
+> **Status Update (2026-04-18):** IN_PROGRESS
+>
+> Completed:
+> - central-agent incidents support (central-agent/app/models.py)
+> - console incident-first rendering (console/frontend/src/lib/view-models.ts, ResultArchive.tsx)
+> - Competition docs created (docs/比赛文档/)
+>
+> Remaining:
+> - Final verification that central and console agree on main risk story for demo samples
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make central and console consume the same incident-aware result contract, render an incident-first risk story, and ship a separate human-facing competition doc pack.

@@ -2,11 +2,16 @@
 name: central-console-demo-presentation-design
 description: central 与 console 的 incident-first 消费设计，并包含比赛用人读文档交付边界
 type: subproject
-status: pending
-updated_at: 2026-04-17
+status: in_progress
+updated_at: 2026-04-18
 depends_on:
-  - edge-guardrail-aggregation-design (incidents 结构)
-  - multi-edge-routing-design (上传入口语义)
+  - edge-guardrail-aggregation-design (incidents 结构) - COMPLETED
+  - multi-edge-routing-design (上传入口语义) - COMPLETED
+implementation_status: |
+  - central-agent incidents 支持: IMPLEMENTED (central-agent/app/models.py)
+  - console incident-first 渲染: IMPLEMENTED (console/frontend/src/lib/view-models.ts, ResultArchive.tsx)
+  - 比赛文档: CREATED (docs/比赛文档/)
+  - 验收: PENDING (需验证 central/console 对同一 edge 的主风险结论一致性)
 ---
 
 # Central, Console, and Competition Presentation Design

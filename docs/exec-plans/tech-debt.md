@@ -12,14 +12,14 @@ type: project
 
 | ID | 模块 | 问题描述 | 发现日期 | 备注 |
 |----|------|----------|----------|------|
-| TD-015 | docs | Workstream D (central/console presentation) 设计已定义但未实现，`incidents` 字段未进入 central/console 主视图 | 2026-04-17 | 依赖 Workstream A/B/C 已完成，需要独立实施 |
+| TD-015 | docs | Workstream D (central/console presentation) 需最终验证 central/console 对同一 edge 的主风险结论一致性 | 2026-04-18 | incidents 渲染已实现，比赛文档已创建，待最终验收 |
 | TD-016 | docs | `central-edge-model-service` 设计/计划已存在但目录未创建，vLLM 迁移尚未启动 | 2026-04-17 | 下一阶段优先级，需评估是否先完成 Workstream D |
-| TD-017 | docs | `docs/比赛文档` 需与当前架构同步更新，确保 1 个 llm-service 可服务多个 edge、默认单 edge 定向检测等语义描述准确 | 2026-04-17 | 属于 Workstream D 范围 |
 
 ## 已解决债务
 
 | ID | 模块 | 问题描述 | 解决日期 | 解决方案 |
 |----|------|----------|----------|----------|
+| TD-017 | docs | `docs/比赛文档` 需与当前架构同步更新，确保 1 个 llm-service 可服务多个 edge、默认单 edge 定向检测等语义描述准确 | 2026-04-18 | 比赛文档已创建 (README.md, 项目概览.md, 系统架构与部署说明.md, 演示与测试数据说明.md)，已与当前架构同步 |
 | TD-012 | edge-agent | 多 Edge 实际联动与批量校验路径仍缺少集成 | 2026-04-14 | `WP-9` 已完成并通过多 Edge 验证链路，测试覆盖多 Edge event package、case/review、network analyze 与 governance |
 | TD-013 | console | `central_client.py` 仅捕获 `httpx.RequestError`，`HTTPStatusError`（4xx/5xx）逃逸降级路径 | 2026-04-15 | 全部 11 处 fallback catch 扩大为 `httpx.HTTPError`，polling/result 响应增加 `raise_for_status()` |
 | TD-014 | llm-service | Dockerfile 依赖手动放置 `vendor/llama-server`，clean checkout 无法构建 | 2026-04-15 | 改为 pinned artifact (`llama-server.tar.gz`) + SHA-256 校验，配合 `llama-server.lock` 和 `fetch-llama-server.sh` |
