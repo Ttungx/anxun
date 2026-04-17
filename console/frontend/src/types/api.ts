@@ -49,6 +49,25 @@ export interface Threat {
   }
 }
 
+export interface Incident {
+  incident_id: string
+  headline: string
+  final_label: string
+  risk_level: string
+  supporting_threat_count: number
+  supporting_threat_ids: string[]
+  top_evidence_signals: string[]
+  primary_five_tuples: Array<{
+    src_ip?: string
+    src_port?: number
+    dst_ip?: string
+    dst_port?: number
+    protocol?: string
+    [key: string]: unknown
+  }>
+  rationale: string
+}
+
 export interface DetectionResult {
   meta: {
     task_id: string
@@ -66,6 +85,7 @@ export interface DetectionResult {
     bandwidth_reduction: string
   }
   threats: Threat[]
+  incidents?: Incident[]
   metrics: {
     original_pcap_size_bytes: number
     json_output_size_bytes: number

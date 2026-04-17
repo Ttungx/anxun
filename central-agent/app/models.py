@@ -31,11 +31,26 @@ class ThreatItem(BaseModel):
         return value
 
 
+class IncidentItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    incident_id: str = Field(..., min_length=1, max_length=256)
+    headline: str = Field(..., min_length=1, max_length=512)
+    final_label: str = Field(default="Unknown", max_length=128)
+    risk_level: str = Field(default="low", max_length=32)
+    supporting_threat_count: int = Field(default=0, ge=0)
+    supporting_threat_ids: list[str] = Field(default_factory=list)
+    top_evidence_signals: list[str] = Field(default_factory=list)
+    primary_five_tuples: list[dict[str, Any]] = Field(default_factory=list)
+    rationale: str | None = Field(default=None, max_length=4000)
+
+
 class EdgeReportPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: str = Field(default="edge-intel/v1", max_length=64)
     summary: dict[str, Any] = Field(default_factory=dict)
+    incidents: list[IncidentItem] = Field(default_factory=list)
     threats: list[ThreatItem] = Field(default_factory=list)
     statistics: dict[str, Any] = Field(default_factory=dict)
     metrics: dict[str, Any] = Field(default_factory=dict)

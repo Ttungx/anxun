@@ -617,3 +617,124 @@ class HttpStatusErrorFallbackTests(unittest.TestCase):
         self.assertEqual(main.tasks[task_id]["status"], "completed")
         self.assertIn("result", main.tasks[task_id])
         main.tasks.pop(task_id, None)
+
+
+class IncidentAwareMappingTests(unittest.TestCase):
+    def test_build_detection_result_from_archive_maps_incidents(self):
+        payload = {
+            "edge_id": "edge1",
+            "report_id": "edge1-report-001",
+            "reported_at": "2026-04-17T08:00:00Z",
+            "report": {
+                "meta": {},
+                "statistics": {
+                    "total_packets": 128,
+                    "total_flows": 12,
+                    "anomaly_flows_detected": 5,
+                },
+                "metrics": {
+                    "bandwidth_saved_percent": 81.4,
+                },
+                "incidents": [
+                    {
+                        "incident_id": "incident-001",
+                        "headline": "Suspicious activity toward 10.0.0.10:445",
+                        "final_label": "Suspicious",
+                        "risk_level": "high",
+                        "supporting_threat_count": 5,
+                        "supporting_threat_ids": ["threat-001", "threat-002"],
+                        "top_evidence_signals": ["dst_port_445", "smb_exploit_pattern"],
+                        "primary_five_tuples": [{"src_ip": "10.0.0.1", "dst_ip": "10.0.0.10", "dst_port": 445}],
+                        "rationale": "5 related SMB exploit flows grouped together.",
+                    }
+                ],
+                "threats": [],
+            },
+        }
+
+        result = central_client.build_detection_result_from_archive(payload)
+
+        self.assertEqual(len(result["incidents"]), 1)
+        incident = result["incidents"][0]
+        self.assertEqual(incident["incident_id"], "incident-001")
+        self.assertEqual(incident["headline"], "Suspicious activity toward 10.0.0.10:445")
+        self.assertEqual(incident["final_label"], "Suspicious")
+        self.assertEqual(incident["risk_level"], "high")
+        self.assertEqual(incident["supporting_threat_count"], 5)
+        self.assertEqual(incident["supporting_threat_ids"], ["threat-001", "threat-002"])
+        self.assertIn("dst_port_445", incident["top_evidence_signals"])
+
+    def test_build_detection_result_from_archive_handles_missing_incidents(self):
+        payload = {
+            "edge_id": "edge1",
+            "report_id": "edge1-report-002",
+            "reported_at": "2026-04-17T08:00:00Z",
+            "report": {
+                "meta": {},
+                "statistics": {
+                    "total_packets": 64,
+                    "total_flows": 8,
+                    "anomaly_flows_detected": 0,
+                },
+                "metrics": {
+                    "bandwidth_saved_percent": 90.0,
+                },
+                "threats": [],
+            },
+        }
+
+        result = central_client.build_detection_result_from_archive(payload)
+
+        self.assertEqual(result["incidents"], [])
+
+    def test_build_edge_latest_report_prefers_incident_headline(self):
+        payload = {
+            "edge_id": "edge1",
+            "report_id": "edge1-report-001",
+            "reported_at": "2026-04-17T08:00:00Z",
+            "report": {
+                "meta": {},
+                "statistics": {
+                    "anomaly_flows_detected": 3,
+                    "total_flows": 10,
+                    "total_packets": 100,
+                },
+                "metrics": {"bandwidth_saved_percent": 80.0},
+                "incidents": [
+                    {
+                        "incident_id": "inc-1",
+                        "headline": "SMB exploit detected on edge1",
+                        "final_label": "Exploit",
+                        "risk_level": "high",
+                        "supporting_threat_count": 3,
+                    }
+                ],
+                "threats": [],
+            },
+        }
+
+        result = central_client.build_edge_latest_report(payload)
+
+        self.assertEqual(result["summary"]["headline"], "SMB exploit detected on edge1")
+
+    def test_build_edge_latest_report_falls_back_when_no_incidents(self):
+        payload = {
+            "edge_id": "edge2",
+            "report_id": "edge2-report-001",
+            "reported_at": "2026-04-17T08:00:00Z",
+            "report": {
+                "meta": {},
+                "statistics": {
+                    "anomaly_flows_detected": 2,
+                    "total_flows": 10,
+                    "total_packets": 100,
+                },
+                "metrics": {"bandwidth_saved_percent": 75.0},
+                "summary": {"headline": "2 alerts on edge2"},
+                "threats": [],
+            },
+        }
+
+        result = central_client.build_edge_latest_report(payload)
+
+        self.assertEqual(result["summary"]["headline"], "2 alerts on edge2")

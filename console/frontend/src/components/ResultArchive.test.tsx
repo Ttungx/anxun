@@ -72,4 +72,37 @@ describe('ResultArchive', () => {
     expect(screen.getByText('10.0.0.4')).toBeInTheDocument()
     expect(screen.getByText('120')).toBeInTheDocument()
   })
+
+  it('renders incidents before raw threat detail', () => {
+    const resultWithIncidents: DetectionResult = {
+      ...createResult(),
+      incidents: [
+        {
+          incident_id: 'incident-001',
+          headline: 'Suspicious activity toward 10.0.0.10:445',
+          final_label: 'Suspicious',
+          risk_level: 'high',
+          supporting_threat_count: 5,
+          supporting_threat_ids: ['t-1'],
+          top_evidence_signals: ['dst_port_445'],
+          primary_five_tuples: [],
+          rationale: '5 related SMB exploit flows grouped together.',
+        },
+      ],
+    }
+
+    render(<ResultArchive result={resultWithIncidents} />)
+
+    expect(screen.getByText('事件结论')).toBeInTheDocument()
+    expect(screen.getByText('Suspicious activity toward 10.0.0.10:445')).toBeInTheDocument()
+    expect(screen.getByText('Suspicious')).toBeInTheDocument()
+    expect(screen.getByText('dst_port_445')).toBeInTheDocument()
+    expect(screen.getByText('5 related SMB exploit flows grouped together.')).toBeInTheDocument()
+  })
+
+  it('does not render incidents section when there are no incidents', () => {
+    render(<ResultArchive result={createResult()} />)
+
+    expect(screen.queryByLabelText('事件结论')).not.toBeInTheDocument()
+  })
 })

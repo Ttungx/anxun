@@ -1,5 +1,5 @@
 import type { DetectionResult, EdgeReportHistoryItem } from '../types/api'
-import { formatBytes } from '../lib/view-models'
+import { buildIncidentCards, formatBytes } from '../lib/view-models'
 import styles from './ResultArchive.module.css'
 
 type ResultArchiveProps = {
@@ -40,6 +40,7 @@ export function ResultArchive({
   const hasThreatDetails = result.threats.length > 0
   const archiveStatus = threatCount === 0 ? '已归档' : '待复核'
   const centralReporting = result.meta.central_reporting ?? null
+  const incidents = buildIncidentCards(result.incidents)
 
   return (
     <section className={styles.card}>
@@ -88,6 +89,43 @@ export function ResultArchive({
           <strong>{(result.meta.processing_time_ms / 1000).toFixed(2)}s</strong>
         </div>
       </div>
+
+      {incidents.length > 0 && (
+        <section className={styles.summarySection} aria-label="事件结论">
+          <div className={styles.sectionHeading}>
+            <h3>事件结论</h3>
+          </div>
+          <div className={styles.threatList}>
+            {incidents.map((incident) => (
+              <article key={incident.incidentId} className={styles.threatCard}>
+                <div className={styles.threatHeader}>
+                  <div>
+                    <strong>{incident.headline}</strong>
+                    <span>{incident.finalLabel}</span>
+                  </div>
+                  <span>{incident.riskLevel}</span>
+                </div>
+                <div className={styles.tupleGrid}>
+                  <div>
+                    <span>影响流数</span>
+                    <strong>{incident.supportingThreatCount}</strong>
+                  </div>
+                  <div>
+                    <span>关键证据</span>
+                    <strong>{incident.topEvidenceSignals.join(', ') || '无'}</strong>
+                  </div>
+                  {incident.rationale && (
+                    <div>
+                      <span>判断理由</span>
+                      <strong>{incident.rationale}</strong>
+                    </div>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className={styles.summarySection} aria-label="中心上报">
         <div className={styles.sectionHeading}>

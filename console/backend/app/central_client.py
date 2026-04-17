@@ -297,6 +297,24 @@ def build_detection_result_from_archive(report_envelope: Dict[str, Any]) -> Dict
     report = clone_payload(report_envelope.get("report") or {})
     report_meta = report.get("meta") or {}
     threats = report.get("threats") or []
+    incidents = report.get("incidents") or []
+
+    # Map incidents from archive payload
+    mapped_incidents = []
+    for incident in incidents:
+        mapped_incidents.append(
+            {
+                "incident_id": str(incident.get("incident_id", "")),
+                "headline": str(incident.get("headline", "")),
+                "final_label": str(incident.get("final_label", "Unknown")),
+                "risk_level": str(incident.get("risk_level", "low")),
+                "supporting_threat_count": coerce_int(incident.get("supporting_threat_count"), default=0),
+                "supporting_threat_ids": list(incident.get("supporting_threat_ids") or []),
+                "top_evidence_signals": list(incident.get("top_evidence_signals") or []),
+                "primary_five_tuples": list(incident.get("primary_five_tuples") or []),
+                "rationale": str(incident.get("rationale") or ""),
+            }
+        )
     mapped_threats = []
 
     for index, threat in enumerate(threats, start=1):
@@ -389,6 +407,7 @@ def build_detection_result_from_archive(report_envelope: Dict[str, Any]) -> Dict
             ),
         },
         "threats": mapped_threats,
+        "incidents": mapped_incidents,
         "metrics": {
             "original_pcap_size_bytes": coerce_int(metrics.get("original_pcap_size_bytes")),
             "json_output_size_bytes": coerce_int(metrics.get("json_output_size_bytes")),
@@ -405,6 +424,10 @@ def build_edge_latest_report(
     report = report_envelope.get("report") or {}
     summary = report.get("summary") or {}
     threat_count = detection_result["statistics"]["anomaly_flows_detected"]
+    incidents = detection_result.get("incidents") or []
+
+    # Derive headline: explicit override > top incident headline > summary headline > default
+    incident_headline = incidents[0]["headline"] if incidents and incidents[0].get("headline") else None
 
     return {
         "edge_id": report_envelope.get("edge_id"),
@@ -412,6 +435,7 @@ def build_edge_latest_report(
         "generated_at": report_envelope.get("reported_at") or report_envelope.get("received_at") or utc_now_iso(),
         "summary": {
             "headline": headline_override
+            or incident_headline
             or summary.get("headline")
             or f"{threat_count} threats detected on {report_envelope.get('edge_id')}",
             "risk_level": derive_risk_level(threat_count, summary.get("risk_level")),
@@ -502,6 +526,19 @@ def build_mock_detection_result(edge_id: str, triggered: bool = False) -> Dict[s
             "bandwidth_reduction": f"{bandwidth_saved_percent:.1f}%",
         },
         "threats": threats,
+        "incidents": [
+            {
+                "incident_id": f"{edge_id}-incident-001",
+                "headline": f"C2 beaconing detected on {edge_id}",
+                "final_label": "C2",
+                "risk_level": "high",
+                "supporting_threat_count": threat_count,
+                "supporting_threat_ids": [t["id"] for t in threats],
+                "top_evidence_signals": ["beaconing_pattern"],
+                "primary_five_tuples": [t["five_tuple"] for t in threats[:3]],
+                "rationale": f"{threat_count} related C2 flows grouped together.",
+            }
+        ] if threat_count > 0 else [],
         "metrics": {
             "original_pcap_size_bytes": total_flows * 32768,
             "json_output_size_bytes": int(total_flows * 32768 * (1 - bandwidth_saved_percent / 100)),

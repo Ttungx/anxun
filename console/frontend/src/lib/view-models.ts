@@ -1,4 +1,4 @@
-import type { DemoSample, DetectionResult, PipelineStage } from '../types/api'
+import type { DemoSample, DetectionResult, Incident, PipelineStage } from '../types/api'
 
 export type AppState = 'idle' | 'uploading' | 'processing' | 'completed' | 'failed'
 
@@ -158,4 +158,27 @@ export function buildOverviewViewModel(result: DetectionResult | null): Overview
       { label: '结果归档', value: '威胁档案输出' },
     ],
   }
+}
+
+export interface IncidentCard {
+  incidentId: string
+  headline: string
+  finalLabel: string
+  riskLevel: string
+  supportingThreatCount: number
+  topEvidenceSignals: string[]
+  rationale: string
+}
+
+export function buildIncidentCards(incidents: Incident[] | undefined): IncidentCard[] {
+  if (!incidents || incidents.length === 0) return []
+  return incidents.map((incident) => ({
+    incidentId: incident.incident_id,
+    headline: incident.headline,
+    finalLabel: incident.final_label,
+    riskLevel: incident.risk_level,
+    supportingThreatCount: incident.supporting_threat_count,
+    topEvidenceSignals: incident.top_evidence_signals,
+    rationale: incident.rationale,
+  }))
 }
