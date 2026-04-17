@@ -183,7 +183,7 @@ describe('demo sample api helpers', () => {
     await expect(getDemoSamples()).rejects.toThrow('Demo sample list unavailable')
   })
 
-  it('starts demo detection using selected sample id', async () => {
+  it('starts demo detection using selected sample id with edge routing defaults', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(
         JSON.stringify({ status: 'success', task_id: 'task-100', message: 'Detection task started' }),
@@ -200,7 +200,40 @@ describe('demo sample api helpers', () => {
     expect(globalThis.fetch).toHaveBeenCalledWith('/api/detect-demo', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sample_id: 'dns-tunnel.pcapng' }),
+      body: JSON.stringify({
+        sample_id: 'dns-tunnel.pcapng',
+        edge_id: 'edge1',
+        broadcast_enabled: false,
+        broadcast_edge_ids: [],
+      }),
+    })
+  })
+
+  it('starts demo detection with explicit edge and broadcast settings', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({ status: 'success', task_id: 'task-200', message: 'Detection task started' }),
+        { status: 200 },
+      ),
+    )
+
+    await expect(
+      startDemoDetection('永恒之蓝.pcapng', 'edge2', true, ['edge1', 'edge2', 'edge3']),
+    ).resolves.toEqual({
+      status: 'success',
+      task_id: 'task-200',
+      message: 'Detection task started',
+    })
+
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/detect-demo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sample_id: '永恒之蓝.pcapng',
+        edge_id: 'edge2',
+        broadcast_enabled: true,
+        broadcast_edge_ids: ['edge1', 'edge2', 'edge3'],
+      }),
     })
   })
 

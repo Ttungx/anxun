@@ -64,11 +64,21 @@ export async function getDemoSamples(): Promise<DemoSample[]> {
   return response.json()
 }
 
-export async function startDemoDetection(sampleId: string): Promise<DetectionResponse> {
+export async function startDemoDetection(
+  sampleId: string,
+  edgeId: string = 'edge1',
+  broadcastEnabled: boolean = false,
+  broadcastEdgeIds: string[] = [],
+): Promise<DetectionResponse> {
   const response = await fetch(`${API_BASE}/detect-demo`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sample_id: sampleId }),
+    body: JSON.stringify({
+      sample_id: sampleId,
+      edge_id: edgeId,
+      broadcast_enabled: broadcastEnabled,
+      broadcast_edge_ids: broadcastEdgeIds,
+    }),
   })
 
   if (!response.ok) {

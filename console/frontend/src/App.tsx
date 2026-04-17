@@ -128,6 +128,7 @@ export default function App() {
   const [edgeReportsLoading, setEdgeReportsLoading] = useState(false)
   const [edgeReportsError, setEdgeReportsError] = useState<string | null>(null)
   const [edgeAnalyzeBusy, setEdgeAnalyzeBusy] = useState(false)
+  const [broadcastEnabled, setBroadcastEnabled] = useState(false)
   const [networkAnalysis, setNetworkAnalysis] = useState<NetworkAnalysisResult | null>(null)
   const [networkAnalyzeBusy, setNetworkAnalyzeBusy] = useState(false)
   const [networkAnalysisError, setNetworkAnalysisError] = useState<string | null>(null)
@@ -286,8 +287,18 @@ export default function App() {
       setStage('pending')
       setMessage('演示样本已选择，正在创建检测任务。')
 
+      const targetEdgeId = selectedEdgeId ?? 'edge1'
+      const broadcastEdgeIds = broadcastEnabled
+        ? edges.map((edge) => edge.edge_id)
+        : []
+
       try {
-        const response = await startDemoDetection(sampleId)
+        const response = await startDemoDetection(
+          sampleId,
+          targetEdgeId,
+          broadcastEnabled,
+          broadcastEdgeIds,
+        )
         if (requestVersionRef.current !== requestVersion) return false
 
         setTaskId(response.task_id)
@@ -303,7 +314,7 @@ export default function App() {
         return false
       }
     },
-    [invalidateRequests, pollStatus],
+    [invalidateRequests, pollStatus, selectedEdgeId, broadcastEnabled, edges],
   )
 
   const handleReset = useCallback(() => {
@@ -919,16 +930,34 @@ export default function App() {
                   {sampleSource === 'upload' ? (
                     <UploadWorkspace disabled={busy} isBusy={busy} onUpload={handleUpload} />
                   ) : (
-                    <DemoSampleLibrary
-                      samples={demoSamples}
-                      selectedSampleId={selectedDemoSampleId}
-                      disabled={busy}
-                      isBusy={busy}
-                      isLoading={demoSamplesLoading}
-                      error={demoSamplesError}
-                      onSelect={setSelectedDemoSampleId}
-                      onStart={handleDemoStart}
-                    />
+                    <>
+                      <div className={styles.broadcastToggle}>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={broadcastEnabled}
+                            onChange={() => setBroadcastEnabled(!broadcastEnabled)}
+                            disabled={busy}
+                          />
+                          {' '}广播对比模式（同时向多个 edge 发送）
+                        </label>
+                        {broadcastEnabled && (
+                          <span className={styles.broadcastNote}>
+                            将向 {edges.map((e) => e.edge_id).join(', ')} 发送检测请求
+                          </span>
+                        )}
+                      </div>
+                      <DemoSampleLibrary
+                        samples={demoSamples}
+                        selectedSampleId={selectedDemoSampleId}
+                        disabled={busy}
+                        isBusy={busy}
+                        isLoading={demoSamplesLoading}
+                        error={demoSamplesError}
+                        onSelect={setSelectedDemoSampleId}
+                        onStart={handleDemoStart}
+                      />
+                    </>
                   )}
                 </div>
 

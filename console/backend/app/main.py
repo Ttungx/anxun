@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.central_client import CentralAgentClient
+from app.edge_routing import resolve_edge_targets
 
 
 def create_logger() -> logging.Logger:
@@ -64,6 +65,30 @@ logger = create_logger()
 
 EDGE_AGENT_URL = os.getenv("EDGE_AGENT_URL", "http://edge-agent:8002")
 CENTRAL_AGENT_URL = os.getenv("CENTRAL_AGENT_URL", "http://central-agent:8003")
+EDGE_URL_MAP_STR = os.getenv("EDGE_URL_MAP", "")
+
+
+def _build_edge_url_map() -> Dict[str, str]:
+    """Build edge_id -> URL mapping from environment or defaults."""
+    url_map: Dict[str, str] = {
+        "edge1": os.getenv("EDGE_AGENT_URL", "http://edge-agent:8002"),
+    }
+    if EDGE_URL_MAP_STR:
+        for entry in EDGE_URL_MAP_STR.split(","):
+            entry = entry.strip()
+            if "=" not in entry:
+                continue
+            edge_id, url = entry.split("=", 1)
+            url_map[edge_id.strip()] = url.strip()
+    # Common defaults for multi-edge profiles
+    if "edge2" not in url_map:
+        url_map["edge2"] = "http://edge-agent-edge2:8002"
+    if "edge3" not in url_map:
+        url_map["edge3"] = "http://edge-agent-edge3:8002"
+    return url_map
+
+
+EDGE_URL_MAP = _build_edge_url_map()
 EDGE_AGENT_POLL_MAX_ATTEMPTS = int(os.getenv("EDGE_AGENT_POLL_MAX_ATTEMPTS", "600"))
 UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "/app/uploads"))
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -101,6 +126,9 @@ class DetectionResponse(BaseModel):
 
 class DemoDetectRequest(BaseModel):
     sample_id: str
+    edge_id: str = "edge1"
+    broadcast_enabled: bool = False
+    broadcast_edge_ids: List[str] = Field(default_factory=list)
 
 
 class NetworkAnalyzeBody(BaseModel):
@@ -155,14 +183,14 @@ def resolve_demo_sample(sample_id: str) -> Path:
     return sample_path
 
 
-async def process_detection(task_id: str, file_path: Path, original_size: int) -> None:
+async def process_detection(task_id: str, file_path: Path, original_size: int, edge_url: str) -> None:
     try:
         tasks[task_id]["status"] = "processing"
         tasks[task_id]["stage"] = "flow_reconstruction"
         tasks[task_id]["progress"] = 10
         tasks[task_id]["message"] = "正在提取五元组、重组流"
 
-        logger.info("[Task %s] Starting detection, file_size=%s", task_id, original_size)
+        logger.info("[Task %s] Starting detection, file_size=%s, edge_url=%s", task_id, original_size, edge_url)
 
         async with aiofiles.open(file_path, "rb") as uploaded_file:
             file_content = await uploaded_file.read()
@@ -177,9 +205,9 @@ async def process_detection(task_id: str, file_path: Path, original_size: int) -
             files = {
                 "file": (file_path.name, file_content, "application/vnd.tcpdump.pcap")
             }
-            logger.debug("[Task %s] Calling edge-agent at %s", task_id, EDGE_AGENT_URL)
+            logger.debug("[Task %s] Calling edge-agent at %s", task_id, edge_url)
             response = httpx.post(
-                f"{EDGE_AGENT_URL}/api/detect",
+                f"{edge_url}/api/detect",
                 files=files,
                 timeout=300,
             )
@@ -195,7 +223,7 @@ async def process_detection(task_id: str, file_path: Path, original_size: int) -
             max_attempts = EDGE_AGENT_POLL_MAX_ATTEMPTS
             for _ in range(max_attempts):
                 status_response = httpx.get(
-                    f"{EDGE_AGENT_URL}/api/status/{edge_agent_task_id}",
+                    f"{edge_url}/api/status/{edge_agent_task_id}",
                     timeout=10,
                 )
                 status_response.raise_for_status()
@@ -228,7 +256,7 @@ async def process_detection(task_id: str, file_path: Path, original_size: int) -
 
                 if stage == "completed":
                     result_response = httpx.get(
-                        f"{EDGE_AGENT_URL}/api/result/{edge_agent_task_id}",
+                        f"{edge_url}/api/result/{edge_agent_task_id}",
                         timeout=10,
                     )
                     result_response.raise_for_status()
@@ -459,8 +487,9 @@ async def detect_pcap(
         original_size,
     )
 
+    edge_url = EDGE_URL_MAP.get("edge1", EDGE_AGENT_URL)
     initialize_task(task_id, file.filename, original_size)
-    background_tasks.add_task(process_detection, task_id, file_path, original_size)
+    background_tasks.add_task(process_detection, task_id, file_path, original_size, edge_url)
 
     return DetectionResponse(
         status="success",
@@ -496,14 +525,29 @@ async def detect_demo_sample(
 
     shutil.copyfile(sample_path, file_path)
 
+    edge_targets = resolve_edge_targets(
+        selected_edge_id=payload.edge_id,
+        broadcast_enabled=payload.broadcast_enabled,
+        broadcast_edge_ids=payload.broadcast_edge_ids,
+        edge_url_map=EDGE_URL_MAP,
+    )
+
+    primary_edge_id, primary_edge_url = edge_targets[0]
+
     logger.info(
-        "Demo task created: %s, sample=%s, size=%s bytes",
+        "Demo task created: %s, sample=%s, size=%s bytes, edge=%s, broadcast=%s, targets=%s",
         task_id,
         sample_path.name,
         original_size,
+        primary_edge_id,
+        payload.broadcast_enabled,
+        [t[0] for t in edge_targets],
     )
     initialize_task(task_id, sample_path.name, original_size)
-    background_tasks.add_task(process_detection, task_id, file_path, original_size)
+    tasks[task_id]["edge_id"] = primary_edge_id
+    tasks[task_id]["broadcast_enabled"] = payload.broadcast_enabled
+    tasks[task_id]["target_edge_ids"] = [t[0] for t in edge_targets]
+    background_tasks.add_task(process_detection, task_id, file_path, original_size, primary_edge_url)
 
     return DetectionResponse(
         status="success",

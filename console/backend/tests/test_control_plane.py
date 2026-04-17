@@ -612,7 +612,7 @@ class HttpStatusErrorFallbackTests(unittest.TestCase):
         status_error = httpx.HTTPStatusError("503", request=error_response.request, response=error_response)
 
         with patch("app.main.httpx.post", side_effect=status_error):
-            asyncio.run(main.process_detection(task_id, file_path, original_size))
+            asyncio.run(main.process_detection(task_id, file_path, original_size, "http://edge-agent:8002"))
 
         self.assertEqual(main.tasks[task_id]["status"], "completed")
         self.assertIn("result", main.tasks[task_id])

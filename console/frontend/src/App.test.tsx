@@ -578,7 +578,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '启动演示检测' }))
 
     await waitFor(() => {
-      expect(client.startDemoDetection).toHaveBeenCalledWith('dns-tunnel')
+      expect(client.startDemoDetection).toHaveBeenCalledWith('dns-tunnel', expect.any(String), false, expect.any(Array))
       expect(client.getTaskStatus).toHaveBeenCalledWith('demo-task-100')
       expect(client.getTaskResult).toHaveBeenCalledWith('demo-task-100')
     })

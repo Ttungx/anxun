@@ -162,6 +162,13 @@ export interface CorrelationSummary {
   }
 }
 
+export interface DemoDetectRequest {
+  sample_id: string
+  edge_id: string
+  broadcast_enabled: boolean
+  broadcast_edge_ids: string[]
+}
+
 export interface NetworkAnalyzeRequest {
   edge_ids?: string[]
 }

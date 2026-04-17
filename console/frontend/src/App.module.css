@@ -639,3 +639,35 @@
     flex-wrap: wrap;
   }
 }
+
+.broadcastToggle {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--surface-card);
+  font-size: 0.85rem;
+}
+
+.broadcastToggle label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--text-primary);
+}
+
+.broadcastToggle input[type="checkbox"] {
+  accent-color: var(--accent-primary);
+  width: 16px;
+  height: 16px;
+}
+
+.broadcastNote {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  padding-left: 22px;
+}

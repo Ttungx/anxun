@@ -14,6 +14,86 @@ if str(BACKEND_DIR) not in sys.path:
 with patch("pathlib.Path.mkdir", return_value=None):
     main = importlib.import_module("app.main")
 
+from app.edge_routing import resolve_edge_targets
+
+
+class EdgeRoutingTests(unittest.TestCase):
+    def test_resolve_edge_targets_defaults_to_single_selected_edge(self):
+        targets = resolve_edge_targets(
+            selected_edge_id="edge2",
+            broadcast_enabled=False,
+            broadcast_edge_ids=[],
+            edge_url_map={
+                "edge1": "http://edge-agent:8002",
+                "edge2": "http://edge-agent-edge2:8002",
+            },
+        )
+        self.assertEqual(targets, [("edge2", "http://edge-agent-edge2:8002")])
+
+    def test_resolve_edge_targets_broadcast_returns_all_listed_edges(self):
+        targets = resolve_edge_targets(
+            selected_edge_id="edge1",
+            broadcast_enabled=True,
+            broadcast_edge_ids=["edge1", "edge2", "edge3"],
+            edge_url_map={
+                "edge1": "http://edge-agent:8002",
+                "edge2": "http://edge-agent-edge2:8002",
+                "edge3": "http://edge-agent-edge3:8002",
+            },
+        )
+        self.assertEqual(targets, [
+            ("edge1", "http://edge-agent:8002"),
+            ("edge2", "http://edge-agent-edge2:8002"),
+            ("edge3", "http://edge-agent-edge3:8002"),
+        ])
+
+    def test_resolve_edge_targets_broadcast_false_ignores_broadcast_list(self):
+        targets = resolve_edge_targets(
+            selected_edge_id="edge2",
+            broadcast_enabled=False,
+            broadcast_edge_ids=["edge1", "edge2", "edge3"],
+            edge_url_map={
+                "edge1": "http://edge-agent:8002",
+                "edge2": "http://edge-agent-edge2:8002",
+                "edge3": "http://edge-agent-edge3:8002",
+            },
+        )
+        self.assertEqual(targets, [("edge2", "http://edge-agent-edge2:8002")])
+
+    def test_resolve_edge_targets_broadcast_skips_unknown_edges(self):
+        targets = resolve_edge_targets(
+            selected_edge_id="edge1",
+            broadcast_enabled=True,
+            broadcast_edge_ids=["edge1", "edge_missing"],
+            edge_url_map={
+                "edge1": "http://edge-agent:8002",
+                "edge2": "http://edge-agent-edge2:8002",
+            },
+        )
+        self.assertEqual(targets, [("edge1", "http://edge-agent:8002")])
+
+    def test_resolve_edge_targets_unknown_selected_edge_raises(self):
+        with self.assertRaises(ValueError):
+            resolve_edge_targets(
+                selected_edge_id="edge_missing",
+                broadcast_enabled=False,
+                broadcast_edge_ids=[],
+                edge_url_map={
+                    "edge1": "http://edge-agent:8002",
+                },
+            )
+
+    def test_resolve_edge_targets_broadcast_with_empty_list_falls_back_to_single(self):
+        targets = resolve_edge_targets(
+            selected_edge_id="edge1",
+            broadcast_enabled=True,
+            broadcast_edge_ids=[],
+            edge_url_map={
+                "edge1": "http://edge-agent:8002",
+            },
+        )
+        self.assertEqual(targets, [("edge1", "http://edge-agent:8002")])
+
 
 class DemoSamplesApiTests(unittest.TestCase):
     def setUp(self):
@@ -66,7 +146,7 @@ class DemoSamplesApiTests(unittest.TestCase):
             sample_file.write_bytes(b"demo payload")
             fake_called = {"value": False}
 
-            async def fake_process_detection(task_id, file_path, original_size):
+            async def fake_process_detection(task_id, file_path, original_size, edge_url):
                 fake_called["value"] = True
                 self.assertEqual(file_path.name, f"{task_id}_demo_case.pcap")
                 self.assertEqual(original_size, len(b"demo payload"))
@@ -186,7 +266,7 @@ class DemoSamplesApiTests(unittest.TestCase):
             ), patch.object(main.asyncio, "sleep", new=fake_sleep), patch.object(
                 main.aiofiles, "open", return_value=FakeAioFile()
             ):
-                await main.process_detection(task_id, file_path, len(b"payload"))
+                await main.process_detection(task_id, file_path, len(b"payload"), "http://edge-agent:8002")
 
             self.assertEqual(main.tasks[task_id]["status"], "completed")
 
@@ -230,7 +310,7 @@ class DemoSamplesApiTests(unittest.TestCase):
             ), patch.object(main.asyncio, "sleep", new=fake_sleep), patch.object(
                 main.aiofiles, "open", return_value=FakeAioFile()
             ):
-                await main.process_detection(task_id, file_path, len(b"payload"))
+                await main.process_detection(task_id, file_path, len(b"payload"), "http://edge-agent:8002")
 
             self.assertEqual(main.tasks[task_id]["status"], "failed")
             self.assertEqual(main.tasks[task_id]["stage"], "failed")
@@ -275,7 +355,7 @@ class DemoSamplesApiTests(unittest.TestCase):
             ), patch.object(main.asyncio, "sleep", new=fake_sleep), patch.object(
                 main.aiofiles, "open", return_value=FakeAioFile()
             ):
-                await main.process_detection(task_id, file_path, len(b"payload"))
+                await main.process_detection(task_id, file_path, len(b"payload"), "http://edge-agent:8002")
 
             self.assertEqual(main.tasks[task_id]["status"], "failed")
             self.assertEqual(main.tasks[task_id]["stage"], "failed")
@@ -331,7 +411,7 @@ class DemoSamplesApiTests(unittest.TestCase):
             ), patch.object(main.asyncio, "sleep", new=fake_sleep), patch.object(
                 main.aiofiles, "open", return_value=FakeAioFile()
             ):
-                await main.process_detection(task_id, file_path, len(b"payload"))
+                await main.process_detection(task_id, file_path, len(b"payload"), "http://edge-agent:8002")
 
             self.assertEqual(main.tasks[task_id]["status"], "completed")
 
