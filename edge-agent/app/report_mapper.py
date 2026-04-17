@@ -59,7 +59,13 @@ def build_edge_report_payload(
     statistics = _as_mapping(result.get("statistics"))
     metrics = _as_mapping(result.get("metrics"))
     threats = result.get("threats") or []
+    incidents = result.get("incidents") or []
     threat_count = _as_non_negative_int(statistics.get("anomaly_flows_detected"), fallback=len(threats))
+
+    # Derive headline from the top incident if available, else from threat count
+    headline = f"{threat_count} threat(s) detected on {edge_id}"
+    if incidents and isinstance(incidents[0], dict):
+        headline = str(incidents[0].get("headline") or headline)
 
     mapped_threats = []
     for threat in threats:
@@ -95,6 +101,26 @@ def build_edge_report_payload(
             }
         )
 
+    # Map incidents into report payload
+    mapped_incidents = []
+    for incident in incidents:
+        incident_data = _as_mapping(incident)
+        mapped_incidents.append(
+            {
+                "incident_id": incident_data.get("incident_id"),
+                "headline": incident_data.get("headline"),
+                "final_label": _normalize_label(incident_data.get("final_label")),
+                "risk_level": incident_data.get("risk_level", "low"),
+                "supporting_threat_count": _as_non_negative_int(
+                    incident_data.get("supporting_threat_count"), fallback=0
+                ),
+                "supporting_threat_ids": list(incident_data.get("supporting_threat_ids") or []),
+                "top_evidence_signals": list(incident_data.get("top_evidence_signals") or []),
+                "primary_five_tuples": list(incident_data.get("primary_five_tuples") or []),
+                "rationale": incident_data.get("rationale"),
+            }
+        )
+
     return {
         "edge_id": edge_id,
         "report_id": meta.get("task_id"),
@@ -103,10 +129,11 @@ def build_edge_report_payload(
         "intel": {
             "schema_version": "edge-intel/v1",
             "summary": {
-                "headline": f"{threat_count} threat(s) detected on {edge_id}",
+                "headline": headline,
                 "risk_level": _derive_risk_level(threat_count),
                 "threat_count": threat_count,
             },
+            "incidents": mapped_incidents,
             "threats": mapped_threats,
             "statistics": statistics,
             "metrics": metrics,

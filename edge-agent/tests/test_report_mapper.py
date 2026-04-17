@@ -122,6 +122,8 @@ class ReportMapperTests(unittest.TestCase):
                 "max_token_length": 690,
             },
         )
+        # When no incidents are present, incidents list should be empty
+        self.assertEqual(payload["intel"]["incidents"], [])
         self._assert_no_forbidden_fields(payload)
 
     def test_build_event_package_includes_identity_evidence_and_retrieval_handle(self):
@@ -253,3 +255,112 @@ class ReportMapperTests(unittest.TestCase):
         self.assertEqual(package["event"]["lightweight_evidence"]["key_tokens"], [])
         self.assertEqual(package["event"]["flow_summary"]["packet_count"], None)
         self._assert_no_forbidden_fields(package)
+
+    def test_build_edge_report_payload_includes_incidents(self):
+        """Report payload should include incident summaries when present."""
+        result = {
+            "meta": {
+                "task_id": "task-inc-001",
+                "timestamp": "2026-04-17T10:00:00Z",
+                "agent_version": "1.0.0",
+            },
+            "statistics": {
+                "total_packets": 100,
+                "total_flows": 5,
+                "normal_flows_dropped": 2,
+                "anomaly_flows_detected": 3,
+            },
+            "threats": [
+                {
+                    "id": "threat-001",
+                    "five_tuple": {"src_ip": "10.0.0.5", "dst_ip": "10.0.0.10", "dst_port": 445, "protocol": "TCP"},
+                    "classification": {"primary_label": "Suspicious", "final_label": "Suspicious", "evidence_signals": ["dst_port_445"]},
+                    "flow_metadata": {"packet_count": 8, "byte_count": 3200},
+                    "token_info": {"token_count": 50, "truncated": False},
+                },
+                {
+                    "id": "threat-002",
+                    "five_tuple": {"src_ip": "10.0.0.6", "dst_ip": "10.0.0.10", "dst_port": 445, "protocol": "TCP"},
+                    "classification": {"primary_label": "Suspicious", "final_label": "Suspicious", "evidence_signals": ["dst_port_445"]},
+                    "flow_metadata": {"packet_count": 6, "byte_count": 2400},
+                    "token_info": {"token_count": 40, "truncated": False},
+                },
+                {
+                    "id": "threat-003",
+                    "five_tuple": {"src_ip": "10.0.0.5", "dst_ip": "10.0.0.20", "dst_port": 80, "protocol": "TCP"},
+                    "classification": {"primary_label": "Scan", "final_label": "Scan", "evidence_signals": ["port_scan"]},
+                    "flow_metadata": {"packet_count": 3, "byte_count": 1200},
+                    "token_info": {"token_count": 30, "truncated": False},
+                },
+            ],
+            "incidents": [
+                {
+                    "incident_id": "incident-smb-abc12345",
+                    "headline": "Suspicious activity toward 10.0.0.10:445",
+                    "final_label": "Suspicious",
+                    "risk_level": "medium",
+                    "supporting_threat_count": 2,
+                    "supporting_threat_ids": ["threat-001", "threat-002"],
+                    "top_evidence_signals": ["dst_port_445"],
+                    "primary_five_tuples": [
+                        {"src_ip": "10.0.0.5", "dst_ip": "10.0.0.10", "dst_port": 445, "protocol": "TCP"},
+                    ],
+                    "rationale": "2 related anomalous flows were grouped into one incident.",
+                },
+                {
+                    "incident_id": "incident-scan-def67890",
+                    "headline": "Scan activity toward 10.0.0.20:80",
+                    "final_label": "Scan",
+                    "risk_level": "medium",
+                    "supporting_threat_count": 1,
+                    "supporting_threat_ids": ["threat-003"],
+                    "top_evidence_signals": ["port_scan"],
+                    "primary_five_tuples": [
+                        {"src_ip": "10.0.0.5", "dst_ip": "10.0.0.20", "dst_port": 80, "protocol": "TCP"},
+                    ],
+                    "rationale": "1 related anomalous flows were grouped into one incident.",
+                },
+            ],
+            "metrics": {
+                "original_pcap_size_bytes": 2048,
+                "json_output_size_bytes": 800,
+                "bandwidth_saved_percent": 60.0,
+            },
+        }
+
+        payload = build_edge_report_payload(
+            result=result,
+            edge_id="edge1",
+            max_time_window=60,
+            max_packet_count=10,
+            max_token_length=690,
+        )
+
+        self.assertEqual(len(payload["intel"]["incidents"]), 2)
+        self.assertEqual(payload["intel"]["incidents"][0]["final_label"], "Suspicious")
+        self.assertEqual(payload["intel"]["incidents"][0]["supporting_threat_count"], 2)
+        self.assertEqual(payload["intel"]["incidents"][0]["supporting_threat_ids"], ["threat-001", "threat-002"])
+        self.assertEqual(payload["intel"]["incidents"][1]["final_label"], "Scan")
+        # Headline should come from top incident
+        self.assertEqual(payload["intel"]["summary"]["headline"], "Suspicious activity toward 10.0.0.10:445")
+        self._assert_no_forbidden_fields(payload)
+
+    def test_build_edge_report_payload_handles_empty_incidents(self):
+        """When incidents key is missing, payload should have empty list."""
+        result = {
+            "meta": {"task_id": "task-no-inc", "timestamp": "2026-04-17T10:00:00Z"},
+            "statistics": {"anomaly_flows_detected": 0},
+            "threats": [],
+            "metrics": {},
+        }
+
+        payload = build_edge_report_payload(
+            result=result,
+            edge_id="edge1",
+            max_time_window=60,
+            max_packet_count=10,
+            max_token_length=690,
+        )
+
+        self.assertEqual(payload["intel"]["incidents"], [])
+        self._assert_no_forbidden_fields(payload)

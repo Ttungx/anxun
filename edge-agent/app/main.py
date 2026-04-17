@@ -29,8 +29,10 @@ from pydantic import BaseModel
 from loguru import logger
 
 from .central_reporter import CentralReporter
+from .classification_guardrails import apply_guardrails
 from .evidence_cache import EvidenceCache
 from .flow_processor import FlowProcessor, Flow
+from .incident_aggregator import aggregate_incidents
 from .report_mapper import build_edge_report_payload, build_event_package
 from .traffic_tokenizer import TrafficTokenizer
 
@@ -590,10 +592,21 @@ async def run_detection_pipeline(task_id: str):
             content = llm_response.get("content", "")
             classification = tokenizer.parse_llm_response(content)
 
+            # Apply guardrails — may override final_label for risky flows
+            classification = apply_guardrails(
+                flow={
+                    "five_tuple": flow.five_tuple.to_dict(),
+                    "flow_metadata": {"packet_count": flow.packet_count},
+                },
+                classification=classification,
+                svm_confidence=anomaly["svm_confidence"],
+            )
+
             # 构建威胁信息
             # classification dict now includes stable downstream fields from
             # the JSON contract: llm_raw_label, llm_confidence, final_label,
-            # final_reason, parse_status, guardrail_candidate, evidence_signals
+            # final_reason, parse_status, guardrail_candidate, evidence_signals,
+            # guardrail_adjusted
             threat = {
                 "id": f"threat-{len(threats) + 1:03d}",
                 "five_tuple": flow.five_tuple.to_dict(),
@@ -609,6 +622,7 @@ async def run_detection_pipeline(task_id: str):
                     "final_reason": classification.get("final_reason", ""),
                     "parse_status": classification.get("parse_status", "ok"),
                     "guardrail_candidate": classification.get("guardrail_candidate", False),
+                    "guardrail_adjusted": classification.get("guardrail_adjusted", False),
                     "evidence_signals": classification.get("evidence_signals", []),
                 },
                 "flow_metadata": {
@@ -633,6 +647,10 @@ async def run_detection_pipeline(task_id: str):
         # ============================================================
         # 生成最终结果
         # ============================================================
+
+        # Aggregate threats into incidents
+        incidents = aggregate_incidents(threats)
+
         task.status = TaskStage.COMPLETED
         task.stage = TaskStage.COMPLETED
         task.progress = 100
@@ -659,6 +677,7 @@ async def run_detection_pipeline(task_id: str):
                 "bandwidth_reduction": "0.0%"
             },
             "threats": threats,
+            "incidents": incidents,
             "metrics": {
                 "original_pcap_size_bytes": task.pcap_size,
                 "json_output_size_bytes": 0,
