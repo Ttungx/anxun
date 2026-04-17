@@ -1,0 +1,70 @@
+{
+  "tasks": {
+    "NLP": {
+      "stage": 1,
+      "task_name": "Traffic Instruction Tuning",
+      "train_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/instructions/instruction.json",
+      "label_file": ""
+    },
+    "MTD": {
+      "stage": 2,
+      "task_name": "Malware Traffic Detection",
+      "train_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/ustc-tfc-2016/ustc-tfc-2016_detection_packet_train.json",
+      "label_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/ustc-tfc-2016/ustc-tfc-2016_label.json"
+    },
+    "BND": {
+      "stage": 2,
+      "task_name": "Botnet Detection",
+      "train_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/iscx-botnet-2014/iscx-botnet_detection_packet_train.json",
+      "label_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/iscx-botnet-2014/iscx-botnet_label.json"
+    },
+    "MDD": {
+      "stage": 2,
+      "task_name": "Malicious DoH Detection",
+      "train_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/dohbrw-2020/dohbrw-2020_detection_packet_train.json",
+      "label_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/dohbrw-2020/dohbrw-2020_label.json"
+    },
+    "WAD": {
+      "stage": 2,
+      "task_name": "Web Attack Detection",
+      "train_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/csic-2010/csic-2010_detection_packet_train.json",
+      "label_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/csic-2010/csic-2010_label.json"
+    },
+    "AAD": {
+      "stage": 2,
+      "task_name": "APT Attack Detection",
+      "train_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/dapt-2020/dapt-2020_detection_packet_train.json",
+      "label_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/dapt-2020/dapt-2020_label.json"
+    },
+    "EVD": {
+      "stage": 2,
+      "task_name": "Encrypted VPN Detection",
+      "train_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/iscx-vpn-2016/iscx-vpn-2016_detection_packet_train.json",
+      "label_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/iscx-vpn-2016/iscx-vpn-2016_label.json"
+    },
+    "TBD": {
+      "stage": 2,
+      "task_name": "Tor Behavior Detection",
+      "train_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/iscx-tor-2016/iscx-tor-2016_detection_packet_train.json",
+      "label_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/iscx-tor-2016/iscx-tor-2016_label.json"
+    },
+    "EAC": {
+      "stage": 2,
+      "task_name": "Encrypted App Classification",
+      "train_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/cstnet-2023/cstnet-2023_detection_packet_train.json",
+      "label_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/cstnet-2023/cstnet-2023_label.json"
+    },
+    "WF": {
+      "stage": 2,
+      "task_name": "Website Fingerprinting",
+      "train_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/cw100-2018-2024/cw100-2024_detection_packet_train.json",
+      "label_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/cw100-2018-2024/cw100-2024_label.json"
+    },
+    "CD": {
+      "stage": 2,
+      "task_name": "Concept Drift Analysis",
+      "train_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/app53-2023/app53-2023_detection_packet_train.json",
+      "label_file": "/mnt/workspace/datasets/TrafficLLM_Datasets/app53-2023/app53-2023_label.json"
+    }
+  }
+}
