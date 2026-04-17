@@ -382,7 +382,7 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8090"]
 ```markdown
 # central-edge-model-service/README.md
 
-`central-edge-model-service` hosts the shared edge classification model using vLLM-compatible HuggingFace weights from `/models/qwen3.5-0.8b`.
+`central-edge-model-service` hosts the shared edge classification model using vLLM-compatible HuggingFace weights from the repo path `model/qwen3.5-0.8b`, mounted into the container as `/models/qwen3.5-0.8b`.
 
 V1 notes:
 
@@ -596,7 +596,7 @@ services:
     ports:
       - "8090:8090"
     volumes:
-      - ./qwen3.5-0.8b:/models/qwen3.5-0.8b:ro
+      - ./model:/models:ro
     environment:
       - MODEL_PATH=/models/qwen3.5-0.8b
       - MODEL_NAME=qwen3.5-0.8b

@@ -43,7 +43,7 @@ reason_active: 为后续从 llama.cpp/GGUF 切换到 vLLM/HuggingFace 权重并�
 
 已知前提：
 
-- `qwen3.5-0.8b/` 目录中已放入完整 HuggingFace 权重
+- `model/qwen3.5-0.8b/` 目录中已放入完整 HuggingFace 权重
 - v1 暂不接入 adapter
 - 未来仍计划接入 LoRA adapter，因此本次重构必须预留接入点
 - `edge-agent -> central-edge-model-service` 允许在校内内网传输分类输入，只要不作为长期持久化数据落盘
@@ -237,7 +237,7 @@ v1 使用 HuggingFace 完整权重，不使用 `GGUF`。
 
 因此：
 
-- `qwen3.5-0.8b/` 目录应保存可直接供 vLLM 加载的完整权重
+- `model/qwen3.5-0.8b/` 目录应保存可直接供 vLLM 加载的完整权重
 - 不再要求保留 `Q4_K_M.gguf` 作为主运行时依赖
 
 ## Future Adapter Slot
