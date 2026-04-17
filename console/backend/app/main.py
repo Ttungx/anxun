@@ -185,15 +185,67 @@ def resolve_demo_sample(sample_id: str) -> Path:
 
 async def process_detection(task_id: str, file_path: Path, original_size: int, edge_url: str) -> None:
     try:
+        async with aiofiles.open(file_path, "rb") as uploaded_file:
+            file_content = await uploaded_file.read()
+
+        edge_result = await _process_single_edge_detection(
+            task_id,
+            file_content,
+            file_path.name,
+            tasks.get(task_id, {}).get("edge_id", "edge1"),
+            edge_url,
+            original_size,
+        )
+
+        if edge_result["status"] == "completed":
+            tasks[task_id]["result"] = edge_result["result"]
+            tasks[task_id]["status"] = "completed"
+            tasks[task_id]["stage"] = "completed"
+            tasks[task_id]["progress"] = 100
+            tasks[task_id]["message"] = "检测完成"
+            tasks[task_id]["edge_agent_task_id"] = edge_result.get("edge_agent_task_id")
+        else:
+            tasks[task_id]["status"] = "failed"
+            tasks[task_id]["stage"] = "failed"
+            tasks[task_id]["error"] = edge_result.get("error", "Unknown error")
+            if "Polling timeout" in tasks[task_id]["error"]:
+                tasks[task_id]["message"] = "检测超时，任务未在预期时间内完成"
+            else:
+                tasks[task_id]["message"] = f"检测失败: {tasks[task_id]['error']}"
+            tasks[task_id]["edge_agent_task_id"] = edge_result.get("edge_agent_task_id")
+    except Exception as exc:
+        tasks[task_id]["status"] = "failed"
+        tasks[task_id]["stage"] = "failed"
+        tasks[task_id]["error"] = str(exc)
+        tasks[task_id]["message"] = f"检测失败: {exc}"
+        logger.exception("[Task %s] Detection failed with exception", task_id)
+    finally:
+        if file_path.exists():
+            file_path.unlink()
+            logger.debug("[Task %s] Cleaned up uploaded file", task_id)
+
+
+async def _process_single_edge_detection(
+    task_id: str,
+    file_content: bytes,
+    file_name: str,
+    edge_id: str,
+    edge_url: str,
+    original_size: int,
+) -> Dict[str, Any]:
+    try:
         tasks[task_id]["status"] = "processing"
         tasks[task_id]["stage"] = "flow_reconstruction"
         tasks[task_id]["progress"] = 10
         tasks[task_id]["message"] = "正在提取五元组、重组流"
 
-        logger.info("[Task %s] Starting detection, file_size=%s, edge_url=%s", task_id, original_size, edge_url)
-
-        async with aiofiles.open(file_path, "rb") as uploaded_file:
-            file_content = await uploaded_file.read()
+        logger.info(
+            "[Task %s] Starting detection, edge=%s, file_size=%s, edge_url=%s",
+            task_id,
+            edge_id,
+            original_size,
+            edge_url,
+        )
 
         await asyncio.sleep(1)
 
@@ -203,7 +255,7 @@ async def process_detection(task_id: str, file_path: Path, original_size: int, e
 
         try:
             files = {
-                "file": (file_path.name, file_content, "application/vnd.tcpdump.pcap")
+                "file": (file_name, file_content, "application/vnd.tcpdump.pcap")
             }
             logger.debug("[Task %s] Calling edge-agent at %s", task_id, edge_url)
             response = httpx.post(
@@ -215,9 +267,11 @@ async def process_detection(task_id: str, file_path: Path, original_size: int, e
             result = response.json()
 
             edge_agent_task_id = result.get("task_id")
-            tasks[task_id]["edge_agent_task_id"] = edge_agent_task_id
             logger.info(
-                "[Task %s] Edge-agent task created: %s", task_id, edge_agent_task_id
+                "[Task %s] Edge-agent task created for %s: %s",
+                task_id,
+                edge_id,
+                edge_agent_task_id,
             )
 
             max_attempts = EDGE_AGENT_POLL_MAX_ATTEMPTS
@@ -260,33 +314,52 @@ async def process_detection(task_id: str, file_path: Path, original_size: int, e
                         timeout=10,
                     )
                     result_response.raise_for_status()
-                    tasks[task_id]["result"] = result_response.json()
-                    tasks[task_id]["status"] = "completed"
-                    logger.info("[Task %s] Detection completed successfully", task_id)
-                    break
+                    logger.info(
+                        "[Task %s] Detection completed successfully for %s",
+                        task_id,
+                        edge_id,
+                    )
+                    return {
+                        "edge_id": edge_id,
+                        "edge_url": edge_url,
+                        "edge_agent_task_id": edge_agent_task_id,
+                        "status": "completed",
+                        "result": result_response.json(),
+                    }
 
                 if stage == "failed":
-                    tasks[task_id]["status"] = "failed"
-                    tasks[task_id]["error"] = status_data.get("error", "Unknown error")
                     logger.error(
-                        "[Task %s] Detection failed: %s",
+                        "[Task %s] Detection failed for %s: %s",
                         task_id,
-                        tasks[task_id]["error"],
+                        edge_id,
+                        status_data.get("error", "Unknown error"),
                     )
-                    break
+                    return {
+                        "edge_id": edge_id,
+                        "edge_url": edge_url,
+                        "edge_agent_task_id": edge_agent_task_id,
+                        "status": "failed",
+                        "error": status_data.get("error", "Unknown error"),
+                    }
 
                 await asyncio.sleep(1)
             else:
                 timeout_error = "Polling timeout: detection did not reach terminal state"
-                tasks[task_id]["status"] = "failed"
-                tasks[task_id]["stage"] = "failed"
-                tasks[task_id]["error"] = timeout_error
-                tasks[task_id]["message"] = "检测超时，任务未在预期时间内完成"
-                logger.error("[Task %s] %s", task_id, timeout_error)
+                logger.error("[Task %s] %s for %s", task_id, timeout_error, edge_id)
+                return {
+                    "edge_id": edge_id,
+                    "edge_url": edge_url,
+                    "edge_agent_task_id": edge_agent_task_id,
+                    "status": "failed",
+                    "error": timeout_error,
+                }
 
         except httpx.HTTPError as exc:
             logger.warning(
-                "[Task %s] Edge-agent unavailable, using mock result: %s", task_id, exc
+                "[Task %s] Edge-agent unavailable for %s, using mock result: %s",
+                task_id,
+                edge_id,
+                exc,
             )
             tasks[task_id]["stage"] = "llm_inference"
             tasks[task_id]["progress"] = 75
@@ -294,22 +367,97 @@ async def process_detection(task_id: str, file_path: Path, original_size: int, e
             await asyncio.sleep(1)
 
             mock_result = generate_mock_result(task_id, original_size)
-            tasks[task_id]["result"] = mock_result
-            tasks[task_id]["status"] = "completed"
-            tasks[task_id]["stage"] = "completed"
-            tasks[task_id]["progress"] = 100
-            tasks[task_id]["message"] = "检测完成"
+            return {
+                "edge_id": edge_id,
+                "edge_url": edge_url,
+                "edge_agent_task_id": None,
+                "status": "completed",
+                "result": mock_result,
+            }
+    except Exception as exc:
+        logger.exception("[Task %s] Detection failed with exception on %s", task_id, edge_id)
+        return {
+            "edge_id": edge_id,
+            "edge_url": edge_url,
+            "edge_agent_task_id": None,
+            "status": "failed",
+            "error": str(exc),
+        }
 
+
+async def process_detection_multi_edge(
+    task_id: str,
+    file_path: Path,
+    original_size: int,
+    edge_targets: List[tuple[str, str]],
+) -> None:
+    try:
+        async with aiofiles.open(file_path, "rb") as uploaded_file:
+            file_content = await uploaded_file.read()
+
+        edge_results: Dict[str, Dict[str, Any]] = {}
+        edge_agent_task_ids: Dict[str, str] = {}
+        primary_edge_id = edge_targets[0][0]
+
+        for edge_id, edge_url in edge_targets:
+            single_result = await _process_single_edge_detection(
+                task_id,
+                file_content,
+                file_path.name,
+                edge_id,
+                edge_url,
+                original_size,
+            )
+            edge_results[edge_id] = single_result
+            if single_result.get("edge_agent_task_id"):
+                edge_agent_task_ids[edge_id] = str(single_result["edge_agent_task_id"])
+
+        tasks[task_id]["edge_results"] = edge_results
+        tasks[task_id]["edge_agent_task_ids"] = edge_agent_task_ids
+
+        completed_results = {
+            edge_id: payload["result"]
+            for edge_id, payload in edge_results.items()
+            if payload.get("status") == "completed" and "result" in payload
+        }
+        failed_results = {
+            edge_id: payload.get("error", "Unknown error")
+            for edge_id, payload in edge_results.items()
+            if payload.get("status") != "completed"
+        }
+
+        if primary_edge_id in completed_results:
+            tasks[task_id]["result"] = completed_results[primary_edge_id]
+        elif completed_results:
+            tasks[task_id]["result"] = next(iter(completed_results.values()))
+
+        if failed_results and not completed_results:
+            tasks[task_id]["status"] = "failed"
+            tasks[task_id]["stage"] = "failed"
+            tasks[task_id]["error"] = "; ".join(
+                f"{edge_id}: {message}" for edge_id, message in failed_results.items()
+            )
+            tasks[task_id]["message"] = "广播检测失败"
+            return
+
+        tasks[task_id]["status"] = "completed"
+        tasks[task_id]["stage"] = "completed"
+        tasks[task_id]["progress"] = 100
+        tasks[task_id]["message"] = (
+            "广播检测完成（部分 edge 失败）" if failed_results else "广播检测完成"
+        )
+        if failed_results:
+            tasks[task_id]["edge_failures"] = failed_results
     except Exception as exc:
         tasks[task_id]["status"] = "failed"
         tasks[task_id]["stage"] = "failed"
         tasks[task_id]["error"] = str(exc)
-        tasks[task_id]["message"] = f"检测失败: {exc}"
-        logger.exception("[Task %s] Detection failed with exception", task_id)
+        tasks[task_id]["message"] = f"广播检测失败: {exc}"
+        logger.exception("[Task %s] Broadcast detection failed with exception", task_id)
     finally:
         if file_path.exists():
             file_path.unlink()
-            logger.debug("[Task %s] Cleaned up uploaded file", task_id)
+            logger.debug("[Task %s] Cleaned up uploaded file after broadcast", task_id)
 
 
 def generate_mock_result(task_id: str, original_size: int) -> Dict[str, Any]:
@@ -547,7 +695,22 @@ async def detect_demo_sample(
     tasks[task_id]["edge_id"] = primary_edge_id
     tasks[task_id]["broadcast_enabled"] = payload.broadcast_enabled
     tasks[task_id]["target_edge_ids"] = [t[0] for t in edge_targets]
-    background_tasks.add_task(process_detection, task_id, file_path, original_size, primary_edge_url)
+    if len(edge_targets) > 1:
+        background_tasks.add_task(
+            process_detection_multi_edge,
+            task_id,
+            file_path,
+            original_size,
+            edge_targets,
+        )
+    else:
+        background_tasks.add_task(
+            process_detection,
+            task_id,
+            file_path,
+            original_size,
+            primary_edge_url,
+        )
 
     return DetectionResponse(
         status="success",

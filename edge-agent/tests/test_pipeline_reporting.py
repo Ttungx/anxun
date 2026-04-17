@@ -33,14 +33,14 @@ if "loguru" not in sys.modules:
 
     sys.modules["loguru"] = types.SimpleNamespace(logger=_DummyLogger())
 
-if "flow_processor" not in sys.modules:
-    sys.modules["flow_processor"] = types.SimpleNamespace(
+if "app.flow_processor" not in sys.modules:
+    sys.modules["app.flow_processor"] = types.SimpleNamespace(
         FlowProcessor=type("FlowProcessor", (), {}),
         Flow=type("Flow", (), {}),
     )
 
-if "traffic_tokenizer" not in sys.modules:
-    sys.modules["traffic_tokenizer"] = types.SimpleNamespace(
+if "app.traffic_tokenizer" not in sys.modules:
+    sys.modules["app.traffic_tokenizer"] = types.SimpleNamespace(
         TrafficTokenizer=type("TrafficTokenizer", (), {})
     )
 

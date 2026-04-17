@@ -687,6 +687,94 @@ class IncidentAwareMappingTests(unittest.TestCase):
 
         self.assertEqual(result["incidents"], [])
 
+    def test_build_detection_result_from_archive_normalizes_missing_incident_label(self):
+        payload = {
+            "edge_id": "edge1",
+            "report_id": "edge1-report-003",
+            "reported_at": "2026-04-17T08:00:00Z",
+            "report": {
+                "meta": {},
+                "statistics": {
+                    "total_packets": 32,
+                    "total_flows": 4,
+                    "anomaly_flows_detected": 1,
+                },
+                "metrics": {
+                    "bandwidth_saved_percent": 90.0,
+                },
+                "incidents": [
+                    {
+                        "incident_id": "incident-null-label",
+                        "headline": "Unknown activity toward 10.0.0.10:445",
+                        "final_label": None,
+                        "risk_level": "medium",
+                        "supporting_threat_count": 1,
+                        "supporting_threat_ids": [],
+                        "top_evidence_signals": [],
+                        "primary_five_tuples": [],
+                        "rationale": None,
+                    }
+                ],
+                "threats": [],
+            },
+        }
+
+        result = central_client.build_detection_result_from_archive(payload)
+
+        self.assertEqual(result["incidents"][0]["final_label"], "Unknown")
+        self.assertEqual(result["incidents"][0]["rationale"], "")
+
+    def test_build_detection_result_from_archive_rehydrates_edge_classification_from_evidence(self):
+        payload = {
+            "edge_id": "edge1",
+            "report_id": "edge1-report-004",
+            "reported_at": "2026-04-17T08:00:00Z",
+            "report": {
+                "meta": {},
+                "statistics": {
+                    "total_packets": 64,
+                    "total_flows": 8,
+                    "anomaly_flows_detected": 1,
+                },
+                "metrics": {
+                    "bandwidth_saved_percent": 84.0,
+                },
+                "incidents": [],
+                "threats": [
+                    {
+                        "threat_id": "threat-001",
+                        "title": "ignored-title",
+                        "severity": "low",
+                        "confidence": 0.2,
+                        "summary": "ignored-summary",
+                        "evidence": {
+                            "five_tuple": {
+                                "src_ip": "10.0.0.1",
+                                "dst_ip": "10.0.0.10",
+                                "src_port": 12345,
+                                "dst_port": 445,
+                                "protocol": "TCP",
+                            },
+                            "edge_classification": {
+                                "primary_label": "Suspicious",
+                                "secondary_label": "SMB exploit",
+                                "confidence": 0.91,
+                                "model": "Qwen3.5-0.8B",
+                            },
+                        },
+                    }
+                ],
+            },
+        }
+
+        result = central_client.build_detection_result_from_archive(payload)
+
+        classification = result["threats"][0]["classification"]
+        self.assertEqual(classification["primary_label"], "Suspicious")
+        self.assertEqual(classification["secondary_label"], "SMB exploit")
+        self.assertEqual(classification["confidence"], 0.91)
+        self.assertEqual(classification["model"], "Qwen3.5-0.8B")
+
     def test_build_edge_latest_report_prefers_incident_headline(self):
         payload = {
             "edge_id": "edge1",

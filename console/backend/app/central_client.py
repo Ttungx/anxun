@@ -283,6 +283,13 @@ def coerce_float(value: Any, default: float = 0.0) -> float:
         return default
 
 
+def coerce_text(value: Any, default: str = "") -> str:
+    if value is None:
+        return default
+    text = str(value).strip()
+    return text or default
+
+
 def derive_risk_level(threat_count: int, explicit_level: Any = None) -> str:
     if isinstance(explicit_level, str) and explicit_level.strip():
         return explicit_level.strip().lower()
@@ -304,15 +311,15 @@ def build_detection_result_from_archive(report_envelope: Dict[str, Any]) -> Dict
     for incident in incidents:
         mapped_incidents.append(
             {
-                "incident_id": str(incident.get("incident_id", "")),
-                "headline": str(incident.get("headline", "")),
-                "final_label": str(incident.get("final_label", "Unknown")),
-                "risk_level": str(incident.get("risk_level", "low")),
+                "incident_id": coerce_text(incident.get("incident_id")),
+                "headline": coerce_text(incident.get("headline")),
+                "final_label": coerce_text(incident.get("final_label"), "Unknown"),
+                "risk_level": coerce_text(incident.get("risk_level"), "low"),
                 "supporting_threat_count": coerce_int(incident.get("supporting_threat_count"), default=0),
                 "supporting_threat_ids": list(incident.get("supporting_threat_ids") or []),
                 "top_evidence_signals": list(incident.get("top_evidence_signals") or []),
                 "primary_five_tuples": list(incident.get("primary_five_tuples") or []),
-                "rationale": str(incident.get("rationale") or ""),
+                "rationale": coerce_text(incident.get("rationale")),
             }
         )
     mapped_threats = []
@@ -321,7 +328,7 @@ def build_detection_result_from_archive(report_envelope: Dict[str, Any]) -> Dict
         evidence = threat.get("evidence") or {}
         flow_metadata = evidence.get("flow_metadata") or threat.get("flow_metadata") or {}
         token_info = evidence.get("traffic_tokens") or threat.get("traffic_tokens") or {}
-        edge_classification = threat.get("edge_classification") or {}
+        edge_classification = evidence.get("edge_classification") or threat.get("edge_classification") or {}
         svm_result = threat.get("svm_result") or {}
         primary_label = (
             edge_classification.get("primary_label")

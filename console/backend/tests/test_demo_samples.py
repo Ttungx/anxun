@@ -183,6 +183,62 @@ class DemoSamplesApiTests(unittest.TestCase):
         import asyncio
         asyncio.run(run_test())
 
+    def test_detect_demo_broadcast_queues_multi_edge_dispatch(self):
+        async def run_test():
+            sample_file = self.demo_dir / "demo_case.pcap"
+            sample_file.write_bytes(b"demo payload")
+            queued_calls = {"value": False}
+
+            async def fake_process_detection_multi_edge(task_id, file_path, original_size, edge_targets):
+                queued_calls["value"] = True
+                self.assertEqual(file_path.name, f"{task_id}_demo_case.pcap")
+                self.assertEqual(original_size, len(b"demo payload"))
+                self.assertEqual(
+                    edge_targets,
+                    [
+                        ("edge1", "http://edge-agent:8002"),
+                        ("edge2", "http://edge-agent-edge2:8002"),
+                        ("edge3", "http://edge-agent-edge3:8002"),
+                    ],
+                )
+
+            with patch.object(main, "DEMO_SAMPLES_DIR", self.demo_dir), patch.object(
+                main, "UPLOAD_DIR", self.upload_dir
+            ), patch.object(
+                main, "process_detection_multi_edge", fake_process_detection_multi_edge
+            ), patch.dict(
+                main.EDGE_URL_MAP,
+                {
+                    "edge1": "http://edge-agent:8002",
+                    "edge2": "http://edge-agent-edge2:8002",
+                    "edge3": "http://edge-agent-edge3:8002",
+                },
+                clear=True,
+            ):
+                background_tasks = BackgroundTasks()
+                payload = await main.detect_demo_sample(
+                    main.DemoDetectRequest(
+                        sample_id="demo_case.pcap",
+                        edge_id="edge1",
+                        broadcast_enabled=True,
+                        broadcast_edge_ids=["edge1", "edge2", "edge3"],
+                    ),
+                    background_tasks,
+                )
+
+            self.assertEqual(payload.status, "success")
+            self.assertEqual(len(background_tasks.tasks), 1)
+            queued = background_tasks.tasks[0]
+            self.assertIs(queued.func, fake_process_detection_multi_edge)
+            self.assertEqual(queued.args[0], payload.task_id)
+            self.assertEqual(queued.args[2], len(b"demo payload"))
+            await queued()
+            self.assertTrue(queued_calls["value"])
+            self.assertEqual(main.tasks[payload.task_id]["target_edge_ids"], ["edge1", "edge2", "edge3"])
+
+        import asyncio
+        asyncio.run(run_test())
+
     def test_detect_demo_rejects_missing_sample(self):
         async def run_test():
             with patch.object(main, "DEMO_SAMPLES_DIR", self.demo_dir):
@@ -414,6 +470,73 @@ class DemoSamplesApiTests(unittest.TestCase):
                 await main.process_detection(task_id, file_path, len(b"payload"), "http://edge-agent:8002")
 
             self.assertEqual(main.tasks[task_id]["status"], "completed")
+
+        import asyncio
+        asyncio.run(run_test())
+
+    def test_process_detection_multi_edge_dispatches_all_targets(self):
+        async def run_test():
+            task_id = "task-broadcast"
+            file_path = self.upload_dir / "demo_case.pcap"
+            file_path.write_bytes(b"payload")
+            main.initialize_task(task_id, "demo_case.pcap", len(b"payload"))
+            main.tasks[task_id]["edge_id"] = "edge1"
+            main.tasks[task_id]["target_edge_ids"] = ["edge1", "edge2", "edge3"]
+            dispatched = []
+
+            async def fake_process_single_edge(
+                task_id_arg, file_content, file_name, edge_id, edge_url, original_size
+            ):
+                dispatched.append((edge_id, edge_url, file_name, file_content))
+                self.assertEqual(original_size, len(b"payload"))
+                return {
+                    "edge_id": edge_id,
+                    "edge_url": edge_url,
+                    "status": "completed",
+                    "result": {
+                        "meta": {"task_id": f"{task_id_arg}-{edge_id}"},
+                        "statistics": {"anomaly_flows_detected": 1},
+                        "threats": [],
+                        "incidents": [],
+                        "metrics": {},
+                    },
+                }
+
+            class FakeAioFile:
+                async def __aenter__(self):
+                    return self
+
+                async def __aexit__(self, exc_type, exc, tb):
+                    return False
+
+                async def read(self):
+                    return b"payload"
+
+            with patch.object(main, "_process_single_edge_detection", fake_process_single_edge), patch.object(
+                main.aiofiles, "open", return_value=FakeAioFile()
+            ):
+                await main.process_detection_multi_edge(
+                    task_id,
+                    file_path,
+                    len(b"payload"),
+                    [
+                        ("edge1", "http://edge-agent:8002"),
+                        ("edge2", "http://edge-agent-edge2:8002"),
+                        ("edge3", "http://edge-agent-edge3:8002"),
+                    ],
+                )
+
+            self.assertEqual(
+                [edge_id for edge_id, *_ in dispatched],
+                ["edge1", "edge2", "edge3"],
+            )
+            self.assertEqual(main.tasks[task_id]["status"], "completed")
+            self.assertIn("edge_results", main.tasks[task_id])
+            self.assertEqual(
+                sorted(main.tasks[task_id]["edge_results"].keys()),
+                ["edge1", "edge2", "edge3"],
+            )
+            self.assertEqual(main.tasks[task_id]["result"]["meta"]["task_id"], f"{task_id}-edge1")
 
         import asyncio
         asyncio.run(run_test())
