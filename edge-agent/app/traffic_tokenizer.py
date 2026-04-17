@@ -8,6 +8,12 @@ import sys
 from typing import List, Optional, Tuple
 from loguru import logger
 
+from .classification_contract import (
+    build_classification_prompt as _build_contract_prompt,
+    parse_classification_response as _parse_contract_response,
+    ClassificationParseResult,
+)
+
 
 # 日志配置
 LOG_FORMAT = (
@@ -109,7 +115,10 @@ class TrafficTokenizer:
 
     def build_detection_prompt(self, flow_text: str, five_tuple: dict) -> str:
         """
-        构建检测任务的提示词
+        构建检测任务的提示词 (JSON-only contract)
+
+        Delegates to classification_contract.build_classification_prompt
+        to enforce a strict JSON output schema.
 
         Args:
             flow_text: 流的文本表示
@@ -118,22 +127,7 @@ class TrafficTokenizer:
         Returns:
             完整的提示词
         """
-        # 构建元信息
-        meta_info = (
-            f"Source: {five_tuple.get('src_ip', 'unknown')}:{five_tuple.get('src_port', 0)}, "
-            f"Destination: {five_tuple.get('dst_ip', 'unknown')}:{five_tuple.get('dst_port', 0)}, "
-            f"Protocol: {five_tuple.get('protocol', 'unknown')}"
-        )
-
-        # 构建完整提示
-        prompt = (
-            f"{self.SIMPLE_INSTRUCTION}\n\n"
-            f"Five-tuple: {meta_info}\n\n"
-            f"<packet>: {flow_text}\n\n"
-            f"Classification:"
-        )
-
-        return prompt
+        return _build_contract_prompt(flow_text=flow_text, five_tuple=five_tuple)
 
     def tokenize_flow(self, flow_text: str, five_tuple: dict) -> Tuple[str, int, bool]:
         """
@@ -161,44 +155,39 @@ class TrafficTokenizer:
         """
         解析 LLM 响应，提取分类结果
 
+        Delegates to classification_contract.parse_classification_response
+        to enforce the JSON contract.  Returns a dict with the stable
+        field names expected by downstream code.
+
         Args:
             response: LLM 返回的文本
 
         Returns:
-            分类结果字典
+            分类结果字典，包含以下稳定字段:
+            - primary_label:     对应 final_label
+            - secondary_label:   保留兼容 (None)
+            - raw_response:       截断的原始响应
+            - llm_raw_label:     LLM 原始标签
+            - llm_confidence:    LLM 置信度
+            - final_label:       契约执行后标签
+            - final_reason:      契约执行后理由
+            - parse_status:      解析状态
+            - guardrail_candidate: 是否应被 guardrail 检查
+            - evidence_signals:  证据信号列表
         """
-        response = response.strip().lower()
-
-        # 定义类别关键词
-        categories = {
-            "malware": ["malware", "malicious", "virus", "trojan", "worm", "ransomware"],
-            "botnet": ["botnet", "bot", "zombie", "c&c", "command and control", "cc"],
-            "ddos": ["ddos", "dos", "denial of service", "flood"],
-            "scan": ["scan", "scanner", "reconnaissance", "probe", "port scan"],
-            "normal": ["normal", "benign", "legitimate", "safe"],
-            "other": ["other", "unknown", "suspicious"]
-        }
-
-        # 匹配类别
-        detected_label = "Unknown"
-        for category, keywords in categories.items():
-            for keyword in keywords:
-                if keyword in response:
-                    detected_label = category.capitalize()
-                    if category in ["malware", "botnet", "ddos", "scan"]:
-                        detected_label = category.capitalize()
-                    elif category == "normal":
-                        detected_label = "Normal"
-                    else:
-                        detected_label = "Suspicious"
-                    break
-            if detected_label != "Unknown":
-                break
-
+        parsed: ClassificationParseResult = _parse_contract_response(response)
         return {
-            "primary_label": detected_label,
+            "primary_label": parsed.final_label,
             "secondary_label": None,
-            "raw_response": response[:200]  # 保留原始响应前 200 字符
+            "raw_response": parsed.raw_response,
+            # ---- stable downstream fields ----
+            "llm_raw_label": parsed.llm_raw_label,
+            "llm_confidence": parsed.llm_confidence,
+            "final_label": parsed.final_label,
+            "final_reason": parsed.final_reason,
+            "parse_status": parsed.parse_status,
+            "guardrail_candidate": parsed.guardrail_candidate,
+            "evidence_signals": parsed.evidence_signals,
         }
 
 

@@ -583,22 +583,33 @@ async def run_detection_pipeline(task_id: str):
                 five_tuple=flow.five_tuple.to_dict()
             )
 
-            # 调用 LLM 服务
-            llm_response = await call_llm_service(prompt, max_tokens=32)
+            # 调用 LLM 服务 (max_tokens=96 for structured JSON output)
+            llm_response = await call_llm_service(prompt, max_tokens=96)
 
             # 解析 LLM 响应
             content = llm_response.get("content", "")
             classification = tokenizer.parse_llm_response(content)
 
             # 构建威胁信息
+            # classification dict now includes stable downstream fields from
+            # the JSON contract: llm_raw_label, llm_confidence, final_label,
+            # final_reason, parse_status, guardrail_candidate, evidence_signals
             threat = {
                 "id": f"threat-{len(threats) + 1:03d}",
                 "five_tuple": flow.five_tuple.to_dict(),
                 "classification": {
-                    "primary_label": classification.get("primary_label", "Unknown"),
+                    "primary_label": classification.get("final_label", "Unknown"),
                     "secondary_label": classification.get("secondary_label"),
-                    "confidence": anomaly["svm_confidence"],
-                    "model": "Qwen3.5-0.8B"
+                    "confidence": classification.get("llm_confidence", anomaly["svm_confidence"]),
+                    "model": "Qwen3.5-0.8B",
+                    # --- contract-enforced fields for downstream guardrail & incident ---
+                    "llm_raw_label": classification.get("llm_raw_label", "Unknown"),
+                    "llm_confidence": classification.get("llm_confidence"),
+                    "final_label": classification.get("final_label", "Unknown"),
+                    "final_reason": classification.get("final_reason", ""),
+                    "parse_status": classification.get("parse_status", "ok"),
+                    "guardrail_candidate": classification.get("guardrail_candidate", False),
+                    "evidence_signals": classification.get("evidence_signals", []),
                 },
                 "flow_metadata": {
                     "start_time": datetime.fromtimestamp(flow.start_time, timezone.utc).isoformat() if flow.start_time else None,
