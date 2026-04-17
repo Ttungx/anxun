@@ -1,8 +1,0 @@
-{
-  "model_path": "../qwen3.5-0.8b",
-  "default_adapter": "outputs/qwen3.5-traffic-instruction",
-  "adapter_set": {
-    "NLP": "outputs/qwen3.5-traffic-instruction",
-    "MTD": "outputs/qwen3.5-mtd"
-  }
-}

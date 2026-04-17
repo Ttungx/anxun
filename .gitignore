@@ -20,9 +20,10 @@
 .worktrees/
 
 # LLM model files (large binary files)
-model
 *.gguf
 *.bin
+model/adapter
+model/qwen3.5-0.8b
 model/train/qwen3.5-0.8B-traffic_adapter
 
 # TrafficLLM source (external dependency)

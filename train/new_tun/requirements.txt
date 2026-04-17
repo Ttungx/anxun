@@ -1,8 +1,0 @@
-accelerate>=1.10.0
-datasets>=4.8.4
-huggingface_hub>=1.8.0
-jsonschema>=4.26.0
-peft>=0.18.1
-pytest>=9.0.0
-torch>=2.6.0
-transformers>=5.5.0
