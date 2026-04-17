@@ -10,7 +10,11 @@ type: project
 
 ## 待处理债务
 
-当前无待处理债务。
+| ID | 模块 | 问题描述 | 发现日期 | 备注 |
+|----|------|----------|----------|------|
+| TD-015 | docs | Workstream D (central/console presentation) 设计已定义但未实现，`incidents` 字段未进入 central/console 主视图 | 2026-04-17 | 依赖 Workstream A/B/C 已完成，需要独立实施 |
+| TD-016 | docs | `central-edge-model-service` 设计/计划已存在但目录未创建，vLLM 迁移尚未启动 | 2026-04-17 | 下一阶段优先级，需评估是否先完成 Workstream D |
+| TD-017 | docs | `docs/比赛文档` 需与当前架构同步更新，确保 1 个 llm-service 可服务多个 edge、默认单 edge 定向检测等语义描述准确 | 2026-04-17 | 属于 Workstream D 范围 |
 
 ## 已解决债务
 

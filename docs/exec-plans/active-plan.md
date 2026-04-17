@@ -1,13 +1,13 @@
 ---
 name: active-plan
-description: 当前执行计划（Demo Classification Credibility 规划中）
+description: 当前执行计划（Demo Classification Credibility 部分完成，下一阶段规划中）
 type: project
-status: pending
+status: in_progress
 ---
 
 # 探微 (Tanwei) - 当前执行计划
 
-## 状态：下一阶段规划中
+## 状态：Demo Classification Credibility 部分完成
 
 Phase 1（Edge/Central 协作闭环第一阶段）已于 `2026-04-13` 完成归档，覆盖 `WP-1` 至 `WP-7`。
 
@@ -17,21 +17,54 @@ Dependency-Slimming（依赖瘦身与交付修复）已于 `2026-04-15` 完成�
 
 Container-Slimming（容器构建优化）已于 `2026-04-16` 完成，覆盖镜像源配置优化。
 
+## 当前进度：Demo Classification Credibility
+
+### 已完成工作流
+
+| Workstream | 状态 | 实现位置 |
+|-----------|------|---------|
+| A: Edge Classification Contract | 完成 | `edge-agent/app/classification_contract.py` |
+| B: Edge Guardrail + Aggregation | 完成 | `edge-agent/app/classification_guardrails.py`, `edge-agent/app/incident_aggregator.py` |
+| C: Multi-Edge Routing | 完成 | `console/backend/app/edge_routing.py` |
+| D: Central/Console Presentation | 待实施 | - |
+
+### 待完成工作流
+
+**Workstream D: Central, Console, and Competition Presentation**
+
+目标：让 `central-agent`、`console` 和 `docs/比赛文档` 一起讲述同一个可信的风险故事。
+
+设计文档：`docs/superpowers/specs/2026-04-17-central-console-demo-presentation-design.md`
+
+实施计划：`docs/superpowers/plans/2026-04-17-central-console-demo-presentation-plan.md`
+
+核心任务：
+- `central-agent` 的结果契约兼容（`incidents` 字段）
+- `console` 的 incident-first 呈现
+- `docs/比赛文档` 下的人读材料交付
+
 ## 下一阶段规划
 
-### Demo Classification Credibility（演示可信分类）
+### Central Edge Model Service vLLM Migration
 
-规划文档：
-- 设计规范：`docs/superpowers/specs/2026-04-16-demo-classification-credibility-design.md`
-- 实现计划：`docs/superpowers/plans/2026-04-16-demo-classification-credibility-plan.md`
+将当前 edge 侧本地 `llm-service + llama.cpp + GGUF` 分类链路重构为中心部署的 `central-edge-model-service + vLLM`。
 
-目标：将当前"链路可跑但分类不可信"的检测结果升级为"首屏结论可信、可讲述、可演示"。
+设计文档：`docs/superpowers/specs/2026-04-17-central-edge-model-service-vllm-design.md`
 
-核心改动范围：
-- `edge-agent/app/classification_contract.py` - 结构化 LLM 输出契约
-- `edge-agent/app/classification_guardrails.py` - 最小 guardrail 策略
-- `edge-agent/app/incident_aggregator.py` - 事件级聚合
-- `console/backend/app/edge_routing.py` - 边缘路由与单 Edge 目标语义
+实施计划：`docs/superpowers/plans/2026-04-17-central-edge-model-service-vllm-plan.md`
+
+目标：
+- 改用 vLLM 的 OpenAI-compatible 接口
+- 直接使用 HuggingFace 完整权重，不再依赖 `GGUF`
+- 为未来 LoRA adapter 接入预留位置
+
+### TrafficLLM Qwen Edge GGUF Training Pipeline
+
+状态：待实施（长期规划）
+
+设计文档：`docs/superpowers/specs/2026-04-09-trafficllm-qwen-edge-gguf-design.md`
+
+目标：训练专用威胁分类模型，替换当前通用 Qwen 模型。
 
 ## 已归档阶段
 
@@ -56,7 +89,7 @@ Container-Slimming（容器构建优化）已于 `2026-04-16` 完成，覆盖镜
 
 ### Dependency-Slimming: 依赖瘦身与交付修复
 
-规划文档：`docs/exec-plans/2026-04-15-dependency-slimming-acceptance-fix-plan.md`
+归档文档：`docs/exec-plans/completed/2026-04-15-dependency-slimming-plan.md`
 
 核心成果：
 - llm-service 可复现构建：pinned artifact (`llama-server.tar.gz`) + SHA-256 校验，clean checkout 即可构建
