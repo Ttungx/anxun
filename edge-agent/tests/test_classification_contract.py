@@ -5,6 +5,9 @@ from pathlib import Path
 
 SERVICE_DIR = Path(__file__).resolve().parents[1]
 APP_DIR = SERVICE_DIR / "app"
+for name in list(sys.modules):
+    if name == "app" or name.startswith("app."):
+        sys.modules.pop(name, None)
 for path in (SERVICE_DIR, APP_DIR):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))

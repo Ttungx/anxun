@@ -12,7 +12,7 @@ type: project
 console (统一控制台)
   ├─► edge-agent (边缘执行型 agent)
   │     ├─► svm-filter-service
-  │     └─► llm-service
+  │     └─► central-edge-model-service
   └─► central-agent (中心编排型 agent)
 
 edge-agent ──► central-agent
@@ -51,7 +51,7 @@ Not owned:
 Owned:
 
 - 本地 pcap 处理、五元组重组、双重截断
-- 调用 `svm-filter-service` 与本地 `llm-service`
+- 调用 `svm-filter-service` 与共享 `central-edge-model-service`
 - 执行 `sense -> assess -> cache -> act` loop
 - 生成 `event package`
 - 保留短期 evidence cache 与 retrieval handle
@@ -62,6 +62,20 @@ Not owned:
 - 跨 Edge 综合研判
 - 中心案件编排
 - 管理员全局视图
+
+### 3.2 central-edge-model-service（共享 edge 分类模型服务）
+
+Owned:
+
+- 托管共享 edge 分类基础模型
+- 暴露 OpenAI-compatible `/v1/chat/completions`
+- 为 future adapter 接入预留配置位
+
+Not owned:
+
+- 边缘 prompt 生成
+- JSON 分类契约解析
+- `central-agent` 的外部 API 路径
 
 ### 3.3 central-agent（中心智能体）
 
@@ -129,7 +143,7 @@ Not owned:
 |------|------|------|
 | `console -> edge-agent` | ✅ | 检测任务提交、状态查询、结果查看 |
 | `edge-agent -> svm-filter-service` | ✅ | 边缘侧初筛 |
-| `edge-agent -> llm-service` | ✅ | 边缘侧分类 |
+| `edge-agent -> central-edge-model-service` | ✅ | 共享 edge 分类 |
 | `edge-agent -> central-agent` | ✅ | 上报 `event package` |
 | `central-agent -> edge-agent` | ✅ | context retrieval / action dispatch |
 | `console -> central-agent` | ✅ | Edge/Case/Correction 查询、案件复核、分析触发 |
@@ -139,7 +153,7 @@ Not owned:
 | 调用链/数据 | 状态 | 原因 |
 |------|------|------|
 | `console -> svm-filter-service` | ❌ | 绕过边缘治理边界 |
-| `console -> llm-service` | ❌ | 绕过边缘治理边界 |
+| `console -> central-edge-model-service` | ❌ | 绕过边缘治理边界 |
 | `central-agent <- raw pcap/payload` | ❌ | 隐私与带宽红线 |
 | `central-agent` 自动触发全网分析 | ❌ | 当前阶段仍要求手动触发 |
 | `central-agent` 直接接管 edge 主检测链 | ❌ | 保持边缘实时性与隔离性 |

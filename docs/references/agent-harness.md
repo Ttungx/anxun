@@ -31,7 +31,7 @@ type: reference
 | `console/` 统一控制台与代理接口 | `console-developer` |
 | `svm-filter-service/` 在线推理 | `svm-filter-engineer` |
 | 特征工程、训练评估 | `detection-ml-engineer` |
-| `llm-service/` 推理服务 | `llm-service-engineer` |
+| `central-edge-model-service/` 共享分类服务 | `central-edge-model-service-engineer` |
 | 流量语义、攻击分析 | `traffic-security-analyst` |
 | 实验统计与对比 | `data-scientist` |
 | compose/Docker 运行边界 | `docker-expert` |

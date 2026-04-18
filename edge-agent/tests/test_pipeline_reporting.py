@@ -7,6 +7,9 @@ import types
 
 SERVICE_DIR = Path(__file__).resolve().parents[1]
 APP_DIR = SERVICE_DIR / "app"
+for name in list(sys.modules):
+    if name == "app" or name.startswith("app."):
+        sys.modules.pop(name, None)
 for path in (SERVICE_DIR, APP_DIR):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
@@ -140,11 +143,12 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
                 "message": "central down",
             }
         )
+        model_client = SimpleNamespace(classify=AsyncMock(return_value="Botnet"))
 
         with patch.object(main, "FlowProcessor", return_value=flow_processor), patch.object(
             main, "TrafficTokenizer", return_value=tokenizer
         ), patch.object(main, "call_svm_service", AsyncMock(return_value={"prediction": 1, "confidence": 0.88})), patch.object(
-            main, "call_llm_service", AsyncMock(return_value={"content": "Botnet"})
+            main, "build_classification_model_client", return_value=model_client
         ), patch.object(main.central_reporter, "report_event", reporter_mock):
             await main.run_detection_pipeline(task.task_id)
 
@@ -188,11 +192,12 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
                 "secondary_label": "C2 Beaconing",
             },
         )
+        model_client = SimpleNamespace(classify=AsyncMock(return_value="Botnet"))
 
         with patch.object(main, "FlowProcessor", return_value=flow_processor), patch.object(
             main, "TrafficTokenizer", return_value=tokenizer
         ), patch.object(main, "call_svm_service", AsyncMock(return_value={"prediction": 1, "confidence": 0.88})), patch.object(
-            main, "call_llm_service", AsyncMock(return_value={"content": "Botnet"})
+            main, "build_classification_model_client", return_value=model_client
         ), patch.object(main.central_reporter, "report_event", AsyncMock(side_effect=RuntimeError("boom"))):
             await main.run_detection_pipeline(task.task_id)
 

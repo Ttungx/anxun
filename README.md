@@ -24,7 +24,7 @@
 | 特性 | 说明 |
 | --- | --- |
 | **端云协同** | `console` 同时驱动 `edge-agent` 检测与 `central-agent` 分析 |
-| **边缘闭环** | `edge-agent -> svm-filter-service / llm-service` 五阶段检测链路 |
+| **边缘闭环** | `edge-agent -> svm-filter-service / central-edge-model-service` 五阶段检测链路 |
 | **中心研判** | `central-agent` 支持单 Edge 分析与手动全网综合研判 |
 | **带宽压降 > 70%** | 端云之间仅传结构化情报，不上传原始 pcap/payload |
 
@@ -36,7 +36,7 @@
 | `edge-agent` | FastAPI + scapy + numpy | 8002 | 边缘侧检测编排与情报生产 |
 | `central-agent` | FastAPI + 外部 LLM API | 8003 | 中心侧归档、单 Edge 分析、全网研判 |
 | `svm-filter-service` | FastAPI + scikit-learn | 8001 | 边缘侧 SVM 在线过滤 |
-| `llm-service` | llama.cpp server | 8080 | 边缘侧本地 LLM 推理 |
+| `central-edge-model-service` | FastAPI + vLLM | 8090 | 共享 edge 分类模型服务 |
 
 ---
 
@@ -50,13 +50,11 @@
 
 ### 模型文件准备
 
-将 Qwen3.5-0.8B 量化模型放到指定目录：
+将 Qwen3.5-0.8B HuggingFace 权重放到指定目录：
 
 ```
-qwen3.5-0.8b/Qwen3.5-0.8B-Q4_K_M.gguf
+model/qwen3.5-0.8b/
 ```
-
-模型下载：[ModelScope](https://www.modelscope.cn/models/unsloth/Qwen3.5-0.8B-GGUF/file/view/master/Qwen3.5-0.8B-Q4_K_M.gguf)
 
 ### 三步启动
 
@@ -82,7 +80,7 @@ curl http://localhost:3000/health
 curl http://localhost:8002/health
 curl http://localhost:8003/health
 curl http://localhost:8001/health
-curl http://localhost:8080/health
+curl http://localhost:8090/health
 ```
 
 ### 可选：Phase 2 多 Edge 联调
@@ -101,7 +99,7 @@ docker compose --profile multi-edge up -d
 ## 架构概览
 
 ```text
-console -> edge-agent -> svm-filter-service / llm-service
+console -> edge-agent -> svm-filter-service / central-edge-model-service
 console -> central-agent
 edge-agent -> central-agent   (仅上报结构化情报，不上传原始证据)
 central-agent -> edge-agent   (按需回拉 context + 下发 investigation/observation actions)
@@ -122,7 +120,7 @@ central-agent -> edge-agent   (按需回拉 context + 下发 investigation/obser
 ```text
 console ──► edge-agent ──► svm-filter-service
    │             │
-   │             └──────► llm-service
+   │             └──────► central-edge-model-service
    │
    └──────► central-agent
 
@@ -130,7 +128,7 @@ edge-agent ─────► central-agent
 central-agent ──► edge-agent
 ```
 
-- `console` 不能绕过 `edge-agent` 直接调用 `svm-filter-service` / `llm-service`
+- `console` 不能绕过 `edge-agent` 直接调用 `svm-filter-service` / `central-edge-model-service`
 - `edge-agent -> central-agent` 只允许结构化情报，不允许原始 pcap/payload/完整十六进制包
 - `edge-agent` 检测完成后自动上传结构化情报到 `central-agent`
 - 上报失败不阻断边缘检测闭环完成，状态写入 `meta.central_reporting`
@@ -210,7 +208,7 @@ Response: { "threats": [...], "metrics": {...} }
 │   ├── questions/              # 技术选型调研（面向人类）
 │   └── references/             # API 规范与部署指南
 │
-├── llm-service/                # 边缘侧本地 LLM 推理服务
+├── central-edge-model-service/ # 共享 edge 分类模型服务
 ├── svm-filter-service/         # 边缘侧 SVM 过滤服务
 ├── edge-agent/                 # 边缘智能体编排与情报生产
 ├── central-agent/              # 中心智能体归档与分析
@@ -218,7 +216,7 @@ Response: { "threats": [...], "metrics": {...} }
 ├── train/                      # 训练流水线
 │   └── new_tun/                # Qwen-3.5 LoRA 微调 (Colab/ModelScope)
 │
-├── qwen3.5-0.8b/               # 边缘基座模型 (外部)
+├── model/                      # HuggingFace 权重与训练流水线
 └── data/                       # 数据与训练集
 ```
 
@@ -249,7 +247,7 @@ docker-compose up --build -d
 
 | 模块 | 状态 | 说明 |
 | --- | --- | --- |
-| `llm-service` | 完成 | 边缘本地 LLM 推理服务可用 |
+| `central-edge-model-service` | 完成 | 共享 edge 分类模型服务可用 |
 | `svm-filter-service` | 完成 | 32 维特征在线过滤可用 |
 | `edge-agent` | 完成 | 五阶段检测流、证据缓存与端云上报闭环可用 |
 | `central-agent` | 完成 | 归档、案件 review loop、纠错事实库、central-to-edge action dispatch 已可用 |

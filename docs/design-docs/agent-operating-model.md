@@ -32,7 +32,7 @@ type: project
 - `console-developer`
 - `detection-ml-engineer`
 - `svm-filter-engineer`
-- `llm-service-engineer`
+- `central-edge-model-service-engineer`
 - `traffic-security-analyst`
 - `data-scientist`
 - `docker-expert`
@@ -64,7 +64,7 @@ type: project
 | `central-agent/` | `central-agent-engineer` | 情报归档、单 Edge 分析、全网分析，不 owning边缘检测 |
 | `svm-filter-service/` runtime | `svm-filter-engineer` | 在线过滤服务 |
 | `svm-filter-service/models/` training | `detection-ml-engineer` | 训练数据、特征工程与模型演进 |
-| `llm-service/` | `llm-service-engineer` | 边缘侧本地推理服务 |
+| `central-edge-model-service/` | `central-edge-model-service-engineer` | 共享 edge 分类模型服务 |
 | 多容器运行边界 | `docker-expert` | compose、依赖、资源与失败策略 |
 
 ## Required Task Packet

@@ -29,11 +29,17 @@ from pydantic import BaseModel
 from loguru import logger
 
 from .central_reporter import CentralReporter
+from .classification_model_client import (
+    ClassificationModelClient,
+    ModelServiceError,
+    OpenAICompatibleModelClient,
+)
 from .classification_guardrails import apply_guardrails
 from .evidence_cache import EvidenceCache
 from .flow_processor import FlowProcessor, Flow
 from .incident_aggregator import aggregate_incidents
-from .report_mapper import build_edge_report_payload, build_event_package
+from .report_mapper import build_edge_report_payload
+from .report_mapper import build_event_package
 from .traffic_tokenizer import TrafficTokenizer
 
 
@@ -91,7 +97,17 @@ logger = setup_logger()
 # ============================================================
 
 SVM_SERVICE_URL = os.environ.get("SVM_SERVICE_URL", "http://svm-filter-service:8001")
-LLM_SERVICE_URL = os.environ.get("LLM_SERVICE_URL", "http://llm-service:8080")
+CLASSIFICATION_MODEL_BASE_URL = os.environ.get(
+    "CLASSIFICATION_MODEL_BASE_URL", "http://central-edge-model-service:8090"
+).strip()
+CLASSIFICATION_MODEL_NAME = os.environ.get(
+    "CLASSIFICATION_MODEL_NAME", "qwen3.5-0.8b"
+).strip() or "qwen3.5-0.8b"
+CLASSIFICATION_API_KEY = os.environ.get("CLASSIFICATION_API_KEY", "").strip()
+CLASSIFICATION_REQUEST_TIMEOUT_SECONDS = float(
+    os.environ.get("CLASSIFICATION_REQUEST_TIMEOUT_SECONDS", "30")
+)
+CLASSIFICATION_ADAPTER_NAME = os.environ.get("CLASSIFICATION_ADAPTER_NAME", "").strip()
 MAX_TIME_WINDOW = int(os.environ.get("MAX_TIME_WINDOW", "60"))
 MAX_PACKET_COUNT = int(os.environ.get("MAX_PACKET_COUNT", "10"))
 MAX_TOKEN_LENGTH = int(os.environ.get("MAX_TOKEN_LENGTH", "690"))
@@ -234,58 +250,13 @@ async def call_svm_service(features: dict) -> dict:
         )
 
 
-async def call_llm_service(prompt: str, max_tokens: int = 64) -> dict:
-    """
-    调用 LLM 推理服务 (llama.cpp server)
-
-    Args:
-        prompt: 提示词
-        max_tokens: 最大生成 token 数
-
-    Returns:
-        推理结果
-    """
-    url = f"{LLM_SERVICE_URL}/completion"
-
-    payload = {
-        "prompt": prompt,
-        "n_predict": max_tokens,
-        "temperature": 0.1,
-        "stop": ["</s>", "\n\n", "Classification:", "<packet>:"]
-    }
-
-    try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(url, json=payload)
-            response.raise_for_status()
-            return response.json()
-    except httpx.TimeoutException:
-        logger.error(f"LLM service timeout: {url}")
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error_code": "LLM_SERVICE_UNAVAILABLE",
-                "message": "LLM service timeout"
-            }
-        )
-    except httpx.HTTPStatusError as e:
-        logger.error(f"LLM service error: {e}")
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error_code": "LLM_SERVICE_UNAVAILABLE",
-                "message": f"LLM service returned error: {e.response.status_code}"
-            }
-        )
-    except Exception as e:
-        logger.error(f"LLM service call failed: {e}")
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error_code": "LLM_SERVICE_UNAVAILABLE",
-                "message": str(e)
-            }
-        )
+def build_classification_model_client() -> ClassificationModelClient:
+    return OpenAICompatibleModelClient(
+        base_url=CLASSIFICATION_MODEL_BASE_URL,
+        model_name=CLASSIFICATION_MODEL_NAME,
+        api_key=CLASSIFICATION_API_KEY or None,
+        timeout_seconds=CLASSIFICATION_REQUEST_TIMEOUT_SECONDS,
+    )
 
 
 # ============================================================
@@ -477,6 +448,7 @@ async def run_detection_pipeline(task_id: str):
             max_packet_count=MAX_PACKET_COUNT
         )
         tokenizer = TrafficTokenizer(max_token_length=MAX_TOKEN_LENGTH)
+        model_client = build_classification_model_client()
 
         # ============================================================
         # 阶段1：基于五元组的流重组
@@ -585,11 +557,24 @@ async def run_detection_pipeline(task_id: str):
                 five_tuple=flow.five_tuple.to_dict()
             )
 
-            # 调用 LLM 服务 (max_tokens=96 for structured JSON output)
-            llm_response = await call_llm_service(prompt, max_tokens=96)
+            # 调用模型服务 (max_tokens=96 for structured JSON output)
+            try:
+                content = await model_client.classify(
+                    system_prompt="You are a network traffic classifier. Return JSON only.",
+                    user_prompt=prompt,
+                    adapter_name=CLASSIFICATION_ADAPTER_NAME,
+                    max_tokens=96,
+                )
+            except ModelServiceError as exc:
+                raise HTTPException(
+                    status_code=503,
+                    detail={
+                        "error_code": "MODEL_SERVICE_UNAVAILABLE",
+                        "message": exc.message,
+                    },
+                ) from exc
 
             # 解析 LLM 响应
-            content = llm_response.get("content", "")
             classification = tokenizer.parse_llm_response(content)
 
             # Apply guardrails — may override final_label for risky flows
@@ -614,7 +599,7 @@ async def run_detection_pipeline(task_id: str):
                     "primary_label": classification.get("final_label", "Unknown"),
                     "secondary_label": classification.get("secondary_label"),
                     "confidence": classification.get("llm_confidence", anomaly["svm_confidence"]),
-                    "model": "Qwen3.5-0.8B",
+                    "model": CLASSIFICATION_ADAPTER_NAME or CLASSIFICATION_MODEL_NAME,
                     # --- contract-enforced fields for downstream guardrail & incident ---
                     "llm_raw_label": classification.get("llm_raw_label", "Unknown"),
                     "llm_confidence": classification.get("llm_confidence"),
@@ -1010,7 +995,10 @@ async def startup_event():
     logger.info("Edge Agent starting...")
     logger.info(f"Version: {AGENT_VERSION}")
     logger.info(f"SVM Service: {SVM_SERVICE_URL}")
-    logger.info(f"LLM Service: {LLM_SERVICE_URL}")
+    logger.info(f"Classification Model Base URL: {CLASSIFICATION_MODEL_BASE_URL}")
+    logger.info(f"Classification Model Name: {CLASSIFICATION_MODEL_NAME}")
+    logger.info(f"Classification Adapter Name: {CLASSIFICATION_ADAPTER_NAME or '<none>'}")
+    logger.info(f"Classification Request Timeout: {CLASSIFICATION_REQUEST_TIMEOUT_SECONDS}s")
     logger.info(f"Max Time Window: {MAX_TIME_WINDOW}s")
     logger.info(f"Max Packet Count: {MAX_PACKET_COUNT}")
     logger.info(f"Max Token Length: {MAX_TOKEN_LENGTH}")

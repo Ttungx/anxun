@@ -23,7 +23,8 @@ type: project
 | 内存 | 2GB ~ 4GB |
 | 存储 | 10GB ~ 50GB SSD |
 | 总容器内存上限（基础闭环） | ~2.3GB |
-| 中心侧推理方式 | 外部 LLM API（central-agent 不本地加载巨型模型） |
+| 共享 edge 分类推理方式 | central-edge-model-service + vLLM + HuggingFace weights |
+| central-agent 推理方式 | 外部 LLM API |
 
 ## 3. 技术栈红线
 
@@ -36,16 +37,17 @@ type: project
 | 网络解析 | scapy |
 | 机器学习 | scikit-learn, libsvm |
 | 分词器 | sentencepiece |
-| 中心推理接入 | 通过 Base URL + API Key 访问外部 LLM |
+| 共享 edge 分类运行时 | vLLM + HuggingFace weights |
+| central-agent 推理接入 | 通过 Base URL + API Key 访问外部 LLM |
 
 ### 3.2 绝对禁止的依赖/模式
 
-| 禁止库 | 替代方案 | 原因 |
-|--------|----------|------|
-| torch/tensorflow | llama.cpp server | 内存 > 2GB |
-| pandas | 原生 dict/list | 内存开销大 |
-| transformers | llama.cpp server | 依赖链臃肿 |
-| central 本地大模型常驻 | 外部 LLM API | 违背中心节点轻量原则 |
+| 禁止库/模式 | 适用范围 | 替代方案 | 原因 |
+|--------|----------|----------|------|
+| torch/tensorflow 直接进 `edge-agent` | `edge-agent` | 远程调用 `central-edge-model-service` | 避免把重推理栈带到边缘编排层 |
+| transformers 直接进 `edge-agent` | `edge-agent` | 远程调用 `central-edge-model-service` | 依赖链臃肿 |
+| pandas | 全仓主运行时 | 原生 dict/list | 内存开销大 |
+| `central-agent` 本地常驻巨型模型 | `central-agent` | 外部 LLM API | 继续保持中心研判层轻量 |
 
 ## 4. 工程指标红线
 

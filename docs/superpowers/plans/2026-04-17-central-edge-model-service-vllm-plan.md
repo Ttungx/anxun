@@ -181,7 +181,7 @@ async def test_chat_client_raises_model_service_error_on_timeout():
                 max_tokens=96,
             )
 
-    assert exc.value.error_code == "LLM_SERVICE_UNAVAILABLE"
+    assert exc.value.error_code == "MODEL_SERVICE_UNAVAILABLE"
 ```
 
 - [ ] **Step 2: Update pipeline tests to fail against the missing abstraction**
@@ -496,9 +496,9 @@ class OpenAICompatibleModelClient(ClassificationModelClient):
             body = response.json()
             return str(((body.get("choices") or [{}])[0].get("message") or {}).get("content", ""))
         except httpx.TimeoutException as exc:
-            raise ModelServiceError("LLM_SERVICE_UNAVAILABLE", "LLM service timeout") from exc
+            raise ModelServiceError("MODEL_SERVICE_UNAVAILABLE", "Model service timeout") from exc
         except httpx.HTTPError as exc:
-            raise ModelServiceError("LLM_SERVICE_UNAVAILABLE", f"LLM service request failed: {exc}") from exc
+            raise ModelServiceError("MODEL_SERVICE_UNAVAILABLE", f"Model service request failed: {exc}") from exc
         finally:
             if owns_client:
                 await client.aclose()

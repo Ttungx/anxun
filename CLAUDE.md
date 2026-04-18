@@ -19,11 +19,11 @@
 ## Core Constraints
 
 1. 拓扑方向：
-   - `console -> edge-agent -> svm-filter-service / llm-service`
+   - `console -> edge-agent -> svm-filter-service / central-edge-model-service`
    - `console -> central-agent`
    - `edge-agent -> central-agent`（仅结构化情报）
    - `central-agent -> edge-agent`（按需回拉 context + 下发 `increase_observation` / `track_entity` 动作）
-2. 禁止 `console` 绕过 `edge-agent` 直接调用 `svm-filter-service` / `llm-service`
+2. 禁止 `console` 绕过 `edge-agent` 直接调用 `svm-filter-service` / `central-edge-model-service`
 3. `edge-agent -> central-agent` 绝对禁止上送原始 pcap、原始 payload、完整十六进制包内容
 4. 边缘红线：时间窗口 `<= 60s`，包数量 `<= 10`
 5. `central-agent` 不能本地加载巨型模型；仅允许通过环境变量配置外部 LLM
@@ -37,7 +37,7 @@
 | `edge-agent-engineer` | `edge-agent/` 与 edge-side contracts |
 | `central-agent-engineer` | `central-agent/` 接收归档 + 分析编排 + central-to-edge action dispatch |
 | `console-developer` | `console/` 管理员流与展示层 |
-| `svm-filter-engineer` / `llm-service-engineer` | 边缘下游运行时服务 |
+| `svm-filter-engineer` / `central-edge-model-service-engineer` | 边缘下游运行时服务 |
 | `detection-ml-engineer` / `data-scientist` | 离线训练与分析评估 |
 | `traffic-security-analyst` | 安全语义判断与工程映射 |
 | `docker-expert` | 容器编排与部署边界 |
@@ -70,5 +70,5 @@
 
 ```text
 TrafficLLM tokenizer: /root/anxun/TrafficLLM-master
-Base model:          /root/anxun/qwen3.5-0.8b/Qwen3.5-0.8B-Q4_K_M.gguf
+Base model:          /root/anxun/model/qwen3.5-0.8b
 ```

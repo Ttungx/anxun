@@ -1,0 +1,69 @@
+from __future__ import annotations
+
+from json import JSONDecodeError
+from typing import Any
+
+import httpx
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
+
+from .config import Settings, get_settings
+from .openapi import build_health_payload
+
+settings = get_settings()
+
+app = FastAPI(title="Central Edge Model Service", version="1.0.0")
+
+
+@app.get("/health")
+async def health() -> dict[str, object]:
+    return build_health_payload(settings)
+
+
+def _verify_api_key(settings: Settings, authorization: str | None) -> None:
+    if not settings.api_key:
+        return
+
+    expected = f"Bearer {settings.api_key}"
+    if authorization != expected:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+async def _post_to_vllm(payload: dict[str, Any]) -> dict[str, Any]:
+    async with httpx.AsyncClient(timeout=settings.upstream_timeout_seconds) as client:
+        response = await client.post(
+            f"{settings.vllm_base_url.rstrip('/')}/v1/chat/completions",
+            json=payload,
+            headers={"Content-Type": "application/json"},
+        )
+        response.raise_for_status()
+        return response.json()
+
+
+@app.post("/v1/chat/completions")
+async def chat_completions(
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> JSONResponse:
+    _verify_api_key(settings, authorization)
+    try:
+        payload = await request.json()
+    except (JSONDecodeError, UnicodeDecodeError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid JSON request body") from exc
+
+    try:
+        body = await _post_to_vllm(payload)
+    except httpx.HTTPStatusError as exc:
+        status_code = exc.response.status_code
+        if 400 <= status_code < 500:
+            raise HTTPException(
+                status_code=400,
+                detail="vLLM upstream rejected request",
+            ) from exc
+        raise HTTPException(status_code=503, detail="vLLM upstream unavailable") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="vLLM upstream unavailable") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail="vLLM upstream unavailable") from exc
+
+    return JSONResponse(status_code=200, content=body)

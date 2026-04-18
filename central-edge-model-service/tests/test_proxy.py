@@ -1,0 +1,172 @@
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+import httpx
+from fastapi.testclient import TestClient
+
+
+SERVICE_DIR = Path(__file__).resolve().parents[1]
+APP_DIR = SERVICE_DIR / "app"
+for name in list(sys.modules):
+    if name == "app" or name.startswith("app."):
+        sys.modules.pop(name, None)
+for path in (SERVICE_DIR, APP_DIR):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+
+from app import main
+
+
+class ProxyTests(unittest.TestCase):
+    def test_chat_completions_proxies_to_vllm_and_returns_payload(self):
+        forwarded = {
+            "id": "chatcmpl-1",
+            "object": "chat.completion",
+            "model": "qwen3.5-0.8b",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "{}"}}],
+        }
+
+        with patch.object(main, "_post_to_vllm", AsyncMock(return_value=forwarded)) as mocked:
+            client = TestClient(main.app)
+            response = client.post(
+                "/v1/chat/completions",
+                json={
+                    "model": "qwen3.5-0.8b",
+                    "messages": [{"role": "user", "content": "hello"}],
+                    "max_tokens": 32,
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), forwarded)
+        mocked.assert_awaited_once()
+
+    def test_chat_completions_rejects_wrong_bearer_when_api_key_configured(self):
+        with patch.object(main.settings, "api_key", "secret-key"):
+            client = TestClient(main.app)
+            response = client.post(
+                "/v1/chat/completions",
+                headers={"Authorization": "Bearer wrong"},
+                json={
+                    "model": "qwen3.5-0.8b",
+                    "messages": [{"role": "user", "content": "hello"}],
+                },
+            )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_chat_completions_rejects_invalid_json_body(self):
+        client = TestClient(main.app)
+
+        response = client.post(
+            "/v1/chat/completions",
+            content=b"{not-json",
+            headers={"Content-Type": "application/json"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["detail"], "Invalid JSON request body")
+
+    def test_chat_completions_rejects_invalid_utf8_json_body(self):
+        client = TestClient(main.app)
+
+        response = client.post(
+            "/v1/chat/completions",
+            content=b"\x80",
+            headers={"Content-Type": "application/json"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["detail"], "Invalid JSON request body")
+
+    def test_chat_completions_maps_upstream_timeout_to_503(self):
+        with patch.object(
+            main,
+            "_post_to_vllm",
+            AsyncMock(side_effect=httpx.TimeoutException("boom")),
+        ):
+            client = TestClient(main.app)
+            response = client.post(
+                "/v1/chat/completions",
+                json={
+                    "model": "qwen3.5-0.8b",
+                    "messages": [{"role": "user", "content": "hello"}],
+                },
+            )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["detail"], "vLLM upstream unavailable")
+
+    def test_chat_completions_maps_upstream_http_error_to_503(self):
+        request = httpx.Request("POST", "http://127.0.0.1:8000/v1/chat/completions")
+        response = httpx.Response(500, request=request)
+
+        with patch.object(
+            main,
+            "_post_to_vllm",
+            AsyncMock(
+                side_effect=httpx.HTTPStatusError(
+                    "boom",
+                    request=request,
+                    response=response,
+                )
+            ),
+        ):
+            client = TestClient(main.app)
+            result = client.post(
+                "/v1/chat/completions",
+                json={
+                    "model": "qwen3.5-0.8b",
+                    "messages": [{"role": "user", "content": "hello"}],
+                },
+            )
+
+        self.assertEqual(result.status_code, 503)
+        self.assertEqual(result.json()["detail"], "vLLM upstream unavailable")
+
+    def test_chat_completions_maps_upstream_value_error_to_503(self):
+        with patch.object(
+            main,
+            "_post_to_vllm",
+            AsyncMock(side_effect=ValueError("bad upstream json")),
+        ):
+            client = TestClient(main.app)
+            result = client.post(
+                "/v1/chat/completions",
+                json={
+                    "model": "qwen3.5-0.8b",
+                    "messages": [{"role": "user", "content": "hello"}],
+                },
+            )
+
+        self.assertEqual(result.status_code, 503)
+        self.assertEqual(result.json()["detail"], "vLLM upstream unavailable")
+
+    def test_chat_completions_maps_upstream_http_400_to_400(self):
+        request = httpx.Request("POST", "http://127.0.0.1:8000/v1/chat/completions")
+        response = httpx.Response(400, request=request)
+
+        with patch.object(
+            main,
+            "_post_to_vllm",
+            AsyncMock(
+                side_effect=httpx.HTTPStatusError(
+                    "bad request",
+                    request=request,
+                    response=response,
+                )
+            ),
+        ):
+            client = TestClient(main.app)
+            result = client.post(
+                "/v1/chat/completions",
+                json={
+                    "model": "qwen3.5-0.8b",
+                    "messages": [{"role": "user", "content": "hello"}],
+                },
+            )
+
+        self.assertEqual(result.status_code, 400)
+        self.assertEqual(result.json()["detail"], "vLLM upstream rejected request")

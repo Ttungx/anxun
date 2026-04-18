@@ -3,43 +3,42 @@
 
 services:
   # ============================================================
-  # 容器 1：LLM 推理引擎 (llm-service)
-  # 工程定位：提供 Qwen3.5-0.8B 大模型的本地推理 API
-  # 技术栈：llama.cpp server 模式（C/C++，极低资源消耗）
+  # 容器 1：共享 edge 分类模型服务 (central-edge-model-service)
+  # 工程定位：为所有 edge-agent 提供共享的中心侧分类推理入口
+  # 技术栈：FastAPI + vLLM + HuggingFace weights
   # ============================================================
-  llm-service:
+  central-edge-model-service:
     build:
-      context: ./llm-service
+      context: ./central-edge-model-service
       dockerfile: Dockerfile
-    image: tanwei-llm-service:latest
-    container_name: tanwei-llm-service
+    image: tanwei-central-edge-model-service:latest
+    container_name: tanwei-central-edge-model-service
     ports:
-      - "8080:8080"
+      - "8090:8090"
     volumes:
-      - ./qwen3.5-0.8b:/models:ro
-    command: >
-      --model /models/Qwen3.5-0.8B-Q4_K_M.gguf
-      --host 0.0.0.0
-      --port 8080
-      --ctx-size 2048
-      --n-gpu-layers 0
-      --threads 2
-      --batch-size 512
-      --parallel 1
-      --keep 0
-      --cache-ram 0
+      - ./model:/models:ro
+    environment:
+      - MODEL_PATH=/models/qwen3.5-0.8b
+      - MODEL_NAME=qwen3.5-0.8b
+      - ENABLE_ADAPTERS=false
+      - DEFAULT_ADAPTER=
     deploy:
       resources:
         limits:
-          cpus: "2"
-          memory: 1536M
+          cpus: "4"
+          memory: 4096M
         reservations:
-          cpus: "1"
-          memory: 768M
+          cpus: "2"
+          memory: 2048M
     networks:
       - tanwei-internal
     restart: "no"
-    # 使用 Dockerfile 中定义的 HEALTHCHECK（healthcheck.sh 脚本）
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8090/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+      retries: 3
 
   # ============================================================
   # 容器 2：前置轻量级过滤服务 (svm-filter-service)
@@ -93,7 +92,11 @@ services:
       - ./edge-agent/uploads:/app/uploads
     environment:
       - SVM_SERVICE_URL=http://svm-filter-service:8001
-      - LLM_SERVICE_URL=http://llm-service:8080
+      - CLASSIFICATION_MODEL_BASE_URL=http://central-edge-model-service:8090
+      - CLASSIFICATION_MODEL_NAME=qwen3.5-0.8b
+      - CLASSIFICATION_API_KEY=${CLASSIFICATION_API_KEY:-}
+      - CLASSIFICATION_REQUEST_TIMEOUT_SECONDS=30
+      - CLASSIFICATION_ADAPTER_NAME=
       - MAX_TIME_WINDOW=60
       - MAX_PACKET_COUNT=10
       - MAX_TOKEN_LENGTH=690
@@ -102,7 +105,7 @@ services:
       - CENTRAL_AGENT_TIMEOUT_SECONDS=5
       - EDGE_ID=edge1
     depends_on:
-      llm-service:
+      central-edge-model-service:
         condition: service_healthy
       svm-filter-service:
         condition: service_healthy
@@ -140,7 +143,11 @@ services:
       - ./edge-agent/uploads-edge2:/app/uploads
     environment:
       - SVM_SERVICE_URL=http://svm-filter-service:8001
-      - LLM_SERVICE_URL=http://llm-service:8080
+      - CLASSIFICATION_MODEL_BASE_URL=http://central-edge-model-service:8090
+      - CLASSIFICATION_MODEL_NAME=qwen3.5-0.8b
+      - CLASSIFICATION_API_KEY=${CLASSIFICATION_API_KEY:-}
+      - CLASSIFICATION_REQUEST_TIMEOUT_SECONDS=30
+      - CLASSIFICATION_ADAPTER_NAME=
       - MAX_TIME_WINDOW=60
       - MAX_PACKET_COUNT=10
       - MAX_TOKEN_LENGTH=690
@@ -149,7 +156,7 @@ services:
       - CENTRAL_AGENT_TIMEOUT_SECONDS=5
       - EDGE_ID=edge2
     depends_on:
-      llm-service:
+      central-edge-model-service:
         condition: service_healthy
       svm-filter-service:
         condition: service_healthy
@@ -187,7 +194,11 @@ services:
       - ./edge-agent/uploads-edge3:/app/uploads
     environment:
       - SVM_SERVICE_URL=http://svm-filter-service:8001
-      - LLM_SERVICE_URL=http://llm-service:8080
+      - CLASSIFICATION_MODEL_BASE_URL=http://central-edge-model-service:8090
+      - CLASSIFICATION_MODEL_NAME=qwen3.5-0.8b
+      - CLASSIFICATION_API_KEY=${CLASSIFICATION_API_KEY:-}
+      - CLASSIFICATION_REQUEST_TIMEOUT_SECONDS=30
+      - CLASSIFICATION_ADAPTER_NAME=
       - MAX_TIME_WINDOW=60
       - MAX_PACKET_COUNT=10
       - MAX_TOKEN_LENGTH=690
@@ -196,7 +207,7 @@ services:
       - CENTRAL_AGENT_TIMEOUT_SECONDS=5
       - EDGE_ID=edge3
     depends_on:
-      llm-service:
+      central-edge-model-service:
         condition: service_healthy
       svm-filter-service:
         condition: service_healthy

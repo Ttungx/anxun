@@ -1,0 +1,29 @@
+# Superpowers Docs Index
+
+当前 `docs/superpowers/` 按“是否应继续作为执行入口”区分为三类：
+
+## Current Execution Entry Point
+
+当前唯一应直接用于实现执行的文档：
+
+- Design: `docs/superpowers/specs/2026-04-17-central-edge-model-service-vllm-design.md`
+- Plan: `docs/superpowers/plans/2026-04-17-central-edge-model-service-vllm-plan.md`
+
+这组文档负责把 edge 分类运行时从 `llm-service + llama.cpp + GGUF` 切换到 `central-edge-model-service + vLLM + HuggingFace weights`。
+
+## Completed
+
+已完成并归档：
+
+- `docs/superpowers/completed/specs/2026-04-17-edge-classification-contract-design.md`
+- `docs/superpowers/completed/plans/2026-04-17-edge-classification-contract-plan.md`
+- `docs/superpowers/completed/specs/2026-04-17-edge-guardrail-aggregation-design.md`
+- `docs/superpowers/completed/plans/2026-04-17-edge-guardrail-aggregation-plan.md`
+- `docs/superpowers/completed/specs/2026-04-17-multi-edge-routing-design.md`
+- `docs/superpowers/completed/plans/2026-04-17-multi-edge-routing-plan.md`
+
+## Removed / Superseded
+
+旧的 `TrafficLLM -> GGUF -> llama.cpp` 训练与交付路线不再作为当前执行入口。当前主线已经切换到中心部署的 `vLLM + HuggingFace weights` 运行时。
+
+此前的 demo 总控文档和 central/console presentation 文档也已从 `docs/superpowers/` 当前执行集合中移除；如后续需要继续这条线，应基于重构后的运行时重新起草 spec/plan。

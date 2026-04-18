@@ -9,7 +9,7 @@ type: reference
 ## 1. 目标拓扑
 
 ```text
-console -> edge-agent -> svm-filter-service / llm-service
+console -> edge-agent -> svm-filter-service / central-edge-model-service
 console -> central-agent
 edge-agent -> central-agent   (event package / reports archive)
 central-agent -> edge-agent   (central-to-edge context retrieval / actions)
@@ -20,7 +20,7 @@ central-agent -> edge-agent   (central-to-edge context retrieval / actions)
 - `console` 是统一控制台入口。
 - `edge-agent` 保持本地检测闭环可独立运行。
 - `central-agent` 默认只消费结构化 JSON，不接收原始 pcap/payload。
-- 当前开发阶段可调用外部 API 代替中心本地模型；目标架构仍以 central 本地化 LLM 部署为准。
+- `edge-agent` 的分类模型运行时已集中到 `central-edge-model-service`；`central-agent` 仍继续调用外部 API。
 - 全网综合研判仅手动触发，不自动调度。
 
 ## 2. 资源与依赖
@@ -50,13 +50,14 @@ central-agent -> edge-agent   (central-to-edge context retrieval / actions)
 | `edge-agent` | 8002 | 开发/联调用途映射宿主 `8002` |
 | `central-agent` | 8003 | 开发/联调用途映射宿主 `8003` |
 | `svm-filter-service` | 8001 | 开发诊断用途映射宿主 `8001` |
-| `llm-service` | 8080 | 开发诊断用途映射宿主 `8080` |
+| `central-edge-model-service` | 8090 | 校内私网共享分类模型服务，开发诊断映射宿主 `8090` |
 
 说明：
 
 - 单机演示可直接暴露以上端口。
 - 多 edge 实际部署时，`central-agent` 到各 edge 的 central-to-edge 通道建议走内网或 VPN。
-- `svm-filter-service` 与 `llm-service` 更适合作为 edge 本机或边缘侧私网依赖，不建议公网暴露。
+- `svm-filter-service` 更适合作为 edge 本机或边缘侧私网依赖，不建议公网暴露。
+- `central-edge-model-service` 仅作为内部共享分类服务设计，不建议公网暴露。
 
 ## 4. 环境变量
 
@@ -74,7 +75,11 @@ central-agent -> edge-agent   (central-to-edge context retrieval / actions)
 | 变量 | 默认值 | 说明 |
 |------|------|------|
 | `SVM_SERVICE_URL` | `http://svm-filter-service:8001` | SVM 初筛服务 |
-| `LLM_SERVICE_URL` | `http://llm-service:8080` | 本地 LLM 推理服务 |
+| `CLASSIFICATION_MODEL_BASE_URL` | `http://central-edge-model-service:8090` | 共享 edge 分类模型服务 |
+| `CLASSIFICATION_MODEL_NAME` | `qwen3.5-0.8b` | 基础模型标识 |
+| `CLASSIFICATION_API_KEY` | 空 | 共享模型服务可选鉴权 |
+| `CLASSIFICATION_REQUEST_TIMEOUT_SECONDS` | `30` | 分类调用超时（秒） |
+| `CLASSIFICATION_ADAPTER_NAME` | 空 | future adapter 预留位，v1 默认关闭 |
 | `CENTRAL_AGENT_URL` | `http://central-agent:8003` | 上报 `POST /api/v1/events`（空则跳过自动上报） |
 | `CENTRAL_AGENT_TIMEOUT_SECONDS` | `5` | 上报超时（秒） |
 | `EDGE_ID` | `edge1` | 边缘节点 ID |
@@ -110,7 +115,7 @@ central-agent -> edge-agent   (central-to-edge context retrieval / actions)
 用于仅验证边缘检测链路：
 
 ```bash
-docker compose up -d llm-service svm-filter-service edge-agent console
+docker compose up -d central-edge-model-service svm-filter-service edge-agent console
 ```
 
 此模式下：
@@ -154,9 +159,10 @@ docker compose --profile multi-edge up -d
 
 ### 5.4 模式 D：目标形态（central 本地 LLM）
 
-当前仓库尚未把 central 本地模型运行时接进代码路径，但部署时应预留：
+当前仓库已把 edge 分类模型运行时接进 `central-edge-model-service`，并保留：
 
-- `central-agent` 本机或同私网模型服务
+- `edge-agent` 到 `central-edge-model-service` 的共享分类通路
+- `central-agent` 继续走 `EXTERNAL_LLM_*` 外部 API 通路
 - `edge-agent` 到 `central-agent` 的结构化 event package 通路
 - `central-agent` 到 edge 的 central-to-edge 补证通路
 - `cases` / `corrections` / reports 的持久化卷和 backup 机制
@@ -167,7 +173,7 @@ docker compose --profile multi-edge up -d
 curl -s http://localhost:3000/health
 curl -s http://localhost:8002/health
 curl -s http://localhost:8001/health
-curl -s http://localhost:8080/health
+curl -s http://localhost:8090/health
 curl -s http://localhost:8003/health
 ```
 

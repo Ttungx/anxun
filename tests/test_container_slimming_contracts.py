@@ -6,82 +6,83 @@ DOCKERIGNORE = ROOT / ".dockerignore"
 COMPOSE = ROOT / "docker-compose.yml"
 EDGE_DOCKERFILE = ROOT / "edge-agent" / "Dockerfile"
 CENTRAL_DOCKERFILE = ROOT / "central-agent" / "Dockerfile"
+CENTRAL_EDGE_DOCKERFILE = ROOT / "central-edge-model-service" / "Dockerfile"
 SVM_DOCKERFILE = ROOT / "svm-filter-service" / "Dockerfile"
 SVM_REQUIREMENTS = ROOT / "svm-filter-service" / "requirements.txt"
-LLM_DOCKERFILE = ROOT / "llm-service" / "Dockerfile"
+
+
+def _stripped_nonempty_lines(path: Path) -> set[str]:
+    return {
+        line.strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    }
+
+
+def _compose_service_block(service_name: str) -> list[str]:
+    lines = COMPOSE.read_text(encoding="utf-8").splitlines()
+    service_header = f"  {service_name}:"
+    start = lines.index(service_header)
+    block: list[str] = []
+    for line in lines[start + 1 :]:
+        if line.startswith("  ") and not line.startswith("    "):
+            break
+        block.append(line)
+    return block
+
+
+def _compose_service_lines(service_name: str) -> set[str]:
+    return {line.strip() for line in _compose_service_block(service_name) if line.strip()}
+
+
+def _compose_service_environment(service_name: str) -> set[str]:
+    block = _compose_service_block(service_name)
+    env_values: set[str] = set()
+    in_environment = False
+    for line in block:
+        stripped = line.strip()
+        if stripped == "environment:":
+            in_environment = True
+            continue
+        if not in_environment:
+            continue
+        if line.startswith("      - "):
+            env_values.add(stripped.removeprefix("- ").strip())
+            continue
+        if stripped and not line.startswith("      "):
+            break
+    return env_values
 
 
 def test_dockerignore_excludes_heavy_non_runtime_directories():
-    text = DOCKERIGNORE.read_text(encoding="utf-8")
+    lines = _stripped_nonempty_lines(DOCKERIGNORE)
 
-    assert "TrafficLLM-master" in text
-    assert ".venv" in text
-    assert ".git" in text
-    assert "console/frontend/node_modules" in text
-    assert "qwen3.5-0.8b" in text
+    assert "TrafficLLM-master" in lines
+    assert ".venv" in lines
+    assert ".git" in lines
+    assert "console/frontend/node_modules" in lines
+    assert "model" in lines
 
 
 def test_compose_uses_narrow_build_contexts_for_service_images():
-    text = COMPOSE.read_text(encoding="utf-8")
+    lines = _stripped_nonempty_lines(COMPOSE)
 
-    assert "context: ./edge-agent" in text
-    assert "context: ./central-agent" in text
-    assert "context: ./svm-filter-service" in text
-    assert "context: ./llm-service" in text
+    assert "context: ./central-edge-model-service" in lines
+    assert "context: ./edge-agent" in lines
+    assert "context: ./central-agent" in lines
+    assert "context: ./svm-filter-service" in lines
+    assert "context: ./llm-service" not in lines
 
 
 def test_service_dockerfiles_use_local_copy_paths():
+    assert "COPY requirements.txt" in CENTRAL_EDGE_DOCKERFILE.read_text(encoding="utf-8")
+    assert "COPY app/ ./app/" in CENTRAL_EDGE_DOCKERFILE.read_text(encoding="utf-8")
     assert "COPY requirements.txt" in EDGE_DOCKERFILE.read_text(encoding="utf-8")
     assert "COPY app/ ./app/" in EDGE_DOCKERFILE.read_text(encoding="utf-8")
     assert "COPY requirements.txt" in CENTRAL_DOCKERFILE.read_text(encoding="utf-8")
     assert "COPY app/ ./app/" in CENTRAL_DOCKERFILE.read_text(encoding="utf-8")
     assert "COPY requirements.txt" in SVM_DOCKERFILE.read_text(encoding="utf-8")
     assert "COPY app/ ./app/" in SVM_DOCKERFILE.read_text(encoding="utf-8")
-
-
-def test_llm_service_dockerfile_uses_pinned_fetch_or_pinned_base_image():
-    text = LLM_DOCKERFILE.read_text(encoding="utf-8")
-
-    assert "git clone" not in text
-    assert "cmake --build" not in text
-    assert "COPY vendor/llama-server" not in text
-    assert "LLAMA_SERVER_SHA256" in text
-    assert "sha256sum -c" in text
-    assert "libgomp1" in text
-    assert 'cp -a "${LLAMA_DIR}" /opt/llama' in text
-    assert 'ln -sf /opt/llama/llama-server /usr/local/bin/llama-server' in text
-
-
-def test_llm_service_readme_no_longer_requires_manual_vendor_seed():
-    text = (ROOT / "llm-service" / "README.md").read_text(encoding="utf-8")
-
-    assert "vendor/llama-server 已就位" not in text
-    assert "手动" not in text or "仅用于离线覆盖" in text
-    assert "sha256" in text.lower()
-
-
-def test_llm_service_lockfile_records_pinned_artifact():
-    text = (ROOT / "llm-service" / "llama-server.lock").read_text(encoding="utf-8")
-
-    assert "url=" in text
-    assert "sha256=" in text
-
-
-def test_llm_service_uses_current_keep_flag_in_runtime_docs_and_compose():
-    compose_text = COMPOSE.read_text(encoding="utf-8")
-    readme_text = (ROOT / "llm-service" / "README.md").read_text(encoding="utf-8")
-
-    assert "--keep 0" in compose_text
-    assert "--parallel 1" in compose_text
-    assert "--cache-ram 0" in compose_text
-    assert "--n-keep" not in compose_text
-    assert "--memory-f32" not in compose_text
-    assert "--keep 0" in readme_text
-    assert "--parallel 1" in readme_text
-    assert "--cache-ram 0" in readme_text
-    assert "--n-keep" not in readme_text
-    assert "--memory-f32" not in readme_text
-
 
 def test_edge_agent_dockerfile_omits_unused_packet_cli_tools():
     text = EDGE_DOCKERFILE.read_text(encoding="utf-8")
@@ -104,3 +105,66 @@ def test_edge_agent_main_uses_package_relative_imports():
     assert "from .flow_processor import FlowProcessor, Flow" in text
     assert "from .report_mapper import build_event_package" in text
     assert "from .traffic_tokenizer import TrafficTokenizer" in text
+
+
+def test_compose_uses_central_edge_model_service_for_edge_classification():
+    compose_lines = _stripped_nonempty_lines(COMPOSE)
+    central_edge_service_lines = _compose_service_lines("central-edge-model-service")
+    central_edge_env = _compose_service_environment("central-edge-model-service")
+    edge_agent_env = _compose_service_environment("edge-agent")
+
+    assert "central-edge-model-service:" in compose_lines
+    assert "LLM_SERVICE_URL=http://llm-service:8080" not in compose_lines
+    assert "- ./model:/models:ro" in central_edge_service_lines
+    assert "MODEL_PATH=/models/qwen3.5-0.8b" in central_edge_env
+    assert "CLASSIFICATION_MODEL_BASE_URL=http://central-edge-model-service:8090" in edge_agent_env
+
+
+def test_compose_keeps_adapter_slots_reserved_but_disabled_by_default():
+    central_edge_env = _compose_service_environment("central-edge-model-service")
+
+    assert "ENABLE_ADAPTERS=false" in central_edge_env
+    assert "DEFAULT_ADAPTER=" in central_edge_env
+    assert "CLASSIFICATION_ADAPTER_NAME=" in _compose_service_environment("edge-agent")
+    assert "CLASSIFICATION_ADAPTER_NAME=" in _compose_service_environment("edge-agent-edge2")
+    assert "CLASSIFICATION_ADAPTER_NAME=" in _compose_service_environment("edge-agent-edge3")
+
+
+def test_multi_edge_profiles_keep_shared_model_service_contract():
+    compose_lines = _stripped_nonempty_lines(COMPOSE)
+
+    assert "edge-agent-edge2:" in compose_lines
+    assert "edge-agent-edge3:" in compose_lines
+    assert "CLASSIFICATION_MODEL_BASE_URL=http://central-edge-model-service:8090" in _compose_service_environment(
+        "edge-agent"
+    )
+    assert "CLASSIFICATION_MODEL_BASE_URL=http://central-edge-model-service:8090" in _compose_service_environment(
+        "edge-agent-edge2"
+    )
+    assert "CLASSIFICATION_MODEL_BASE_URL=http://central-edge-model-service:8090" in _compose_service_environment(
+        "edge-agent-edge3"
+    )
+
+
+def test_central_edge_model_service_dockerfile_exists_and_uses_local_model_mount():
+    text = CENTRAL_EDGE_DOCKERFILE.read_text(encoding="utf-8")
+
+    assert "vllm" in text.lower()
+    assert "/models/qwen3.5-0.8b" in text
+    assert "start.sh" in text
+
+
+def test_central_agent_keeps_external_llm_configuration():
+    central_agent_lines = _compose_service_lines("central-agent")
+    central_agent_env = _compose_service_environment("central-agent")
+    llm_client_text = (ROOT / "central-agent" / "app" / "llm_client.py").read_text(encoding="utf-8")
+
+    assert "EXTERNAL_LLM_BASE_URL=${EXTERNAL_LLM_BASE_URL:-}" in central_agent_env
+    assert "EXTERNAL_LLM_API_KEY=${EXTERNAL_LLM_API_KEY:-}" in central_agent_env
+    assert "EXTERNAL_LLM_MODEL=${EXTERNAL_LLM_MODEL:-gpt-4o-mini}" in central_agent_env
+    assert 'os.getenv("EXTERNAL_LLM_BASE_URL"' in llm_client_text
+    assert 'os.getenv("EXTERNAL_LLM_API_KEY"' in llm_client_text
+    assert all(not env_line.startswith("CLASSIFICATION_") for env_line in central_agent_env)
+    assert all("central-edge-model-service" not in line for line in central_agent_lines)
+    assert "CLASSIFICATION_" not in llm_client_text
+    assert "central-edge-model-service" not in llm_client_text

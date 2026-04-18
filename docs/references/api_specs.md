@@ -13,7 +13,7 @@ Client/Admin
   -> console (统一控制台, :3000 对外 / :8000 容器内)
       -> edge-agent (:8002)
           -> svm-filter-service (:8001)
-          -> llm-service (:8080)
+          -> central-edge-model-service (:8090)
       -> central-agent (:8003)
 
 edge-agent -> central-agent
@@ -28,7 +28,7 @@ central-agent -> edge-agent
 核心约束：
 
 - `console` 是唯一统一控制台入口。
-- `console` 不得绕过 `edge-agent` 直接调用 `svm-filter-service` / `llm-service`。
+- `console` 不得绕过 `edge-agent` 直接调用 `svm-filter-service` / `central-edge-model-service`。
 - `edge-agent -> central-agent` 禁止默认上传原始 `pcap/payload/raw bytes/packet hex`。
 - `central-agent -> edge-agent` 只允许结构化补证与调查动作。
 - 全网综合研判仅允许手动触发。
@@ -377,9 +377,9 @@ edge 接收 central 的调查动作。当前由 central 的 review / investigati
 
 `POST /api/classify`
 
-#### edge-agent -> llm-service
+#### edge-agent -> central-edge-model-service
 
-`POST /completion`
+`POST /v1/chat/completions`
 
 ## 4. edge-agent -> central-agent 契约
 
