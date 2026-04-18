@@ -1,35 +1,45 @@
 # Superpowers Docs Index
 
-当前 `docs/superpowers/` 按”是否应继续作为执行入口”区分为三类：
+当前 `docs/superpowers/` 按"是否应继续作为执行入口"区分为三类：
 
 ## Current Execution Entry Points
 
 当前应直接用于实现执行的文档：
 
-### Runtime Stability Hardening（活跃）
-
-- Design: `docs/superpowers/specs/2026-04-18-runtime-stability-hardening-design.md`
-- Plan: `docs/superpowers/plans/2026-04-18-runtime-stability-hardening-plan.md`
-
-这组文档负责加固 `edge-agent -> central-edge-model-service` 链路的稳定性、失败路径处理与防回退测试。
-
-### Central Edge Model Service vLLM Migration（已完成）
-
-- Design: `docs/superpowers/specs/2026-04-17-central-edge-model-service-vllm-design.md`
-- Plan: `docs/superpowers/plans/2026-04-17-central-edge-model-service-vllm-plan.md`
-
-这组文档负责把 edge 分类运行时从 `llm-service + llama.cpp + GGUF` 切换到 `central-edge-model-service + vLLM + HuggingFace weights`。迁移已完成，文档保留为归档参考。
+*(暂无活跃执行文档)*
 
 ## Completed
 
 已完成并归档：
 
-- `docs/superpowers/completed/specs/2026-04-17-edge-classification-contract-design.md`
-- `docs/superpowers/completed/plans/2026-04-17-edge-classification-contract-plan.md`
-- `docs/superpowers/completed/specs/2026-04-17-edge-guardrail-aggregation-design.md`
-- `docs/superpowers/completed/plans/2026-04-17-edge-guardrail-aggregation-plan.md`
-- `docs/superpowers/completed/specs/2026-04-17-multi-edge-routing-design.md`
-- `docs/superpowers/completed/plans/2026-04-17-multi-edge-routing-plan.md`
+### Runtime Stability Hardening（已完成）
+
+- Design: `docs/superpowers/completed/specs/2026-04-18-runtime-stability-hardening-design.md`
+- Plan: `docs/superpowers/completed/plans/2026-04-18-runtime-stability-hardening-plan.md`
+
+这组文档负责加固 `edge-agent -> central-edge-model-service` 链路的稳定性、失败路径处理与防回退测试。
+
+### Central Edge Model Service vLLM Migration（已完成）
+
+- Design: `docs/superpowers/completed/specs/2026-04-17-central-edge-model-service-vllm-design.md`
+- Plan: `docs/superpowers/completed/plans/2026-04-17-central-edge-model-service-vllm-plan.md`
+
+这组文档负责把 edge 分类运行时从 `llm-service + llama.cpp + GGUF` 切换到 `central-edge-model-service + vLLM + HuggingFace weights`。
+
+### Edge Classification Contract（已完成）
+
+- Design: `docs/superpowers/completed/specs/2026-04-17-edge-classification-contract-design.md`
+- Plan: `docs/superpowers/completed/plans/2026-04-17-edge-classification-contract-plan.md`
+
+### Edge Guardrail Aggregation（已完成）
+
+- Design: `docs/superpowers/completed/specs/2026-04-17-edge-guardrail-aggregation-design.md`
+- Plan: `docs/superpowers/completed/plans/2026-04-17-edge-guardrail-aggregation-plan.md`
+
+### Multi-Edge Routing（已完成）
+
+- Design: `docs/superpowers/completed/specs/2026-04-17-multi-edge-routing-design.md`
+- Plan: `docs/superpowers/completed/plans/2026-04-17-multi-edge-routing-plan.md`
 
 ## Removed / Superseded
 

@@ -2,9 +2,10 @@
 name: central-edge-model-service-vllm-design
 description: 使用 vLLM 将 edge 分类模型集中部署到 central-edge-model-service，并把 edge-agent 切换到 OpenAI-compatible 接口
 type: project
-status: active
-updated_at: 2026-04-17
-reason_active: 为后续从 llama.cpp/GGUF 切换到 vLLM/HuggingFace 权重并预留 adapter 接入位提供设计基线
+status: implemented
+updated_at: 2026-04-18
+implementation: central-edge-model-service/app/main.py, edge-agent/app/classification_model_client.py
+tests: central-edge-model-service/tests/test_config.py, central-edge-model-service/tests/test_proxy.py, edge-agent/tests/test_model_client.py
 ---
 
 # Central Edge Model Service vLLM Design

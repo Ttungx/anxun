@@ -2,9 +2,10 @@
 name: runtime-stability-hardening-design
 description: 为 edge 分类链路与中心模型代理补齐失败路径、防回归测试与运行契约校验
 type: project
-status: active
+status: implemented
 updated_at: 2026-04-18
-reason_active: 在完成 central-edge-model-service vLLM 迁移后，继续提高系统稳定性、异常可预测性与测试完备度
+implementation: edge-agent/app/classification_model_client.py, central-edge-model-service/app/main.py
+tests: edge-agent/tests/test_model_client.py, central-edge-model-service/tests/test_proxy.py, central-edge-model-service/tests/test_config.py, tests/test_container_slimming_contracts.py
 ---
 
 # Runtime Stability Hardening Design

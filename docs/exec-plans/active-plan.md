@@ -1,13 +1,13 @@
 ---
 name: active-plan
-description: 当前执行计划（回顾已完成的 central-edge-model-service 迁移，进入运行时稳定性加固阶段）
+description: 当前执行计划（Runtime Stability Hardening 已完成，进入下一阶段规划）
 type: project
 status: active
 ---
 
 # 探微 (Tanwei) - 当前执行计划
 
-## 状态：进入 Runtime Stability Hardening 阶段
+## 状态：Runtime Stability Hardening 已完成
 
 Phase 1（Edge/Central 协作闭环第一阶段）已于 `2026-04-13` 完成归档，覆盖 `WP-1` 至 `WP-7`。
 
@@ -19,29 +19,20 @@ Container-Slimming（容器构建优化）已于 `2026-04-16` 完成，覆盖镜
 
 Central Edge Model Service vLLM Migration 已于 `2026-04-17` 完成，edge 分类运行时已从 `llm-service + llama.cpp + GGUF` 切换为 `central-edge-model-service + vLLM + HuggingFace weights`。
 
-## 当前进度：Runtime Stability Hardening
+Runtime Stability Hardening 已于 `2026-04-18` 完成，覆盖 edge 模型客户端失败路径测试、central-edge-model-service 代理层边界加固、运行契约与防回退测试。
 
-### 当前活跃执行
+## 当前活跃执行
+
+*(暂无活跃执行计划)*
+
+## 已完成工作流
 
 | Workstream | 状态 | 设计文档 | 实施计划 |
 |-----------|------|---------|----------|
-| Runtime Stability Hardening | 进行中 | `docs/superpowers/specs/2026-04-18-runtime-stability-hardening-design.md` | `docs/superpowers/plans/2026-04-18-runtime-stability-hardening-plan.md` |
-
-本工作流目标：
-
-- 补齐 `edge-agent` 模型客户端失败路径测试
-- 加固 `central-edge-model-service` 代理层边界与错误映射
-- 锁定运行契约与防回退测试
-- 不新增新功能，仅在现有拓扑上提高稳定性、可预测性与测试完备度
-
-### 已完成工作流
-
-| Workstream | 状态 | 实现位置 |
-|-----------|------|---------|
-| A: Edge Classification Contract | 完成 | `edge-agent/app/classification_contract.py` |
-| B: Edge Guardrail + Aggregation | 完成 | `edge-agent/app/classification_guardrails.py`, `edge-agent/app/incident_aggregator.py` |
-| C: Multi-Edge Routing | 完成 | `console/backend/app/edge_routing.py` |
-| D: Central/Console Presentation | 待实施 | - |
+| A: Edge Classification Contract | 完成 | `docs/superpowers/completed/specs/2026-04-17-edge-classification-contract-design.md` | `docs/superpowers/completed/plans/2026-04-17-edge-classification-contract-plan.md` |
+| B: Edge Guardrail + Aggregation | 完成 | `docs/superpowers/completed/specs/2026-04-17-edge-guardrail-aggregation-design.md` | `docs/superpowers/completed/plans/2026-04-17-edge-guardrail-aggregation-plan.md` |
+| C: Multi-Edge Routing | 完成 | `docs/superpowers/completed/specs/2026-04-17-multi-edge-routing-design.md` | `docs/superpowers/completed/plans/2026-04-17-multi-edge-routing-plan.md` |
+| D: Central/Console Presentation | 待实施 | - | - |
 
 ### 已移出当前执行集合的工作流
 
@@ -83,13 +74,22 @@ central / console presentation 旧文档已从 `docs/superpowers/` 当前执行�
 
 ### Central Edge Model Service vLLM Migration
 
-归档文档：`docs/superpowers/specs/2026-04-17-central-edge-model-service-vllm-design.md`（已完成签署）
+归档文档：`docs/superpowers/completed/specs/2026-04-17-central-edge-model-service-vllm-design.md`
 
 达成结果：
 - 改用 vLLM 的 OpenAI-compatible 接口
 - 直接使用 HuggingFace 完整权重，不再依赖 `GGUF`
 - 为未来 LoRA adapter 接入预留位置
 - `llm-service-engineer` agent 已退役，改用 `central-edge-model-service-engineer`
+
+### Runtime Stability Hardening
+
+归档文档：`docs/superpowers/completed/specs/2026-04-18-runtime-stability-hardening-design.md`
+
+达成结果：
+- `edge-agent` 模型客户端失败路径测试完备（缺失内容、非字符串内容、连接错误、超时等）
+- `central-edge-model-service` 代理层边界加固（无效 JSON、上游超时、HTTP 错误映射）
+- 运行契约与防回退测试（adapter 默认关闭、multi-edge 共享模型服务、central-agent 配置隔离）
 
 ### Historical / Superseded Training Route
 
@@ -110,4 +110,4 @@ central / console presentation 旧文档已从 `docs/superpowers/` 当前执行�
 
 ## Notes
 
-Key concepts: **case** collaboration, evidence **retrieval**, **console** control plane, model **training** (deferred), **runtime stability hardening** (active).
+Key concepts: **case** collaboration, evidence **retrieval**, **console** control plane, model **training** (deferred), **runtime stability hardening** (completed).
