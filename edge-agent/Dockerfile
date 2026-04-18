@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # 探微 (Tanwei) - Edge Agent 容器
 # EdgeAgent 核心大脑：五阶段工作流执行
 # 技术栈：Python 3.10-slim + scapy + FastAPI
@@ -27,7 +28,8 @@ COPY requirements.txt .
 
 # 安装 Python 依赖
 # 注意：禁止引入 PyTorch、TensorFlow
-RUN pip install --no-cache-dir -r requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m pip install -r requirements.txt
 
 # 复制应用代码
 COPY app/ ./app/

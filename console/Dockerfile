@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # ============================================
 # Stage 1: Build React Frontend
 # ============================================
@@ -9,7 +10,8 @@ WORKDIR /app/frontend
 COPY console/frontend/package.json console/frontend/package-lock.json console/frontend/.npmrc ./
 
 # Install dependencies
-RUN npm install --legacy-peer-deps
+RUN --mount=type=cache,target=/root/.npm \
+    npm install --legacy-peer-deps
 
 # Copy frontend source
 COPY console/frontend/ ./
@@ -39,7 +41,8 @@ RUN sed -i 's|http://deb.debian.org/debian|http://mirrors.aliyun.com/debian|g; s
 
 # Install backend dependencies
 COPY console/backend/requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m pip install -r requirements.txt
 
 # Copy backend application
 COPY console/backend/app/ ./app/

@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # SVM Filter Service - First-stage traffic filter
 # Memory constraint: 300MB
 # Target latency: < 1ms per inference
@@ -7,7 +8,6 @@ FROM python:3.10-slim
 # Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple/ \
     PIP_TRUSTED_HOST=pypi.tuna.tsinghua.edu.cn \
@@ -31,7 +31,8 @@ RUN sed -i 's|http://deb.debian.org/debian|http://mirrors.aliyun.com/debian|g; s
 COPY requirements.txt .
 
 # Install Python dependencies
-RUN pip install --no-cache-dir -r requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m pip install -r requirements.txt
 
 # Copy application code
 COPY app/ ./app/

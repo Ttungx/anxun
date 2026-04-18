@@ -30,6 +30,7 @@ def test_settings_disable_adapters_by_default(monkeypatch):
 def test_settings_proxy_runtime_defaults_contract_exact(monkeypatch):
     monkeypatch.delenv("UPSTREAM_TIMEOUT_SECONDS", raising=False)
     monkeypatch.delenv("VLLM_BASE_URL", raising=False)
+    monkeypatch.delenv("VLLM_GPU_MEMORY_UTILIZATION", raising=False)
     monkeypatch.delenv("ENABLE_ADAPTERS", raising=False)
     monkeypatch.delenv("DEFAULT_ADAPTER", raising=False)
     monkeypatch.delenv("MODEL_PATH", raising=False)
@@ -39,6 +40,7 @@ def test_settings_proxy_runtime_defaults_contract_exact(monkeypatch):
 
     assert settings.vllm_base_url == "http://127.0.0.1:8000"
     assert settings.upstream_timeout_seconds == 60.0
+    assert settings.vllm_gpu_memory_utilization == 0.8
     assert settings.model_path == "/models/qwen3.5-0.8b"
     assert settings.model_name == "qwen3.5-0.8b"
     assert settings.enable_adapters is False

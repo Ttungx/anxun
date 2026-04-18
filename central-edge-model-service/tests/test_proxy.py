@@ -20,6 +20,17 @@ from app import main
 
 
 class ProxyTests(unittest.TestCase):
+    def _get(self, path: str, **kwargs) -> httpx.Response:
+        async def _send() -> httpx.Response:
+            transport = httpx.ASGITransport(app=main.app)
+            async with httpx.AsyncClient(
+                transport=transport,
+                base_url="http://testserver",
+            ) as client:
+                return await client.get(path, **kwargs)
+
+        return asyncio.run(_send())
+
     def _post(self, path: str, **kwargs) -> httpx.Response:
         async def _send() -> httpx.Response:
             transport = httpx.ASGITransport(app=main.app)
@@ -30,6 +41,22 @@ class ProxyTests(unittest.TestCase):
                 return await client.post(path, **kwargs)
 
         return asyncio.run(_send())
+
+    def test_health_reports_upstream_ready(self):
+        with patch.object(main, "_is_vllm_ready", AsyncMock(return_value=True)):
+            response = self._get("/health")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "ok")
+        self.assertTrue(response.json()["upstream_ready"])
+
+    def test_health_reports_starting_when_upstream_is_not_ready(self):
+        with patch.object(main, "_is_vllm_ready", AsyncMock(return_value=False)):
+            response = self._get("/health")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "starting")
+        self.assertFalse(response.json()["upstream_ready"])
 
     def test_chat_completions_proxies_to_vllm_and_returns_payload(self):
         forwarded = {

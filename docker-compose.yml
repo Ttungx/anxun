@@ -20,6 +20,7 @@ services:
     environment:
       - MODEL_PATH=/models/qwen3.5-0.8b
       - MODEL_NAME=qwen3.5-0.8b
+      - VLLM_GPU_MEMORY_UTILIZATION=0.8
       - ENABLE_ADAPTERS=false
       - DEFAULT_ADAPTER=
     deploy:
@@ -30,14 +31,18 @@ services:
         reservations:
           cpus: "2"
           memory: 2048M
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
     networks:
       - tanwei-internal
     restart: "no"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8090/health"]
+      test: ["CMD", "python", "-c", "import json, urllib.request; data = json.load(urllib.request.urlopen('http://localhost:8090/health', timeout=5)); raise SystemExit(0 if data.get('upstream_ready') else 1)"]
       interval: 30s
       timeout: 10s
-      start_period: 20s
+      start_period: 180s
       retries: 3
 
   # ============================================================

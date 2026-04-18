@@ -17,7 +17,7 @@ app = FastAPI(title="Central Edge Model Service", version="1.0.0")
 
 @app.get("/health")
 async def health() -> dict[str, object]:
-    return build_health_payload(settings)
+    return build_health_payload(settings, upstream_ready=await _is_vllm_ready())
 
 
 def _verify_api_key(settings: Settings, authorization: str | None) -> None:
@@ -38,6 +38,17 @@ async def _post_to_vllm(payload: dict[str, Any]) -> dict[str, Any]:
         )
         response.raise_for_status()
         return response.json()
+
+
+async def _is_vllm_ready() -> bool:
+    timeout_seconds = min(settings.upstream_timeout_seconds, 5.0)
+    try:
+        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+            response = await client.get(f"{settings.vllm_base_url.rstrip('/')}/health")
+            response.raise_for_status()
+    except httpx.HTTPError:
+        return False
+    return True
 
 
 @app.post("/v1/chat/completions")

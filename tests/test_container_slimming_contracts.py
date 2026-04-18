@@ -7,6 +7,7 @@ COMPOSE = ROOT / "docker-compose.yml"
 EDGE_DOCKERFILE = ROOT / "edge-agent" / "Dockerfile"
 CENTRAL_DOCKERFILE = ROOT / "central-agent" / "Dockerfile"
 CENTRAL_EDGE_DOCKERFILE = ROOT / "central-edge-model-service" / "Dockerfile"
+CENTRAL_EDGE_REQUIREMENTS = ROOT / "central-edge-model-service" / "requirements.txt"
 SVM_DOCKERFILE = ROOT / "svm-filter-service" / "Dockerfile"
 SVM_REQUIREMENTS = ROOT / "svm-filter-service" / "requirements.txt"
 
@@ -84,6 +85,30 @@ def test_service_dockerfiles_use_local_copy_paths():
     assert "COPY requirements.txt" in SVM_DOCKERFILE.read_text(encoding="utf-8")
     assert "COPY app/ ./app/" in SVM_DOCKERFILE.read_text(encoding="utf-8")
 
+
+def test_python_service_dockerfiles_enable_buildkit_pip_cache_mounts():
+    dockerfiles = [
+        CENTRAL_EDGE_DOCKERFILE,
+        EDGE_DOCKERFILE,
+        CENTRAL_DOCKERFILE,
+        ROOT / "console" / "Dockerfile",
+        SVM_DOCKERFILE,
+    ]
+
+    for dockerfile in dockerfiles:
+        text = dockerfile.read_text(encoding="utf-8")
+
+        assert "# syntax=docker/dockerfile:1.7" in text
+        assert "--mount=type=cache,target=/root/.cache/pip" in text
+        assert "python -m pip install" in text
+
+
+def test_console_frontend_dockerfile_uses_npm_cache_mount():
+    text = (ROOT / "console" / "Dockerfile").read_text(encoding="utf-8")
+
+    assert "--mount=type=cache,target=/root/.npm" in text
+    assert "npm install --legacy-peer-deps" in text
+
 def test_edge_agent_dockerfile_omits_unused_packet_cli_tools():
     text = EDGE_DOCKERFILE.read_text(encoding="utf-8")
 
@@ -152,6 +177,60 @@ def test_central_edge_model_service_dockerfile_exists_and_uses_local_model_mount
     assert "vllm" in text.lower()
     assert "/models/qwen3.5-0.8b" in text
     assert "start.sh" in text
+
+
+def test_central_edge_model_service_dockerfile_uses_upgraded_python_and_tsinghua_mirror():
+    text = CENTRAL_EDGE_DOCKERFILE.read_text(encoding="utf-8")
+
+    assert "FROM python:3.12-slim" in text
+    assert "PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple/" in text
+    assert "PIP_TRUSTED_HOST=pypi.tuna.tsinghua.edu.cn" in text
+
+
+def test_central_edge_model_service_dockerfile_installs_c_compiler_for_triton():
+    text = CENTRAL_EDGE_DOCKERFILE.read_text(encoding="utf-8")
+
+    assert "apt-get install -y --no-install-recommends" in text
+    assert "gcc" in text
+    assert "g++" in text
+    assert "ENV CC=gcc" in text
+
+
+def test_central_edge_model_service_requirements_pin_upgraded_runtime_stack():
+    text = CENTRAL_EDGE_REQUIREMENTS.read_text(encoding="utf-8")
+
+    assert "fastapi==0.136.0" in text
+    assert "uvicorn[standard]==0.44.0" in text
+    assert "pydantic==2.13.2" in text
+    assert "pydantic-settings==2.13.1" in text
+    assert "httpx==0.28.1" in text
+    assert "vllm==0.19.0" in text
+
+
+def test_central_edge_model_service_healthcheck_waits_for_real_upstream_readiness():
+    service_lines = _compose_service_lines("central-edge-model-service")
+
+    assert any("python" in line and "upstream_ready" in line for line in service_lines)
+    assert "start_period: 180s" in service_lines
+
+
+def test_central_edge_model_service_reserves_nvidia_gpu_for_vllm():
+    service_lines = _compose_service_lines("central-edge-model-service")
+    central_edge_env = _compose_service_environment("central-edge-model-service")
+
+    assert "devices:" in service_lines
+    assert "- driver: nvidia" in service_lines
+    assert "count: 1" in service_lines
+    assert "capabilities: [gpu]" in service_lines
+    assert "VLLM_GPU_MEMORY_UTILIZATION=0.8" in central_edge_env
+
+
+def test_central_edge_model_service_start_script_supervises_both_processes():
+    text = (ROOT / "central-edge-model-service" / "start.sh").read_text(encoding="utf-8")
+
+    assert 'UVICORN_PID=$!' in text
+    assert 'kill "${UVICORN_PID}"' in text
+    assert 'exec uvicorn' not in text
 
 
 def test_central_agent_keeps_external_llm_configuration():

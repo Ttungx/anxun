@@ -6,21 +6,39 @@ VLLM_PORT="${VLLM_PORT:-8000}"
 MODEL_PATH="${MODEL_PATH:-/models/qwen3.5-0.8b}"
 MODEL_NAME="${MODEL_NAME:-qwen3.5-0.8b}"
 VLLM_BASE_URL="${VLLM_BASE_URL:-http://${VLLM_HOST}:${VLLM_PORT}}"
+VLLM_GPU_MEMORY_UTILIZATION="${VLLM_GPU_MEMORY_UTILIZATION:-0.8}"
+HOST="${HOST:-0.0.0.0}"
+PORT="${PORT:-8090}"
 
 export VLLM_BASE_URL
 
-python -m vllm.entrypoints.openai.api_server \
+vllm serve "${MODEL_PATH}" \
   --host "${VLLM_HOST}" \
   --port "${VLLM_PORT}" \
-  --model "${MODEL_PATH}" \
+  --gpu-memory-utilization "${VLLM_GPU_MEMORY_UTILIZATION}" \
   --served-model-name "${MODEL_NAME}" &
 
 VLLM_PID=$!
 
+uvicorn app.main:app --host "${HOST}" --port "${PORT}" &
+
+UVICORN_PID=$!
+
 cleanup() {
+  kill "${UVICORN_PID}" 2>/dev/null || true
   kill "${VLLM_PID}" 2>/dev/null || true
+  wait "${UVICORN_PID}" 2>/dev/null || true
+  wait "${VLLM_PID}" 2>/dev/null || true
 }
 
 trap cleanup EXIT INT TERM
 
-exec uvicorn app.main:app --host 0.0.0.0 --port 8090
+while kill -0 "${VLLM_PID}" 2>/dev/null && kill -0 "${UVICORN_PID}" 2>/dev/null; do
+  sleep 1
+done
+
+if ! kill -0 "${VLLM_PID}" 2>/dev/null; then
+  wait "${VLLM_PID}"
+fi
+
+wait "${UVICORN_PID}"

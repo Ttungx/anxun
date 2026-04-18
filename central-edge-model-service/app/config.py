@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     port: int = Field(default=8090, alias="PORT")
     api_key: str = Field(default="", alias="API_KEY")
     vllm_base_url: str = Field(default="http://127.0.0.1:8000", alias="VLLM_BASE_URL")
+    vllm_gpu_memory_utilization: float = Field(default=0.8, alias="VLLM_GPU_MEMORY_UTILIZATION")
     upstream_timeout_seconds: float = Field(default=60.0, alias="UPSTREAM_TIMEOUT_SECONDS")
     enable_adapters: bool = Field(default=False, alias="ENABLE_ADAPTERS")
     default_adapter: str = Field(default="", alias="DEFAULT_ADAPTER")
