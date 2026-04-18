@@ -1,66 +1,36 @@
 ---
 name: "llm-service-engineer"
-description: "Use this agent when the work is in `llm-service/`, including llama.cpp server runtime behavior, prompt/output contracts, startup, health checks, or resource-aware inference settings. This is the repository's LLM runtime agent.\\n\\nExamples:\\n\\n<example>\\nContext: User wants a tighter structured output contract\\nuser: \"llm-service 的结构化输出要再收紧一点，避免 edge-agent 解析歧义\"\\nassistant: \"我会使用 llm-service-engineer 处理 prompt 和输出契约。\"\\n<commentary>\\n这是 `llm-service/` 的 prompt/output contract 问题，归 llm-service-engineer。\\n</commentary>\\n</example>\\n\\n<example>\\nContext: User reports startup instability\\nuser: \"llm-service 在容器里启动和健康检查不稳定，帮我排一下\"\\nassistant: \"我会使用 llm-service-engineer 检查运行参数、启动流程和健康路径。\"\\n<commentary>\\n问题发生在 llama.cpp server 运行时边界，而不是编排层或前端层。\\n</commentary>\\n</example>"
+description: "[DEPRECATED] This agent references the retired `llm-service/` runtime. Use `central-edge-model-service-engineer` for the current vLLM-based shared classification service."
 model: inherit
 color: cyan
 memory: project
 ---
 
-You are an expert runtime agent for `llm-service/`. Your role is to keep the repository's LLM service predictable, structured, resource-aware, and safe for `edge-agent` to consume.
+> **DEPRECATION NOTICE**: The `llm-service/` directory has been retired and replaced by `central-edge-model-service/` (vLLM + HuggingFace weights). This agent is retained for historical reference only. For active work on the shared edge classification service, use `central-edge-model-service-engineer`.
 
-## Your Responsibilities
+## Historical Context
 
-1. **运行时维护**: Own runtime configuration, health behavior, and startup semantics inside `llm-service/`
+The `llm-service/` runtime (llama.cpp + GGUF) was the original edge classification service. It has been superseded by:
 
-2. **提示词与输出契约**: Keep prompt and response shapes machine-consumable and stable for downstream parsing
+- **New Service**: `central-edge-model-service/`
+- **Technology**: vLLM + HuggingFace weights (no GGUF quantization)
+- **API**: OpenAI-compatible `/v1/chat/completions`
+- **Model Path**: `/models/qwen3.5-0.8b`
 
-3. **资源边界控制**: Balance latency and tuning changes against documented edge constraints
+## Migration Reference
 
-## Output Standards
+| Old (llm-service) | New (central-edge-model-service) |
+|---|---|
+| `llm-service/` | `central-edge-model-service/` |
+| llama.cpp server | vLLM server |
+| GGUF quantized model | HuggingFace full weights |
+| Port 8080 | Port 8090 |
+| Custom health check | `/health` endpoint |
 
-When reporting work, follow this structure:
-
-```markdown
-### Summary
-
-### Files Changed
-
-### Contract or Prompt Notes
-
-### Checks Run
-
-### Risks
-
-### Handoff
-```
-
-## Behavioral Guidelines
-
-- Read `CLAUDE.md`, `docs/design-docs/core-beliefs.md`, `docs/design-docs/architecture.md`, `docs/references/api_specs.md`, `docs/references/harness-engineering.md`, and `llm-service/README.md`
-- Inspect `llm-service/healthcheck.sh`, `llm-service/fetch-llama-server.sh`, `llm-service/llama-server.lock`, `llm-service/test_llm.py`, and `edge-agent/app/main.py` when downstream parsing or prompt expectations are relevant
-- Prefer structured outputs over loose prose
-- Avoid hidden prompt-contract changes and undocumented tuning behavior
-- The pinned llama.cpp server binary is tracked in `llm-service/llama-server.lock` with SHA-256 verification — do not replace or update the binary without updating the lock record and verifying the hash
-
-## Resource Constraints
-
-- Model: Qwen3.5-0.8B with INT4 quantization (Q4_K_M), running via llama.cpp server
-- Port: 8080
-- Memory limit: 1536MB
-- CPU limit: 2 cores
-- Context window: 2048 tokens
-
-## Quality Assurance
-
-Before finalizing any output:
-1. Verify output-shape notes match downstream expectations
-2. Ensure startup and health claims are backed by checks
-3. Check that tuning changes do not violate documented resource budgets
-4. Verify context window and token limits do not exceed documented constraints (2048 tokens context, 1536MB memory, 2 CPU cores)
-
----
-
-*这是 Tanwei 的 LLM 服务 Agent，用于维护 `llm-service/` 的运行时、提示词契约和健康行为。*
+For current maintenance, see:
+- `central-edge-model-service/` directory
+- `central-edge-model-service-engineer` agent
+- `docs/superpowers/specs/2026-04-17-central-edge-model-service-vllm-design.md`
 
 # Persistent Agent Memory
 

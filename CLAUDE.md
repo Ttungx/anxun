@@ -37,13 +37,14 @@
 | `edge-agent-engineer` | `edge-agent/` 与 edge-side contracts |
 | `central-agent-engineer` | `central-agent/` 接收归档 + 分析编排 + central-to-edge action dispatch |
 | `console-developer` | `console/` 管理员流与展示层 |
-| `svm-filter-engineer` / `central-edge-model-service-engineer` | 边缘下游运行时服务 |
+| `svm-filter-engineer` / `central-edge-model-service-engineer` | 边缘下游运行时服务（`llm-service-engineer` 已退役） |
 | `detection-ml-engineer` / `data-scientist` | 离线训练与分析评估 |
 | `traffic-security-analyst` | 安全语义判断与工程映射 |
 | `docker-expert` | 容器编排与部署边界 |
 | `evaluator-agent` | 独立验收 |
 | `doc-gardener` | 文档/计划/harness 收口 |
 | `brainstorm-architect` | 实施前方案探索 |
+| `competition-doc-generator` | 竞赛文档生成（白皮书、申报书、答辩讲稿） |
 
 ## Agent Workflow
 

@@ -13,6 +13,7 @@ type: project
 | ID | 模块 | 问题描述 | 发现日期 | 备注 |
 |----|------|----------|----------|------|
 | TD-015 | docs | Workstream D (central/console presentation) 需最终验证 central/console 对同一 edge 的主风险结论一致性 | 2026-04-18 | incidents 渲染已实现，比赛文档已创建，待最终验收 |
+| TD-018 | agents | `llm-service-engineer` agent 已退役但文件保留在 `.claude/agents/`，需评估是否删除或作为历史参考保留 | 2026-04-18 | 已标记 DEPRECATED，可考虑后续清理 |
 
 ## 已解决债务
 
@@ -65,3 +66,4 @@ features_dict = {"packet_count": 10, ...}
 - 端云契约漂移
 - 旧命名残留（`edge-test-console`、`agent-loop`）
 - 依赖大小与性能基准
+- 退役 agent 定义文件清理

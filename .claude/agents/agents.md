@@ -1,6 +1,6 @@
 # Tanwei Agents Index
 
-> Last synced: 2026-04-16  
+> Last synced: 2026-04-18  
 > Scope: `console + edge-agent + central-agent` repository
 
 ## 1. 当前项目变更基线
@@ -20,7 +20,7 @@
 - console 新增多 Edge 控制面增强：edge_ids 筛选的 analyze_network、跨 Edge 案例展示
 - SVM 特征向量 32 维六类特征工程规范已落地（`docs/references/dataset-feature-engineering.md`）
 - 依赖瘦身完成：edge-agent 无 PyTorch/TensorFlow，central-agent 仅 FastAPI + pydantic + httpx
-- 当前无待处理技术债务。
+- **central-edge-model-service 已上线**：vLLM + HuggingFace weights 取代旧的 llama.cpp + GGUF 运行时，`llm-service-engineer` 已退役。
 
 ## 2. 默认协作闭环
 
@@ -45,7 +45,8 @@
 | `central-agent-engineer` | `central-agent/` 归档、案件 review loop、纠错事实库、central-to-edge action dispatch | `edge-agent/` 检测内部、`console/` 交互 |
 | `console-developer` | `console/` 管理员流与展示面 | 检测/研判内部推理实现 |
 | `svm-filter-engineer` | `svm-filter-service/` 在线推理与加载路径 | 离线训练策略 |
-| `llm-service-engineer` | `llm-service/` 推理服务与输出契约 | 业务编排 ownership |
+| `central-edge-model-service-engineer` | `central-edge-model-service/` vLLM 共享分类服务 | 业务编排 ownership |
+| `llm-service-engineer` | **[已退役]** 原 `llm-service/` 运行时 | - |
 | `detection-ml-engineer` | SVM 离线训练、特征工程、artifact 演进 | 在线 runtime serving |
 | `traffic-security-analyst` | 流量语义判定、威胁标签解释 | 直接生产代码改动 |
 | `data-scientist` | 实验设计、统计比较、数据分析 | 运行时部署/路由 ownership |
@@ -56,13 +57,15 @@
 
 说明：`example-demo-agent` 仅用于范式示例，不承担生产 ownership。
 
-## 4. 当前责任映射（Phase 2 完成后）
+## 4. 当前责任映射（Phase 2 + Central Edge Model Service 迁移完成后）
 
-- Phase 2 多 Edge 协同已完成，当前主责任转向持续优化与竞赛准备：
+- Phase 2 多 Edge 协同已完成，central-edge-model-service vLLM 迁移已完成。
+- 当前主责任转向持续优化与竞赛准备：
   - 文档与计划生命周期：`doc-gardener`
   - 契约自动校验维护：`central-agent-engineer` + `edge-agent-engineer`
   - 独立验收：`evaluator-agent`
   - 竞赛文档生成：`competition-doc-generator`
+  - 共享分类模型服务：`central-edge-model-service-engineer`
 
 ## 5. 维护触发条件
 

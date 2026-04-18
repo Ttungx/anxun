@@ -46,7 +46,8 @@ In addition, every production agent file must stay grounded in:
 | `central-agent-engineer` | `central-agent/`, report ingestion/archive, center-side analysis orchestration | edge-side packet analysis internals, `console/` UX |
 | `console-developer` | `console/` admin flows and interaction surface | edge/central inference internals |
 | `svm-filter-engineer` | `svm-filter-service/` runtime inference path | offline training decisions |
-| `llm-service-engineer` | `llm-service/` runtime and output contract | orchestration/business workflow ownership |
+| `central-edge-model-service-engineer` | `central-edge-model-service/` vLLM shared classification service | orchestration/business workflow ownership |
+| `llm-service-engineer` | **[DEPRECATED]** retired; use `central-edge-model-service-engineer` instead | - |
 | `detection-ml-engineer` | SVM offline training and artifact recommendation | online runtime serving path |
 | `traffic-security-analyst` | threat semantics and engineering implications | direct production code implementation |
 | `data-scientist` | measurement, experiment design, statistical comparison | runtime ownership and deployment routing |
@@ -85,6 +86,7 @@ Use these files as the default reality check when maintaining agent docs:
 - `edge-agent/app/main.py`
 - `edge-agent/app/flow_processor.py`
 - `edge-agent/app/traffic_tokenizer.py`
+- `edge-agent/app/classification_model_client.py`
 - `central-agent/app/main.py`
 - `central-agent/app/models.py`
 - `central-agent/app/storage.py`
@@ -94,7 +96,8 @@ Use these files as the default reality check when maintaining agent docs:
 - `central-agent/app/security.py`
 - `svm-filter-service/app/main.py`
 - `svm-filter-service/models/train_svm.py`
-- `llm-service/README.md`
+- `central-edge-model-service/app/main.py`
+- `central-edge-model-service/app/config.py`
 - `docker-compose.yml`
 
 ## Multi-Edge Deployment Note
