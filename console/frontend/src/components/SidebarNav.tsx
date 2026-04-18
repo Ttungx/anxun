@@ -9,9 +9,9 @@ type SidebarNavProps = {
 }
 
 const ITEMS: Array<{ id: AppSection; label: string; note: string }> = [
-  { id: 'overview', label: '系统总览', note: '查看三层架构、KPI 与运行边界。' },
-  { id: 'workspace', label: '检测工作台', note: '上传 pcap、跟踪 edge-agent 检测任务。' },
-  { id: 'archive', label: '威胁归档', note: '复盘异常标签、五元组记录与压降结果。' },
+  { id: 'overview', label: '系统总览', note: '平台态势与最近活动' },
+  { id: 'workspace', label: '检测工作台', note: '样本提交与阶段跟踪' },
+  { id: 'archive', label: '威胁归档', note: '归档阅读与案件复核' },
 ]
 
 export function SidebarNav({ activeSection, onSelectSection, statusLabel }: SidebarNavProps) {
@@ -19,9 +19,7 @@ export function SidebarNav({ activeSection, onSelectSection, statusLabel }: Side
     <aside className={styles.sidebar}>
       <div className={styles.brandBlock}>
         <h1 className={styles.brandTitle}>探微控制台</h1>
-        <p className={styles.brandText}>
-          统一管理 edge-agent 本地检测与 central-agent 中心研判，坚持只上传结构化 JSON 情报。
-        </p>
+        <p className={styles.brandText}>Overview / Workspace / Archive</p>
       </div>
 
       <nav className={styles.nav} aria-label="主导航">
@@ -47,6 +45,7 @@ export function SidebarNav({ activeSection, onSelectSection, statusLabel }: Side
       <div className={styles.sidebarFooter}>
         <span className={styles.sidebarBadge}>运行状态</span>
         <strong className={styles.sidebarValue}>{statusLabel}</strong>
+        <span className={styles.navNote}>仅保留一级导航，页面说明由页头统一承接。</span>
       </div>
     </aside>
   )

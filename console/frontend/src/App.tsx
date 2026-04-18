@@ -16,16 +16,11 @@ import {
   uploadPcap,
 } from './api/client'
 import styles from './App.module.css'
-import { CaseReviewPanel } from './components/CaseReviewPanel'
-import { DemoSampleLibrary } from './components/DemoSampleLibrary'
-import { OverviewBand } from './components/OverviewBand'
-import { PipelinePanel } from './components/PipelinePanel'
-import { ResultArchive } from './components/ResultArchive'
+import { PageHeader } from './components/PageHeader'
 import { SidebarNav, type AppSection } from './components/SidebarNav'
-import { TaskSummary } from './components/TaskSummary'
-import { Topbar } from './components/Topbar'
-import { UploadWorkspace } from './components/UploadWorkspace'
-import { WorkflowChain } from './components/WorkflowChain'
+import { ArchivePage } from './pages/ArchivePage'
+import { OverviewPage } from './pages/OverviewPage'
+import { WorkspacePage } from './pages/WorkspacePage'
 import { buildConsoleViewModel, buildOverviewViewModel, type AppState } from './lib/view-models'
 import type {
   CaseDetail,
@@ -69,16 +64,22 @@ const STAGE_COPY: Record<PipelineStage, { label: string; detail: string }> = {
   },
 }
 
-function formatTimestamp(value: string | null): string {
-  if (!value) return '暂无'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date)
+const PAGE_COPY: Record<AppSection, { eyebrow: string; title: string; detail: string }> = {
+  overview: {
+    eyebrow: 'Platform Overview',
+    title: '系统总览',
+    detail: '查看平台运行状态、边缘节点态势、全网综合研判和最近任务摘要。',
+  },
+  workspace: {
+    eyebrow: 'Detection Workspace',
+    title: '检测工作台',
+    detail: '提交样本、切换演示源、跟踪检测链路，并观察本次任务结果快照。',
+  },
+  archive: {
+    eyebrow: 'Threat Archive',
+    title: '威胁归档',
+    detail: '阅读历史报告、查看威胁证据，并完成案件复核。',
+  },
 }
 
 function mergeReportHistory(
@@ -653,13 +654,106 @@ export default function App() {
   })
   const overviewViewModel = buildOverviewViewModel(result)
   const busy = appState === 'uploading' || appState === 'processing'
-  const activeEdge = edges.find((edge) => edge.edge_id === selectedEdgeId) ?? null
   const controlPlaneStatus = edgesLoading
     ? '控制面加载中'
     : edgesError
       ? '控制面异常'
       : `${edges.length} 个 edge 在线视图`
   const availableEdgeIds = Array.from(new Set(cases.flatMap((caseItem) => caseItem.edge_ids))).sort()
+  const pageCopy = PAGE_COPY[section]
+  const pageActions =
+    section === 'workspace' ? (
+      <button type="button" className={styles.secondaryAction} onClick={handleReset}>
+        重置当前任务态
+      </button>
+    ) : null
+  const workspaceProps = {
+    sampleSource,
+    busy,
+    sourceActions: {
+      onSelectUpload: () => {
+        setSampleSource('upload')
+      },
+      onSelectDemo: () => {
+        setSampleSource('demo')
+        if (!demoSamplesLoaded || demoSamplesError) {
+          setDemoSamplesRequestKey((current) => current + 1)
+        }
+      },
+    },
+    upload: {
+      onUpload: handleUpload,
+    },
+    demo: {
+      samples: demoSamples,
+      selectedSampleId: selectedDemoSampleId,
+      isLoading: demoSamplesLoading,
+      error: demoSamplesError,
+      onSelect: setSelectedDemoSampleId,
+      onStart: handleDemoStart,
+    },
+    broadcast: {
+      enabled: broadcastEnabled,
+      edgeIds: edges.map((edge) => edge.edge_id),
+      onToggle: () => {
+        setBroadcastEnabled(!broadcastEnabled)
+      },
+    },
+    taskSummary: {
+      stateLabel: consoleViewModel.stateLabel,
+      stageLabel: currentStage.label,
+      stageDetail: error || message || currentStage.detail,
+      metrics: consoleViewModel.heroMetrics,
+    },
+    pipeline: {
+      stage,
+      progress,
+      message: error || message,
+    },
+    resultSnapshot: {
+      result,
+    },
+  }
+  const archiveResult = result ?? selectedEdgeReport?.report ?? null
+  const archiveReportHistory = result ? [] : edgeReports
+  const archiveSelectedReportId = result ? null : selectedEdgeReportId
+  const archiveProps = {
+    archive: {
+      result: archiveResult,
+      reportHistory: archiveReportHistory,
+      selectedReportId: archiveSelectedReportId,
+      reportHistoryLoading: !result && edgeReportsLoading,
+      reportHistoryError: !result ? edgeReportsError : null,
+      onSelectReport: (reportId: string) => {
+        const report = edgeReports.find((item) => item.report_id === reportId)
+        if (!report) return
+        setSelectedEdgeReport(report)
+        setSelectedEdgeReportId(reportId)
+      },
+    },
+    caseReview: {
+      cases,
+      selectedCaseId,
+      selectedCase,
+      selectedCaseSnapshot,
+      corrections,
+      listLoading: casesLoading,
+      detailLoading: !!selectedCaseId && caseDetailLoading,
+      listError: casesError,
+      detailError: caseDetailError,
+      reviewBusy: caseReviewBusy,
+      caseEdgeFilter,
+      availableEdgeIds,
+      onSelectCase: setSelectedCaseId,
+      onRefreshReview: handleCaseReviewRefresh,
+      onCaseEdgeFilterChange: (edgeId: string) => {
+        setCaseEdgeFilter(edgeId)
+        if (edgeId !== 'all') {
+          setSelectedEdgeId(edgeId)
+        }
+      },
+    },
+  }
 
   return (
     <div className={styles.shell}>
@@ -670,334 +764,74 @@ export default function App() {
       />
 
       <div className={styles.mainColumn}>
-        <Topbar
-          activeSection={section}
+        <PageHeader
+          eyebrow={pageCopy.eyebrow}
+          title={pageCopy.title}
+          detail={pageCopy.detail}
           statusLabel={consoleViewModel.stateLabel}
-          stageLabel={message || currentStage.label}
-          taskId={taskId}
-          onArchive={() => setSection('archive')}
-          onReset={handleReset}
-          onWorkspace={() => setSection('workspace')}
+          statusDetail={
+            taskId
+              ? `${error || message || currentStage.detail} · 任务 ${taskId}`
+              : error || message || currentStage.detail
+          }
+          actions={pageActions}
         />
 
         <main className={styles.content}>
-          <section className={styles.controlPlaneSection} aria-labelledby="control-plane-title">
-            <div className={styles.sectionIntro}>
-              <span className={styles.sectionEyebrow}>Central Agent Control Plane</span>
-              <h2 id="control-plane-title" className={styles.sectionTitle}>控制面</h2>
-              <p className={styles.sectionLead}>
-                统一查看 edge 清单、最新情报、单 edge 分析结果，以及全网综合研判摘要。
-              </p>
-            </div>
-
-            <div className={styles.controlPlaneGrid}>
-              <section className={styles.panel} aria-label="edge inventory">
-                <div className={styles.panelHeader}>
-                  <span className={styles.panelEyebrow}>Edge Inventory</span>
-                  <h3>边缘节点列表</h3>
-                </div>
-                <div className={styles.edgeList}>
-                  {edgesLoading && <div className={styles.emptyState}>正在加载 edge 列表...</div>}
-                  {!edgesLoading && edgesError && <div className={styles.emptyState}>{edgesError}</div>}
-                  {!edgesLoading &&
-                    !edgesError &&
-                    edges.map((edge) => {
-                      const active = edge.edge_id === selectedEdgeId
-                      return (
-                        <button
-                          key={edge.edge_id}
-                          type="button"
-                          className={`${styles.edgeCard} ${active ? styles.edgeCardActive : ''}`}
-                          aria-label={`选择 ${edge.display_name}`}
-                          onClick={() => setSelectedEdgeId(edge.edge_id)}
-                        >
-                          <div className={styles.edgeCardTop}>
-                            <strong>{edge.display_name}</strong>
-                            <span className={styles.edgeBadge}>{edge.status}</span>
-                          </div>
-                          <span>{edge.location}</span>
-                          <span>
-                            风险 {edge.risk_level} · 威胁 {edge.threat_count}
-                          </span>
-                          <span>最新上报 {formatTimestamp(edge.last_reported_at)}</span>
-                        </button>
-                      )
-                    })}
-                </div>
-              </section>
-
-              <section className={styles.panel} aria-label="edge intelligence">
-                <div className={styles.panelHeader}>
-                  <span className={styles.panelEyebrow}>Selected Edge</span>
-                  <h3>最新情报</h3>
-                </div>
-                <div className={styles.summaryMetrics}>
-                  <div className={styles.metricTile}>
-                    <span>当前选择</span>
-                    <strong>{activeEdge?.display_name ?? '未选择 edge'}</strong>
-                  </div>
-                  <div className={styles.metricTile}>
-                    <span>风险等级</span>
-                    <strong>{selectedEdgeReport?.summary.risk_level ?? activeEdge?.risk_level ?? '暂无'}</strong>
-                  </div>
-                  <div className={styles.metricTile}>
-                    <span>威胁数量</span>
-                    <strong>{selectedEdgeReport?.summary.threat_count ?? activeEdge?.threat_count ?? 0}</strong>
-                  </div>
-                </div>
-                <div className={styles.controlActions}>
-                  <button
-                    type="button"
-                    className={styles.primaryAction}
-                    onClick={handleEdgeAnalyze}
-                    disabled={!selectedEdgeId || edgeAnalyzeBusy}
-                  >
-                    {edgeAnalyzeBusy ? '单 edge 分析中...' : '触发单 edge 分析'}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.secondaryAction}
-                    onClick={() => {
-                      setNetworkScope(networkScope === 'all' ? 'selected' : 'all')
-                    }}
-                    disabled={!selectedEdgeId}
-                  >
-                    {networkScope === 'selected' ? '分析全部 edge' : '仅分析当前 edge'}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.secondaryAction}
-                    onClick={handleNetworkAnalyze}
-                    disabled={networkAnalyzeBusy}
-                  >
-                    {networkAnalyzeBusy ? '全网研判中...' : '触发网络研判'}
-                  </button>
-                </div>
-                {edgeReportLoading && <div className={styles.emptyState}>最新情报加载中...</div>}
-                {edgeReportError && <div className={styles.emptyState}>{edgeReportError}</div>}
-                {!edgeReportLoading && edgeReportsLoading && (
-                  <div className={styles.emptyState}>历史报告加载中...</div>
-                )}
-                {edgeReportsError && <div className={styles.emptyState}>{edgeReportsError}</div>}
-                {selectedEdgeReport && !edgeReportLoading && (
-                  <div className={styles.reportSummary}>
-                    <strong>{selectedEdgeReport.summary.headline}</strong>
-                    <span>生成时间 {formatTimestamp(selectedEdgeReport.generated_at)}</span>
-                    <span>历史归档 {edgeReports.length}</span>
-                    <span>
-                      带宽压降 {selectedEdgeReport.summary.bandwidth_saved_percent.toFixed(1)}%
-                    </span>
-                    <span>
-                      处理耗时 {(selectedEdgeReport.report.meta.processing_time_ms / 1000).toFixed(2)}s
-                    </span>
-                  </div>
-                )}
-              </section>
-            </div>
-
-            <section className={styles.panel} aria-label="network analysis">
-              <div className={styles.panelHeader}>
-                <span className={styles.panelEyebrow}>Network Analysis</span>
-                <h3>全网综合研判</h3>
-              </div>
-              {networkAnalysisError && <div className={styles.emptyState}>{networkAnalysisError}</div>}
-              {!networkAnalysis && !networkAnalysisError && (
-                <div className={styles.emptyState}>手动触发后将在这里显示综合研判结果。</div>
-              )}
-              {networkAnalysis && (
-                <>
-                  <div className={styles.summaryMetrics}>
-                    <div className={styles.metricTile}>
-                      <span>Edge 总数</span>
-                      <strong>{networkAnalysis.summary.edge_count}</strong>
-                    </div>
-                    <div className={styles.metricTile}>
-                      <span>告警节点</span>
-                      <strong>{networkAnalysis.summary.edges_with_alerts}</strong>
-                    </div>
-                    <div className={styles.metricTile}>
-                      <span>威胁总数</span>
-                      <strong>{networkAnalysis.summary.total_threats}</strong>
-                    </div>
-                  </div>
-                  <div className={styles.reportSummary}>
-                    <strong>{networkAnalysis.summary.recommended_action}</strong>
-                    <span>最高风险 edge: {networkAnalysis.summary.highest_risk_edge}</span>
-                    <span>生成时间 {formatTimestamp(networkAnalysis.generated_at)}</span>
-                  </div>
-                  <div className={styles.networkEdgeGrid}>
-                    {networkAnalysis.edges.map((edge) => (
-                      <div key={edge.edge_id} className={styles.networkEdgeCard}>
-                        <strong>{edge.display_name}</strong>
-                        <span>风险 {edge.risk_level}</span>
-                        <span>威胁 {edge.threat_count}</span>
-                        <span>时间 {formatTimestamp(edge.generated_at)}</span>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-            </section>
-
-            <section className={styles.panel} aria-label="case review">
-              <CaseReviewPanel
-                cases={cases}
-                selectedCaseId={selectedCaseId}
-                selectedCase={selectedCase}
-                selectedCaseSnapshot={selectedCaseSnapshot}
-                corrections={corrections}
-                listLoading={casesLoading}
-                detailLoading={!!selectedCaseId && caseDetailLoading}
-                listError={casesError}
-                detailError={caseDetailError}
-                reviewBusy={caseReviewBusy}
-                caseEdgeFilter={caseEdgeFilter}
-                availableEdgeIds={availableEdgeIds}
-                onSelectCase={setSelectedCaseId}
-                onRefreshReview={handleCaseReviewRefresh}
-                onCaseEdgeFilterChange={(edgeId) => {
-                  setCaseEdgeFilter(edgeId)
-                  if (edgeId !== 'all') {
-                    setSelectedEdgeId(edgeId)
-                  }
-                }}
-              />
-            </section>
-          </section>
-
           {section === 'overview' && (
-            <>
-              <OverviewBand viewModel={overviewViewModel} />
-              <div className={styles.panelGrid}>
-                <WorkflowChain activeStage={stage} items={overviewViewModel.pipeline} />
-                <TaskSummary
-                  stateLabel={consoleViewModel.stateLabel}
-                  stageLabel={currentStage.label}
-                  stageDetail={error || message || currentStage.detail}
-                  metrics={consoleViewModel.heroMetrics}
-                />
-              </div>
-            </>
+            <OverviewPage
+              hero={{
+                stateLabel: consoleViewModel.stateLabel,
+                stageLabel: currentStage.label,
+                stageDetail: error || message || currentStage.detail,
+                heroMetrics: consoleViewModel.heroMetrics,
+                networkScope,
+              }}
+              edgeInventory={{
+                edges,
+                edgesLoading,
+                edgesError,
+                selectedEdgeId,
+                selectedEdgeReport,
+                edgeReports,
+                edgeReportLoading,
+                edgeReportsLoading,
+                edgeReportError,
+                edgeReportsError,
+                edgeAnalyzeBusy,
+                onSelectEdge: setSelectedEdgeId,
+                onEdgeAnalyze: handleEdgeAnalyze,
+              }}
+              networkInsight={{
+                networkAnalysis,
+                networkAnalysisError,
+                networkAnalyzeBusy,
+                networkScope,
+                hasSelectedEdge: !!selectedEdgeId,
+                onToggleNetworkScope: () => {
+                  setNetworkScope(networkScope === 'all' ? 'selected' : 'all')
+                },
+                onNetworkAnalyze: handleNetworkAnalyze,
+              }}
+              recentActivity={{
+                stateLabel: consoleViewModel.stateLabel,
+                stage,
+                stageLabel: currentStage.label,
+                stageDetail: error || message || currentStage.detail,
+                heroMetrics: consoleViewModel.heroMetrics,
+                pipelineItems: overviewViewModel.pipeline,
+                selectedEdgeReport,
+                edgeReports,
+              }}
+            />
           )}
 
           {section === 'workspace' && (
-            <section className={styles.workspaceSection} aria-labelledby="workspace-title">
-              <div className={styles.sectionIntro}>
-                <span className={styles.sectionEyebrow}>Edge Agent Workspace</span>
-                <h2 id="workspace-title" className={styles.sectionTitle}>检测工作台</h2>
-                <p className={styles.sectionLead}>
-                  保留上传与演示检测工作台，用于直接调用 edge-agent 检测入口并跟踪阶段回传。
-                </p>
-              </div>
-
-              <div className={styles.workspaceGrid}>
-                <div className={styles.workspaceColumn}>
-                  <div className={styles.sourceSwitch}>
-                    <div className={styles.sourceSwitchHeader}>
-                      <span className={styles.panelEyebrow}>Sample Source</span>
-                      <p>选择当前工作台的数据接入方式。</p>
-                    </div>
-
-                    <div className={styles.sourceRail} aria-label="工作台数据源">
-                      <button
-                        type="button"
-                        className={`${styles.sourceTab} ${sampleSource === 'upload' ? styles.sourceTabActive : ''}`}
-                        aria-label="本地上传"
-                        aria-pressed={sampleSource === 'upload'}
-                        onClick={() => setSampleSource('upload')}
-                      >
-                        <span className={styles.sourceTabLabel}>本地上传</span>
-                        <span className={styles.sourceTabNote}>提交自有 pcap 样本，直接进入检测链路。</span>
-                      </button>
-                      <button
-                        type="button"
-                        className={`${styles.sourceTab} ${sampleSource === 'demo' ? styles.sourceTabActive : ''}`}
-                        aria-label="演示样本"
-                        aria-pressed={sampleSource === 'demo'}
-                        onClick={() => {
-                          setSampleSource('demo')
-                          if (!demoSamplesLoaded || demoSamplesError) {
-                            setDemoSamplesRequestKey((current) => current + 1)
-                          }
-                        }}
-                      >
-                        <span className={styles.sourceTabLabel}>演示样本</span>
-                        <span className={styles.sourceTabNote}>调用内置流量包，快速展示完整状态回传。</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {sampleSource === 'upload' ? (
-                    <UploadWorkspace disabled={busy} isBusy={busy} onUpload={handleUpload} />
-                  ) : (
-                    <>
-                      <div className={styles.broadcastToggle}>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={broadcastEnabled}
-                            onChange={() => setBroadcastEnabled(!broadcastEnabled)}
-                            disabled={busy}
-                          />
-                          {' '}广播对比模式（同时向多个 edge 发送）
-                        </label>
-                        {broadcastEnabled && (
-                          <span className={styles.broadcastNote}>
-                            将向 {edges.map((e) => e.edge_id).join(', ')} 发送检测请求
-                          </span>
-                        )}
-                      </div>
-                      <DemoSampleLibrary
-                        samples={demoSamples}
-                        selectedSampleId={selectedDemoSampleId}
-                        disabled={busy}
-                        isBusy={busy}
-                        isLoading={demoSamplesLoading}
-                        error={demoSamplesError}
-                        onSelect={setSelectedDemoSampleId}
-                        onStart={handleDemoStart}
-                      />
-                    </>
-                  )}
-                </div>
-
-                <div className={styles.workspaceColumn}>
-                  <TaskSummary
-                    stateLabel={consoleViewModel.stateLabel}
-                    stageLabel={currentStage.label}
-                    stageDetail={error || message || currentStage.detail}
-                    metrics={consoleViewModel.heroMetrics}
-                  />
-                  <PipelinePanel stage={stage} progress={progress} message={error || message} />
-                </div>
-              </div>
-            </section>
+            <WorkspacePage {...workspaceProps} />
           )}
 
           {section === 'archive' && (
-            <section className={styles.archiveSection}>
-              <div className={styles.sectionIntro}>
-                <span className={styles.sectionEyebrow}>Threat Archive</span>
-                <h2 className={styles.sectionTitle}>威胁归档</h2>
-                <p className={styles.sectionLead}>
-                  已完成任务会在这里汇总带宽压降、异常标签、五元组与处理耗时，便于复盘检测闭环。
-                </p>
-              </div>
-
-              <ResultArchive
-                result={result ?? selectedEdgeReport?.report ?? null}
-                reportHistory={result ? [] : edgeReports}
-                selectedReportId={result ? null : selectedEdgeReportId}
-                reportHistoryLoading={!result && edgeReportsLoading}
-                reportHistoryError={!result ? edgeReportsError : null}
-                onSelectReport={(reportId) => {
-                  const report = edgeReports.find((item) => item.report_id === reportId)
-                  if (!report) return
-                  setSelectedEdgeReport(report)
-                  setSelectedEdgeReportId(reportId)
-                }}
-              />
-            </section>
+            <ArchivePage {...archiveProps} />
           )}
         </main>
       </div>

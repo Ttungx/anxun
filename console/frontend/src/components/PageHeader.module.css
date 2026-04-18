@@ -1,0 +1,85 @@
+.header {
+  position: static;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.85fr);
+  gap: 24px;
+  align-items: start;
+  width: 100%;
+  padding: 30px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 28px;
+  background:
+    linear-gradient(135deg, rgb(150 133 108 / 0.08), transparent 38%),
+    var(--surface-panel);
+  box-shadow: 0 10px 30px rgb(70 50 20 / 0.05);
+}
+
+.copy {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.eyebrow,
+.statusEyebrow {
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.titleBlock {
+  display: grid;
+  gap: 10px;
+}
+
+.title {
+  color: var(--ink-strong);
+  font-size: clamp(2rem, 3vw, 2.6rem);
+  line-height: 1;
+}
+
+.detail,
+.statusDetail {
+  color: var(--ink-soft);
+  line-height: 1.6;
+}
+
+.meta {
+  display: grid;
+  gap: 12px;
+  justify-items: stretch;
+}
+
+.statusCard {
+  display: grid;
+  gap: 6px;
+  padding: 16px 18px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background:
+    linear-gradient(135deg, rgb(150 133 108 / 0.08), transparent 45%),
+    var(--surface-panel);
+  box-shadow: var(--shadow-panel);
+}
+
+.statusLabel {
+  color: var(--ink-strong);
+  font-size: 1.125rem;
+  line-height: 1.25;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: flex-start;
+}
+
+@media (max-width: 860px) {
+  .header {
+    grid-template-columns: 1fr;
+    padding: 24px;
+  }
+}

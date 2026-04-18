@@ -260,6 +260,79 @@ beforeEach(() => {
 })
 
 describe('App', () => {
+  it('opens on 系统总览 by default and hides workspace-only controls', async () => {
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '系统总览' })).toBeInTheDocument()
+    expect(screen.queryByText('Sample Source')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '本地上传' })).not.toBeInTheDocument()
+  })
+
+  it('renders distinct page bodies for workspace and archive', async () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
+    expect(await screen.findByTestId('page-header')).toHaveTextContent('检测工作台')
+    expect(screen.getByText('Sample Source')).toBeInTheDocument()
+    expect(screen.queryByText('案件复核')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
+    expect(await screen.findByTestId('page-header')).toHaveTextContent('威胁归档')
+    expect(screen.queryByText('Sample Source')).not.toBeInTheDocument()
+    expect(screen.getByText('案件复核')).toBeInTheDocument()
+  })
+
+  it('uses a non-sticky page header for the active page', async () => {
+    const { container } = render(<App />)
+
+    await screen.findByRole('heading', { name: '系统总览' })
+
+    const header = container.querySelector('[data-testid="page-header"]')
+    expect(header).toBeInTheDocument()
+    expect(header).not.toHaveClass('topbar')
+    expect(header).not.toHaveAttribute('data-sticky', 'true')
+  })
+
+  it('renders overview as a summary page with edge inventory, recent activity, and no upload form', async () => {
+    render(<App />)
+
+    expect(await screen.findByText('边缘节点列表')).toBeInTheDocument()
+    expect(screen.getByText('全网综合研判')).toBeInTheDocument()
+    expect(screen.getByText('最近活动')).toBeInTheDocument()
+    expect(screen.queryByText('本地上传')).not.toBeInTheDocument()
+    expect(screen.queryByText('演示样本')).not.toBeInTheDocument()
+  })
+
+  it('renders the workspace page as task creation plus stage tracking', async () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
+
+    expect(await screen.findByText('Sample Source')).toBeInTheDocument()
+    expect(screen.getByText('本地上传')).toBeInTheDocument()
+    expect(screen.getByText('演示样本')).toBeInTheDocument()
+    expect(screen.getByText('结果快照')).toBeInTheDocument()
+    expect(screen.queryByText('案件复核')).not.toBeInTheDocument()
+  })
+
+  it('renders archive as list-plus-detail instead of a shared long control-plane page', async () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
+
+    expect(await screen.findByRole('region', { name: '归档列表' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '归档详情' })).toBeInTheDocument()
+    expect(screen.queryByText('Sample Source')).not.toBeInTheDocument()
+  })
+
+  it('renders overview content inside distinct section blocks with readable grouping', async () => {
+    const { container } = render(<App />)
+
+    await screen.findByRole('heading', { name: '系统总览' })
+
+    expect(container.querySelectorAll('[data-section-block="true"]').length).toBeGreaterThanOrEqual(3)
+  })
+
   it('renders case review visibility and allows triggering review refresh', async () => {
     vi.mocked(client.getCases).mockResolvedValue([
       {
@@ -331,6 +404,7 @@ describe('App', () => {
     ])
 
     render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
 
     expect(await screen.findByText(/case-001/)).toBeInTheDocument()
     expect(await screen.findByText(/request_more_context/)).toBeInTheDocument()
@@ -395,6 +469,7 @@ describe('App', () => {
       .mockReturnValueOnce(secondCaseLoad.promise)
 
     render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
 
     expect(await screen.findByRole('button', { name: /case-001/i })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: /case-002/i })).toBeInTheDocument()
@@ -457,6 +532,7 @@ describe('App', () => {
     })
 
     render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
 
     expect(await screen.findByRole('button', { name: /case-001/i })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: /case-002/i })).toBeInTheDocument()
@@ -478,7 +554,7 @@ describe('App', () => {
     })
 
     expect(screen.getAllByText('Edge 1').length).toBeGreaterThan(0)
-    expect(screen.getByText('2 threats detected on edge1')).toBeInTheDocument()
+    expect((await screen.findAllByText('2 threats detected on edge1')).length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByRole('button', { name: '选择 Edge 2' }))
 
@@ -627,7 +703,7 @@ describe('App', () => {
 
     expect(screen.getByText('演示样本加载中...')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '重置工作台' }))
+    fireEvent.click(screen.getByRole('button', { name: '重置当前任务态' }))
     firstLoad.resolve([
       {
         id: 'stale-sample',
@@ -667,7 +743,7 @@ describe('App', () => {
 
     expect(await screen.findByText('演示样本加载失败')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '重置工作台' }))
+    fireEvent.click(screen.getByRole('button', { name: '重置当前任务态' }))
     fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
     fireEvent.click(screen.getByRole('button', { name: '演示样本' }))
 
@@ -684,7 +760,7 @@ describe('App', () => {
     render(<App />)
 
     expect(screen.getByRole('navigation', { name: '主导航' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '总览概况' })).toBeInTheDocument()
+    expect(screen.getByTestId('page-header')).toHaveTextContent('系统总览')
     expect(screen.getByRole('button', { name: '系统总览' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '检测工作台' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '威胁归档' })).toBeInTheDocument()
@@ -693,9 +769,11 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
 
     expect(screen.getByRole('heading', { name: '上传检测样本' })).toBeInTheDocument()
+    expect(screen.getByTestId('page-header')).toHaveTextContent('检测工作台')
 
     fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
 
+    expect(screen.getByTestId('page-header')).toHaveTextContent('威胁归档')
     expect(screen.getByRole('heading', { name: '结果归档' })).toBeInTheDocument()
   })
 
@@ -948,7 +1026,7 @@ describe('App', () => {
 
     fireEvent.change(input, { target: { files: [file] } })
     fireEvent.click(screen.getByRole('button', { name: '提交检测任务' }))
-    fireEvent.click(screen.getByRole('button', { name: '重置工作台' }))
+    fireEvent.click(screen.getByRole('button', { name: '重置当前任务态' }))
 
     uploadDeferred.resolve({
       status: 'accepted',
@@ -960,8 +1038,8 @@ describe('App', () => {
       expect(client.getTaskStatus).not.toHaveBeenCalled()
     })
 
-    expect(screen.getByRole('heading', { name: '总览概况' })).toBeInTheDocument()
-    expect(screen.getByText('尚未创建任务')).toBeInTheDocument()
+    expect(screen.getByTestId('page-header')).toHaveTextContent('系统总览')
+    expect(screen.getByTestId('page-header')).toHaveTextContent('等待接收新的流量样本与任务上下文。')
     expect(screen.queryByText('迟到任务')).not.toBeInTheDocument()
   })
 
@@ -1092,17 +1170,22 @@ describe('App', () => {
 
     render(<App />)
 
+    fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
+
     expect(await screen.findByRole('button', { name: /case-001/i })).toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: '按 edge2 筛选案件' }))
     expect(screen.queryByRole('button', { name: /case-001/i })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /case-002/i })).toBeInTheDocument()
 
+    fireEvent.click(screen.getByRole('button', { name: '系统总览' }))
     fireEvent.click(screen.getByRole('button', { name: '仅分析当前 edge' }))
     fireEvent.click(screen.getByRole('button', { name: '触发网络研判' }))
 
     await waitFor(() => {
       expect(client.startNetworkAnalysis).toHaveBeenCalledWith({ edge_ids: ['edge2'] })
     })
+
+    fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
     expect(screen.getByText(/dns:bad\.example/)).toBeInTheDocument()
   })
 
@@ -1163,6 +1246,7 @@ describe('App', () => {
       .mockRejectedValueOnce(new Error('Case detail unavailable'))
 
     render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
 
     expect(await screen.findByText('host_id:workstation-7')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '刷新并触发复核' }))
@@ -1221,6 +1305,7 @@ describe('App', () => {
       .mockReturnValueOnce(secondCaseLoad.promise)
 
     render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
 
     expect(await screen.findByText('案件 ID: case-101')).toBeInTheDocument()
     expect(screen.getByText('dns:case-a.example')).toBeInTheDocument()

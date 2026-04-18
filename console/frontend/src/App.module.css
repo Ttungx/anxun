@@ -28,10 +28,8 @@
 }
 
 .brandEyebrow,
-.topbarEyebrow,
 .sectionEyebrow,
-.panelEyebrow,
-.statusLabel {
+.panelEyebrow {
   color: var(--ink-muted);
   font-size: 11px;
   font-weight: 700;
@@ -40,7 +38,6 @@
 }
 
 .brandTitle,
-.topbarTitle,
 .sectionTitle,
 .panelHeader h3 {
   color: var(--ink-strong);
@@ -52,7 +49,6 @@
 }
 
 .brandText,
-.topbarDetail,
 .sectionLead,
 .navNote,
 .summaryLead p {
@@ -68,10 +64,10 @@
 
 .navItem {
   display: grid;
-  gap: 4px;
-  padding: 14px 16px;
+  gap: 6px;
+  padding: 18px 18px;
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: transparent;
   text-align: left;
   transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
@@ -91,6 +87,8 @@
 
 .navNote {
   color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .sidebarFooter {
@@ -127,55 +125,7 @@
   min-width: 0;
   height: 100vh;
   overflow-y: auto;
-  padding: var(--space-lg);
-}
-
-.topbar {
-  position: sticky;
-  top: var(--space-lg);
-  z-index: 10;
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(220px, 0.8fr) auto;
-  gap: var(--space-md);
-  align-items: start;
-  margin-bottom: var(--space-lg);
-  padding: 18px 20px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background: rgb(248 244 238 / 0.92);
-  box-shadow: var(--shadow-panel);
-  backdrop-filter: blur(12px);
-}
-
-.topbarCopy {
-  display: grid;
-  gap: 6px;
-}
-
-.topbarTitle {
-  font-size: 28px;
-  line-height: 1.1;
-}
-
-.topbarStatus {
-  display: grid;
-  gap: 6px;
-  padding: 14px 16px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-app);
-  color: var(--ink-soft);
-}
-
-.topbarStatus strong {
-  color: var(--ink-strong);
-  font-size: 18px;
-}
-
-.topbarActions {
-  display: inline-flex;
-  gap: var(--space-sm);
-  align-self: center;
+  padding: 24px;
 }
 
 .secondaryAction,
@@ -206,7 +156,7 @@
 
 .content {
   display: grid;
-  gap: var(--space-lg);
+  gap: 28px;
 }
 
 .overviewBand,
@@ -624,7 +574,6 @@
     overflow: visible;
   }
 
-  .topbar,
   .overviewGrid,
   .panelGrid,
   .workspaceGrid,
@@ -633,10 +582,6 @@
   .metricStrip,
   .summaryMetrics {
     grid-template-columns: 1fr;
-  }
-
-  .topbarActions {
-    flex-wrap: wrap;
   }
 }
 
