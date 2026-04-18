@@ -1,10 +1,10 @@
+import asyncio
 import sys
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import httpx
-from fastapi.testclient import TestClient
 
 
 SERVICE_DIR = Path(__file__).resolve().parents[1]
@@ -20,6 +20,17 @@ from app import main
 
 
 class ProxyTests(unittest.TestCase):
+    def _post(self, path: str, **kwargs) -> httpx.Response:
+        async def _send() -> httpx.Response:
+            transport = httpx.ASGITransport(app=main.app)
+            async with httpx.AsyncClient(
+                transport=transport,
+                base_url="http://testserver",
+            ) as client:
+                return await client.post(path, **kwargs)
+
+        return asyncio.run(_send())
+
     def test_chat_completions_proxies_to_vllm_and_returns_payload(self):
         forwarded = {
             "id": "chatcmpl-1",
@@ -29,8 +40,7 @@ class ProxyTests(unittest.TestCase):
         }
 
         with patch.object(main, "_post_to_vllm", AsyncMock(return_value=forwarded)) as mocked:
-            client = TestClient(main.app)
-            response = client.post(
+            response = self._post(
                 "/v1/chat/completions",
                 json={
                     "model": "qwen3.5-0.8b",
@@ -45,8 +55,7 @@ class ProxyTests(unittest.TestCase):
 
     def test_chat_completions_rejects_wrong_bearer_when_api_key_configured(self):
         with patch.object(main.settings, "api_key", "secret-key"):
-            client = TestClient(main.app)
-            response = client.post(
+            response = self._post(
                 "/v1/chat/completions",
                 headers={"Authorization": "Bearer wrong"},
                 json={
@@ -58,9 +67,7 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
 
     def test_chat_completions_rejects_invalid_json_body(self):
-        client = TestClient(main.app)
-
-        response = client.post(
+        response = self._post(
             "/v1/chat/completions",
             content=b"{not-json",
             headers={"Content-Type": "application/json"},
@@ -70,9 +77,7 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(response.json()["detail"], "Invalid JSON request body")
 
     def test_chat_completions_rejects_invalid_utf8_json_body(self):
-        client = TestClient(main.app)
-
-        response = client.post(
+        response = self._post(
             "/v1/chat/completions",
             content=b"\x80",
             headers={"Content-Type": "application/json"},
@@ -87,8 +92,7 @@ class ProxyTests(unittest.TestCase):
             "_post_to_vllm",
             AsyncMock(side_effect=httpx.TimeoutException("boom")),
         ):
-            client = TestClient(main.app)
-            response = client.post(
+            response = self._post(
                 "/v1/chat/completions",
                 json={
                     "model": "qwen3.5-0.8b",
@@ -114,8 +118,7 @@ class ProxyTests(unittest.TestCase):
                 )
             ),
         ):
-            client = TestClient(main.app)
-            result = client.post(
+            result = self._post(
                 "/v1/chat/completions",
                 json={
                     "model": "qwen3.5-0.8b",
@@ -132,8 +135,7 @@ class ProxyTests(unittest.TestCase):
             "_post_to_vllm",
             AsyncMock(side_effect=ValueError("bad upstream json")),
         ):
-            client = TestClient(main.app)
-            result = client.post(
+            result = self._post(
                 "/v1/chat/completions",
                 json={
                     "model": "qwen3.5-0.8b",
@@ -159,8 +161,7 @@ class ProxyTests(unittest.TestCase):
                 )
             ),
         ):
-            client = TestClient(main.app)
-            result = client.post(
+            result = self._post(
                 "/v1/chat/completions",
                 json={
                     "model": "qwen3.5-0.8b",

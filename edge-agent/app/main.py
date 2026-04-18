@@ -15,6 +15,7 @@ import os
 import sys
 import time
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -193,10 +194,20 @@ evidence_cache = EvidenceCache(default_ttl_seconds=EVIDENCE_CACHE_TTL_SECONDS)
 # FastAPI 应用
 # ============================================================
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await startup_event()
+    try:
+        yield
+    finally:
+        await shutdown_event()
+
+
 app = FastAPI(
     title="Tanwei Edge Agent",
     description="Edge Agent Core - 五阶段检测工作流",
-    version=AGENT_VERSION
+    version=AGENT_VERSION,
+    lifespan=lifespan,
 )
 
 
@@ -989,7 +1000,6 @@ async def general_exception_handler(request, exc):
 # 启动事件
 # ============================================================
 
-@app.on_event("startup")
 async def startup_event():
     """应用启动事件"""
     logger.info("Edge Agent starting...")
@@ -1010,7 +1020,6 @@ async def startup_event():
     logger.info("Edge Agent started successfully")
 
 
-@app.on_event("shutdown")
 async def shutdown_event():
     """应用关闭事件"""
     logger.info("Edge Agent shutting down...")
