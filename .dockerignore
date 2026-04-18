@@ -9,7 +9,7 @@ __pycache__/
 console/frontend/node_modules
 TrafficLLM-master
 model
-edge-agent/uploads
+edge-agent/uploads*
 edge-agent/uploads-edge2
 edge-agent/uploads-edge3
 data/test_traffic
