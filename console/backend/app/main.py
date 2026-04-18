@@ -8,9 +8,10 @@ import logging
 import os
 import shutil
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, AsyncIterator, Dict, List
 
 import aiofiles
 import httpx
@@ -99,7 +100,22 @@ STATIC_DIR = Path("/app/static")
 tasks: Dict[str, Dict[str, Any]] = {}
 central_agent_client = CentralAgentClient(CENTRAL_AGENT_URL, logger)
 
-app = FastAPI(title="Console", description="项目控制台后端服务", version="1.0.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    logger.info("Console backend starting up...")
+    logger.info("Edge Agent URL: %s", EDGE_AGENT_URL)
+    logger.info("Central Agent URL: %s", CENTRAL_AGENT_URL)
+    logger.info("Upload Directory: %s", UPLOAD_DIR)
+    yield
+
+
+app = FastAPI(
+    title="Console",
+    description="项目控制台后端服务",
+    version="1.0.0",
+    lifespan=lifespan,
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -548,14 +564,6 @@ def generate_mock_result(task_id: str, original_size: int) -> Dict[str, Any]:
 @app.get("/health")
 async def health_check() -> Dict[str, str]:
     return {"status": "healthy", "service": "console", "version": "1.0.0"}
-
-
-@app.on_event("startup")
-async def startup_event() -> None:
-    logger.info("Console backend starting up...")
-    logger.info("Edge Agent URL: %s", EDGE_AGENT_URL)
-    logger.info("Central Agent URL: %s", CENTRAL_AGENT_URL)
-    logger.info("Upload Directory: %s", UPLOAD_DIR)
 
 
 @app.get("/api/edges")

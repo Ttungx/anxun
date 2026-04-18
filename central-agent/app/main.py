@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 from uuid import uuid4
 
@@ -81,21 +83,27 @@ store = ReportStore(os.getenv("CENTRAL_AGENT_DB_PATH", "/app/data/central-agent.
 llm_client = ExternalLLMClient()
 edge_client = EdgeClient()
 
-app = FastAPI(
-    title="Tanwei Central Agent",
-    description="Cloud-side structured intelligence archive and analysis service",
-    version="1.0.0",
-)
-
-
 def get_review_loop() -> ReviewLoop:
     return ReviewLoop(store=store, llm_client=llm_client, edge_client=edge_client)
 
 
-@app.on_event("startup")
 async def startup_event() -> None:
     store.initialize()
     logger.info("central-agent store initialized")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    await startup_event()
+    yield
+
+
+app = FastAPI(
+    title="Tanwei Central Agent",
+    description="Cloud-side structured intelligence archive and analysis service",
+    version="1.0.0",
+    lifespan=lifespan,
+)
 
 
 @app.get("/health")
