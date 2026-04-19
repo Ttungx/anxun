@@ -1,0 +1,300 @@
+{
+  "id": "2026-04-18-211821",
+  "generated_at": "2026-04-18T13:18:21.724673427Z",
+  "language": "zh",
+  "pages": [
+    {
+      "slug": "1-xiang-mu-gai-lan-yu-he-xin-jie-zhi",
+      "title": "项目概览与核心价值",
+      "file": "1-xiang-mu-gai-lan-yu-he-xin-jie-zhi.md",
+      "section": "入门指南",
+      "level": "Beginner"
+    },
+    {
+      "slug": "2-kuai-su-qi-dong-yu-huan-jing-pei-zhi",
+      "title": "快速启动与环境配置",
+      "file": "2-kuai-su-qi-dong-yu-huan-jing-pei-zhi.md",
+      "section": "入门指南",
+      "level": "Beginner"
+    },
+    {
+      "slug": "3-yan-shi-yang-ben-yu-jian-ce-liu-cheng-ti-yan",
+      "title": "演示样本与检测流程体验",
+      "file": "3-yan-shi-yang-ben-yu-jian-ce-liu-cheng-ti-yan.md",
+      "section": "入门指南",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "4-duo-edge-xie-tong-mo-shi-bu-shu",
+      "title": "多 Edge 协同模式部署",
+      "file": "4-duo-edge-xie-tong-mo-shi-bu-shu.md",
+      "section": "入门指南",
+      "group": "多边缘节点部署",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "5-huan-jing-bian-liang-pei-zhi-xiang-jie",
+      "title": "环境变量配置详解",
+      "file": "5-huan-jing-bian-liang-pei-zhi-xiang-jie.md",
+      "section": "入门指南",
+      "group": "多边缘节点部署",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "6-san-ceng-jia-gou-tuo-bu-yu-zhi-ze-bian-jie",
+      "title": "三层架构拓扑与职责边界",
+      "file": "6-san-ceng-jia-gou-tuo-bu-yu-zhi-ze-bian-jie.md",
+      "section": "架构深潜",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "7-wu-jie-duan-jian-ce-gong-zuo-liu",
+      "title": "五阶段检测工作流",
+      "file": "7-wu-jie-duan-jian-ce-gong-zuo-liu.md",
+      "section": "架构深潜",
+      "group": "边缘智能体",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "8-liu-zhong-zu-yu-shuang-zhong-jie-duan-ji-zhi",
+      "title": "流重组与双重截断机制",
+      "file": "8-liu-zhong-zu-yu-shuang-zhong-jie-duan-ji-zhi.md",
+      "section": "架构深潜",
+      "group": "边缘智能体",
+      "level": "Advanced"
+    },
+    {
+      "slug": "9-kua-mo-tai-liu-liang-fen-ci-yuan-li",
+      "title": "跨模态流量分词原理",
+      "file": "9-kua-mo-tai-liu-liang-fen-ci-yuan-li.md",
+      "section": "架构深潜",
+      "group": "边缘智能体",
+      "level": "Advanced"
+    },
+    {
+      "slug": "10-an-jian-bian-pai-yu-fu-he-bi-huan",
+      "title": "案件编排与复核闭环",
+      "file": "10-an-jian-bian-pai-yu-fu-he-bi-huan.md",
+      "section": "架构深潜",
+      "group": "中心智能体",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "11-kua-edge-guan-lian-xin-hao-fen-xi",
+      "title": "跨 Edge 关联信号分析",
+      "file": "11-kua-edge-guan-lian-xin-hao-fen-xi.md",
+      "section": "架构深潜",
+      "group": "中心智能体",
+      "level": "Advanced"
+    },
+    {
+      "slug": "12-zheng-ju-hui-la-yu-dong-zuo-xia-fa-ji-zhi",
+      "title": "证据回拉与动作下发机制",
+      "file": "12-zheng-ju-hui-la-yu-dong-zuo-xia-fa-ji-zhi.md",
+      "section": "架构深潜",
+      "group": "中心智能体",
+      "level": "Advanced"
+    },
+    {
+      "slug": "13-fu-wu-tong-xin-bai-ming-dan-yu-bian-jie-yue-shu",
+      "title": "服务通信白名单与边界约束",
+      "file": "13-fu-wu-tong-xin-bai-ming-dan-yu-bian-jie-yue-shu.md",
+      "section": "架构深潜",
+      "group": "服务依赖拓扑",
+      "level": "Beginner"
+    },
+    {
+      "slug": "14-duan-yun-shu-ju-an-quan-hong-xian",
+      "title": "端云数据安全红线",
+      "file": "14-duan-yun-shu-ju-an-quan-hong-xian.md",
+      "section": "架构深潜",
+      "group": "服务依赖拓扑",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "15-32-wei-te-zheng-xiang-liang-gong-cheng",
+      "title": "32 维特征向量工程",
+      "file": "15-32-wei-te-zheng-xiang-liang-gong-cheng.md",
+      "section": "核心算法与模型",
+      "group": "SVM 流量初筛",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "16-svm-mo-xing-xun-lian-yu-you-hua",
+      "title": "SVM 模型训练与优化",
+      "file": "16-svm-mo-xing-xun-lian-yu-you-hua.md",
+      "section": "核心算法与模型",
+      "group": "SVM 流量初筛",
+      "level": "Advanced"
+    },
+    {
+      "slug": "17-jie-gou-hua-fen-lei-qi-yue-she-ji",
+      "title": "结构化分类契约设计",
+      "file": "17-jie-gou-hua-fen-lei-qi-yue-she-ji.md",
+      "section": "核心算法与模型",
+      "group": "LLM 分类推理",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "18-shou-wei-jiu-pian-gui-ze-yin-qing",
+      "title": "守卫纠偏规则引擎",
+      "file": "18-shou-wei-jiu-pian-gui-ze-yin-qing.md",
+      "section": "核心算法与模型",
+      "group": "LLM 分类推理",
+      "level": "Advanced"
+    },
+    {
+      "slug": "19-shi-jian-ju-he-yu-wei-xie-xu-shi",
+      "title": "事件聚合与威胁叙事",
+      "file": "19-shi-jian-ju-he-yu-wei-xie-xu-shi.md",
+      "section": "核心算法与模型",
+      "group": "LLM 分类推理",
+      "level": "Advanced"
+    },
+    {
+      "slug": "20-gong-xiang-fen-lei-mo-xing-fu-wu",
+      "title": "共享分类模型服务",
+      "file": "20-gong-xiang-fen-lei-mo-xing-fu-wu.md",
+      "section": "核心算法与模型",
+      "group": "模型服务架构",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "21-vllm-tui-li-bu-shu-pei-zhi",
+      "title": "vLLM 推理部署配置",
+      "file": "21-vllm-tui-li-bu-shu-pei-zhi.md",
+      "section": "核心算法与模型",
+      "group": "模型服务架构",
+      "level": "Advanced"
+    },
+    {
+      "slug": "22-jian-ce-gong-zuo-tai-api",
+      "title": "检测工作台 API",
+      "file": "22-jian-ce-gong-zuo-tai-api.md",
+      "section": "API 与接口规范",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "23-an-jian-cha-xun-yu-fu-he-jie-kou",
+      "title": "案件查询与复核接口",
+      "file": "23-an-jian-cha-xun-yu-fu-he-jie-kou.md",
+      "section": "API 与接口规范",
+      "group": "中心控制面 API",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "24-dan-edge-fen-xi-yu-quan-wang-yan-pan",
+      "title": "单 Edge 分析与全网研判",
+      "file": "24-dan-edge-fen-xi-yu-quan-wang-yan-pan.md",
+      "section": "API 与接口规范",
+      "group": "中心控制面 API",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "25-event-package-jie-gou-ding-yi",
+      "title": "Event Package 结构定义",
+      "file": "25-event-package-jie-gou-ding-yi.md",
+      "section": "API 与接口规范",
+      "group": "端云契约规范",
+      "level": "Advanced"
+    },
+    {
+      "slug": "26-retrieval-handle-yu-zheng-ju-ji-bie",
+      "title": "Retrieval Handle 与证据级别",
+      "file": "26-retrieval-handle-yu-zheng-ju-ji-bie.md",
+      "section": "API 与接口规范",
+      "group": "端云契约规范",
+      "level": "Advanced"
+    },
+    {
+      "slug": "27-react-zu-jian-yu-zhuang-tai-guan-li",
+      "title": "React 组件与状态管理",
+      "file": "27-react-zu-jian-yu-zhuang-tai-guan-li.md",
+      "section": "控制台开发",
+      "group": "前端架构",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "28-liu-shui-xian-ke-shi-hua-yu-ren-wu-zhui-zong",
+      "title": "流水线可视化与任务追踪",
+      "file": "28-liu-shui-xian-ke-shi-hua-yu-ren-wu-zhui-zong.md",
+      "section": "控制台开发",
+      "group": "前端架构",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "29-bian-yuan-lu-you-yu-qing-qiu-fen-fa",
+      "title": "边缘路由与请求分发",
+      "file": "29-bian-yuan-lu-you-yu-qing-qiu-fen-fa.md",
+      "section": "控制台开发",
+      "group": "后端服务",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "30-zhong-xin-ke-hu-duan-dai-li-mo-shi",
+      "title": "中心客户端代理模式",
+      "file": "30-zhong-xin-ke-hu-duan-dai-li-mo-shi.md",
+      "section": "控制台开发",
+      "group": "后端服务",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "31-rong-qi-bian-pai-yu-zi-yuan-yue-shu",
+      "title": "容器编排与资源约束",
+      "file": "31-rong-qi-bian-pai-yu-zi-yuan-yue-shu.md",
+      "section": "工程实践与运维",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "32-shi-bai-ge-chi-yu-jiang-ji-ce-lue",
+      "title": "失败隔离与降级策略",
+      "file": "32-shi-bai-ge-chi-yu-jiang-ji-ce-lue.md",
+      "section": "工程实践与运维",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "33-shu-ju-chi-jiu-hua-yu-bei-fen-ce-lue",
+      "title": "数据持久化与备份策略",
+      "file": "33-shu-ju-chi-jiu-hua-yu-bei-fen-ce-lue.md",
+      "section": "工程实践与运维",
+      "level": "Advanced"
+    },
+    {
+      "slug": "34-yan-chi-yu-dai-kuan-ya-jiang-mu-biao",
+      "title": "延迟与带宽压降目标",
+      "file": "34-yan-chi-yu-dai-kuan-ya-jiang-mu-biao.md",
+      "section": "工程实践与运维",
+      "group": "性能指标红线",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "35-ji-zhu-zhan-yi-lai-yue-shu",
+      "title": "技术栈依赖约束",
+      "file": "35-ji-zhu-zhan-yi-lai-yue-shu.md",
+      "section": "工程实践与运维",
+      "group": "性能指标红线",
+      "level": "Advanced"
+    },
+    {
+      "slug": "36-bian-yuan-jian-ce-lian-lu-ce-shi",
+      "title": "边缘检测链路测试",
+      "file": "36-bian-yuan-jian-ce-lian-lu-ce-shi.md",
+      "section": "测试与验收",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "37-zhong-xin-yan-pan-bi-huan-ce-shi",
+      "title": "中心研判闭环测试",
+      "file": "37-zhong-xin-yan-pan-bi-huan-ce-shi.md",
+      "section": "测试与验收",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "38-duan-yun-xie-zuo-qi-yue-ce-shi",
+      "title": "端云协作契约测试",
+      "file": "38-duan-yun-xie-zuo-qi-yue-ce-shi.md",
+      "section": "测试与验收",
+      "level": "Advanced"
+    }
+  ]
+}
