@@ -37,13 +37,22 @@ from .classification_model_client import (
 )
 from .classification_guardrails import apply_guardrails
 from .evidence_cache import EvidenceCache
-from .flow_processor import FlowProcessor, Flow
+try:
+    from .flow_processor import FlowProcessor, Flow, FiveTuple, PacketInfo
+except ImportError:
+    from .flow_processor import FlowProcessor, Flow
+
+    FiveTuple = None
+    PacketInfo = Any
 from .incident_aggregator import aggregate_incidents
 from .report_mapper import build_edge_report_payload
 from .report_mapper import build_event_package
 from .traffic_tokenizer import TrafficTokenizer
 from .windowing import PacketEnvelope, SuspiciousWindow, SuspiciousWindowManager
 from .deep_analysis_scheduler import DeepAnalysisScheduler, ScheduledWindow
+from .flow_sketch_store import FlowSketchStore
+from .runtime_types import TaskRuntimeSnapshot
+from .streaming_replay import StreamingReplayDriver
 
 
 # ============================================================
@@ -174,6 +183,11 @@ class Task:
     pcap_size: int = 0
     result: Optional[dict] = None
     error: Optional[str] = None
+    stalled_reason: Optional[str] = None
+    replay_cursor: Dict[str, Any] = field(default_factory=dict)
+    active_window_count: int = 0
+    queue_depth: int = 0
+    recent_stage_events: List[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -215,6 +229,33 @@ def serialize_status(status: TaskStage | str) -> str:
     return status.value if isinstance(status, TaskStage) else str(status)
 
 
+def serialize_timestamp(value: float | str | None) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    return datetime.fromtimestamp(value, timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def build_runtime_snapshot(task: Task) -> TaskRuntimeSnapshot:
+    return TaskRuntimeSnapshot(
+        task_id=task.task_id,
+        status=serialize_status(task.status),
+        stage=serialize_stage(task.stage),
+        overall_progress=task.overall_progress,
+        stage_progress=task.stage_progress,
+        stage_counters=dict(task.stage_counters),
+        last_progress_at=task.last_progress_at,
+        updated_at=serialize_timestamp(task.updated_at),
+        stalled_reason=task.stalled_reason,
+        recoverable=serialize_status(task.status) in {"pending", "active", "stalled"},
+        replay_cursor=dict(task.replay_cursor),
+        active_window_count=task.active_window_count,
+        queue_depth=task.queue_depth,
+        recent_stage_events=list(task.recent_stage_events),
+    )
+
+
 def update_task_progress(
     task: Task,
     *,
@@ -223,7 +264,12 @@ def update_task_progress(
     stage_progress: int,
     counters: Dict[str, int],
     message: str,
+    replay_cursor: Dict[str, Any] | None = None,
+    active_window_count: int | None = None,
+    queue_depth: int | None = None,
+    stalled_reason: str | None = None,
 ) -> None:
+    previous_stage = serialize_stage(task.stage)
     task.status = "active"
     task.stage = stage
     task.progress = overall_progress
@@ -233,6 +279,23 @@ def update_task_progress(
     task.message = message
     task.last_progress_at = utc_now_iso()
     task.updated_at = time.time()
+    task.stalled_reason = stalled_reason
+    if replay_cursor is not None:
+        task.replay_cursor = dict(replay_cursor)
+    if active_window_count is not None:
+        task.active_window_count = active_window_count
+    if queue_depth is not None:
+        task.queue_depth = queue_depth
+    current_stage = serialize_stage(stage)
+    if previous_stage != current_stage:
+        task.recent_stage_events.append(
+            {
+                "stage": current_stage,
+                "message": message,
+                "timestamp": task.last_progress_at,
+            }
+        )
+        task.recent_stage_events = task.recent_stage_events[-8:]
 
 
 def flow_key_from_dict(five_tuple: dict[str, Any]) -> tuple[str, int, str, int, str]:
@@ -278,6 +341,117 @@ def five_tuple_to_dict(flow_key: tuple[str, int, str, int, str]) -> dict[str, An
         "dst_port": dst_port,
         "protocol": protocol,
     }
+
+
+def make_flow(flow_key: tuple[str, int, str, int, str]) -> Flow:
+    if FiveTuple is None:
+        raise RuntimeError("FiveTuple unavailable for strict streaming replay")
+    return Flow(
+        five_tuple=FiveTuple(
+            src_ip=flow_key[0],
+            src_port=flow_key[1],
+            dst_ip=flow_key[2],
+            dst_port=flow_key[3],
+            protocol=flow_key[4],
+        )
+    )
+
+
+def record_packet_for_flow(
+    flow: Flow,
+    packet_info: PacketInfo,
+    *,
+    max_packet_count: int,
+    max_time_window: int,
+) -> bool:
+    if flow.packet_count >= max_packet_count:
+        return False
+    if flow.packet_count > 0 and (packet_info.timestamp - flow.start_time) > max_time_window:
+        return False
+    flow.add_packet(packet_info)
+    return True
+
+
+def count_packets_in_pcap(pcap_path: str) -> int:
+    from scapy.all import PcapReader
+
+    total = 0
+    with PcapReader(pcap_path) as pcap_reader:
+        for _ in pcap_reader:
+            total += 1
+    return total
+
+
+def iter_packet_events_from_reader(flow_processor: FlowProcessor, pcap_path: str):
+    from scapy.all import PcapReader
+
+    with PcapReader(pcap_path) as pcap_reader:
+        for packet in pcap_reader:
+            five_tuple = flow_processor._get_five_tuple(packet)
+            if five_tuple is None:
+                continue
+            packet_info = flow_processor._get_packet_info(packet)
+            if packet_info is None:
+                continue
+            normalized = flow_processor._normalize_five_tuple(five_tuple)
+            yield {
+                "flow_key": (
+                    normalized.src_ip,
+                    normalized.src_port,
+                    normalized.dst_ip,
+                    normalized.dst_port,
+                    normalized.protocol,
+                ),
+                "packet_info": packet_info,
+            }
+
+
+def iter_packet_events_from_flows(flows: List[Flow]):
+    for flow in flows:
+        flow_key = flow_key_from_dict(flow.five_tuple.to_dict())
+        for packet_info in flow.packets:
+            yield {
+                "flow_key": flow_key,
+                "packet_info": packet_info,
+            }
+
+
+def build_packet_replay_source(task: Task, flow_processor: FlowProcessor) -> tuple[int, Any]:
+    if can_use_strict_streaming_replay(task, flow_processor):
+        total_packets = count_packets_in_pcap(task.pcap_path)
+        return total_packets, iter_packet_events_from_reader(flow_processor, task.pcap_path)
+
+    flows, pcap_stats = flow_processor.process_pcap(task.pcap_path)
+    total_packets = int(pcap_stats.get("total_packets", sum(flow.packet_count for flow in flows)))
+    return total_packets, iter_packet_events_from_flows(flows)
+
+
+def can_use_strict_streaming_replay(task: Task, flow_processor: FlowProcessor) -> bool:
+    return bool(
+        FiveTuple is not None
+        and task.pcap_path
+        and os.path.exists(task.pcap_path)
+        and all(
+            hasattr(flow_processor, attribute)
+            for attribute in ("_get_five_tuple", "_get_packet_info", "_normalize_five_tuple")
+        )
+    )
+
+
+def enqueue_window(scheduler: DeepAnalysisScheduler, window: SuspiciousWindow) -> None:
+    scheduler.enqueue(
+        ScheduledWindow(
+            window_id=window.window_id,
+            flow_key=window.flow_key,
+            started_at=window.started_at,
+            last_seen_at=window.last_seen_at,
+            packet_count=window.packet_count,
+            byte_count=window.byte_count,
+            close_reason=window.close_reason,
+            svm_confidence=window.svm_confidence,
+            payload_preview=window.payload_preview,
+        )
+    )
 
 
 # ============================================================
@@ -551,116 +725,296 @@ async def run_detection_pipeline(task_id: str):
         tokenizer = TrafficTokenizer(max_token_length=MAX_TOKEN_LENGTH)
         model_client = build_classification_model_client()
 
-        update_task_progress(
-            task,
-            stage=TaskStage.PACKET_INTAKE,
-            overall_progress=5,
-            stage_progress=0,
-            counters={},
-            message="正在接入样本并准备流式回放",
-        )
-        logger.info(f"[Task {task_id}] Stage 1: Packet intake")
-
-        flows, pcap_stats = flow_processor.process_pcap(task.pcap_path)
-        total_flows = len(flows)
-
-        update_task_progress(
-            task,
-            stage=TaskStage.FLOW_SKETCH,
-            overall_progress=15,
-            stage_progress=100 if total_flows == 0 else 0,
-            counters={
-                "packets_ingested": pcap_stats.get("total_packets", 0),
-                "flows_sketch_built": total_flows,
-            },
-            message="正在构建流草图",
-        )
-
-        if total_flows == 0:
-            update_task_progress(
-                task,
-                stage=TaskStage.ARCHIVE_REPORT,
-                overall_progress=90,
-                stage_progress=100,
-                counters={
-                    "packets_ingested": pcap_stats.get("total_packets", 0),
-                    "flows_sketch_built": 0,
-                    "windows_completed": 0,
-                },
-                message="无有效流，正在归档空结果",
-            )
-            task.result = {
-                "meta": {
-                    "task_id": task_id,
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "agent_version": AGENT_VERSION,
-                    "processing_time_ms": int((time.time() - task.created_at) * 1000)
-                },
-                "statistics": {
-                    "total_packets": pcap_stats.get("total_packets", 0),
-                    "total_flows": 0,
-                    "normal_flows_dropped": 0,
-                    "anomaly_flows_detected": 0,
-                    "svm_filter_rate": "0.00%",
-                    "bandwidth_reduction": "0.00%"
-                },
-                "threats": [],
-                "metrics": {
-                    "original_pcap_size_bytes": task.pcap_size,
-                    "json_output_size_bytes": 0,
-                    "bandwidth_saved_percent": 0.0
-                }
-            }
-            await attach_central_reporting(task)
-            task.status = "completed"
-            task.stage = TaskStage.COMPLETED
-            task.progress = 100
-            task.overall_progress = 100
-            task.stage_progress = 100
-            task.message = "No valid flows detected"
-            task.last_progress_at = utc_now_iso()
-            task.updated_at = time.time()
-            return
-
-        logger.info(f"[Task {task_id}] Stage 2-3: SVM filtering")
-
-        queued_windows: List[SuspiciousWindow] = []
-        normal_count = 0
         window_manager = SuspiciousWindowManager(
             packet_limit=32,
             time_limit_seconds=2,
             idle_timeout_seconds=1,
         )
+        scheduler = DeepAnalysisScheduler(max_inflight=2, merge_gap_seconds=0.5, promotion_confidence=0.85)
+        normal_count = 0
+        logger.info(f"[Task {task_id}] Stage 1: Packet intake")
+        if can_use_strict_streaming_replay(task, flow_processor):
+            total_packets, packet_stream = build_packet_replay_source(task, flow_processor)
 
-        for i, flow in enumerate(flows):
-            update_task_progress(
-                task,
-                stage=TaskStage.SVM_PREFILTER,
-                overall_progress=min(55, 20 + int((i / max(total_flows, 1)) * 35)),
-                stage_progress=int((i / max(total_flows, 1)) * 100),
-                counters={
-                    "processed": i,
-                    "total": total_flows,
-                    "flows_marked_normal": normal_count,
-                    "flows_marked_suspicious": len(queued_windows),
-                },
-                message="SVM 粗筛中",
+            if total_packets == 0:
+                update_task_progress(
+                    task,
+                    stage=TaskStage.ARCHIVE_REPORT,
+                    overall_progress=90,
+                    stage_progress=100,
+                    counters={
+                        "packets_ingested": total_packets,
+                        "flows_sketch_built": 0,
+                        "windows_completed": 0,
+                    },
+                    message="无有效流，正在归档空结果",
+                    replay_cursor={"packets_ingested": total_packets, "total_packets": total_packets},
+                )
+                task.result = {
+                    "meta": {
+                        "task_id": task_id,
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "agent_version": AGENT_VERSION,
+                        "processing_time_ms": int((time.time() - task.created_at) * 1000)
+                    },
+                    "statistics": {
+                        "total_packets": total_packets,
+                        "total_flows": 0,
+                        "normal_flows_dropped": 0,
+                        "anomaly_flows_detected": 0,
+                        "svm_filter_rate": "0.00%",
+                        "bandwidth_reduction": "0.00%"
+                    },
+                    "threats": [],
+                    "metrics": {
+                        "original_pcap_size_bytes": task.pcap_size,
+                        "json_output_size_bytes": 0,
+                        "bandwidth_saved_percent": 0.0
+                    }
+                }
+                await attach_central_reporting(task)
+                task.status = "completed"
+                task.stage = TaskStage.COMPLETED
+                task.progress = 100
+                task.overall_progress = 100
+                task.stage_progress = 100
+                task.message = "No valid flows detected"
+                task.last_progress_at = utc_now_iso()
+                task.updated_at = time.time()
+                return
+
+            logger.info(f"[Task {task_id}] Stage 2-4: Streaming replay and filtering")
+
+            driver = StreamingReplayDriver(batch_size=32)
+            sketch_store = FlowSketchStore(min_packets_before_prefilter=3)
+            flow_cache: Dict[tuple[str, int, str, int, str], Flow] = {}
+            evaluated_flows: set[tuple[str, int, str, int, str]] = set()
+            suspicious_flows: set[tuple[str, int, str, int, str]] = set()
+            last_packet_timestamp = 0.0
+
+            for replay_batch in driver.iter_batches(packet_stream, total_packets=total_packets):
+                replay_cursor = {
+                    "packets_ingested": replay_batch.cursor.packets_ingested,
+                    "total_packets": replay_batch.cursor.total_packets,
+                }
+                packet_progress = int(
+                    (replay_batch.cursor.packets_ingested / max(replay_batch.cursor.total_packets, 1)) * 100
+                )
+                update_task_progress(
+                    task,
+                    stage=TaskStage.PACKET_INTAKE,
+                    overall_progress=min(20, packet_progress),
+                    stage_progress=packet_progress,
+                    counters={
+                        "packets_ingested": replay_batch.cursor.packets_ingested,
+                        "total_packets": replay_batch.cursor.total_packets,
+                    },
+                    message="仿真态流式回放中",
+                    replay_cursor=replay_cursor,
+                    active_window_count=window_manager.snapshot_counts()["active_windows"],
+                    queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                )
+
+                for replay_packet in replay_batch.packets:
+                    flow_key = replay_packet["flow_key"]
+                    packet_info = replay_packet["packet_info"]
+                    last_packet_timestamp = packet_info.timestamp
+
+                    flow = flow_cache.get(flow_key)
+                    if flow is None:
+                        flow = make_flow(flow_key)
+                        flow_cache[flow_key] = flow
+
+                    if not record_packet_for_flow(
+                        flow,
+                        packet_info,
+                        max_packet_count=flow_processor.max_packet_count,
+                        max_time_window=flow_processor.max_time_window,
+                    ):
+                        continue
+
+                    ready = sketch_store.ingest_packet(
+                        flow_key,
+                        packet_size=packet_info.size,
+                        timestamp=packet_info.timestamp,
+                        tcp_flags=packet_flags_to_names(packet_info.tcp_flags),
+                    )
+
+                    update_task_progress(
+                        task,
+                        stage=TaskStage.FLOW_SKETCH,
+                        overall_progress=min(40, 20 + int((len(flow_cache) / max(total_packets, 1)) * 20)),
+                        stage_progress=min(100, int((len(flow_cache) / max(total_packets, 1)) * 100)),
+                        counters={
+                            "flows_observed": len(flow_cache),
+                            "prefilter_ready": len(evaluated_flows),
+                            "packets_ingested": replay_batch.cursor.packets_ingested,
+                        },
+                        message="正在构建流草图",
+                        replay_cursor=replay_cursor,
+                        active_window_count=window_manager.snapshot_counts()["active_windows"],
+                        queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                    )
+
+                    if ready and flow_key not in evaluated_flows:
+                        update_task_progress(
+                            task,
+                            stage=TaskStage.SVM_PREFILTER,
+                            overall_progress=min(55, 40 + int((len(evaluated_flows) / max(len(flow_cache), 1)) * 15)),
+                            stage_progress=int((len(evaluated_flows) / max(len(flow_cache), 1)) * 100),
+                            counters={
+                                "evaluated": len(evaluated_flows),
+                                "total_candidates": len(flow_cache),
+                                "flows_marked_normal": normal_count,
+                                "flows_marked_suspicious": len(suspicious_flows),
+                            },
+                            message="SVM 粗筛中",
+                            replay_cursor=replay_cursor,
+                            active_window_count=window_manager.snapshot_counts()["active_windows"],
+                            queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                        )
+                        features = flow_processor.extract_statistical_features(flow)
+                        svm_result = await call_svm_service(features)
+                        evaluated_flows.add(flow_key)
+
+                        if svm_result.get("prediction", 0) == 1:
+                            confidence = float(svm_result.get("confidence", 0.5))
+                            suspicious_flows.add(flow_key)
+                            for cached_packet in flow.packets:
+                                for window in window_manager.ingest(
+                                    flow_key=flow_key,
+                                    packet=PacketEnvelope(
+                                        timestamp=cached_packet.timestamp,
+                                        tcp_flags=packet_flags_to_names(cached_packet.tcp_flags),
+                                        payload_preview=payload_preview_from_bytes(cached_packet.payload),
+                                        size=cached_packet.size,
+                                    ),
+                                    svm_confidence=confidence,
+                                ):
+                                    enqueue_window(scheduler, window)
+                        else:
+                            normal_count += 1
+                    elif flow_key in suspicious_flows and flow.packet_count > sketch_store.min_packets_before_prefilter:
+                        for window in window_manager.ingest(
+                            flow_key=flow_key,
+                            packet=PacketEnvelope(
+                                timestamp=packet_info.timestamp,
+                                tcp_flags=packet_flags_to_names(packet_info.tcp_flags),
+                                payload_preview=payload_preview_from_bytes(packet_info.payload),
+                                size=packet_info.size,
+                            ),
+                        ):
+                            enqueue_window(scheduler, window)
+
+                for window in window_manager.flush_idle(now=last_packet_timestamp):
+                    enqueue_window(scheduler, window)
+
+                update_task_progress(
+                    task,
+                    stage=TaskStage.WINDOWED_REASSEMBLY,
+                    overall_progress=min(60, 45 + int((scheduler.queued_count / max(len(flow_cache), 1)) * 15)),
+                    stage_progress=min(100, int((scheduler.queued_count / max(len(flow_cache), 1)) * 100)),
+                    counters={
+                        "flows_marked_normal": normal_count,
+                        "flows_marked_suspicious": len(suspicious_flows),
+                        "windows_queued": scheduler.queued_count,
+                        "active_windows": window_manager.snapshot_counts()["active_windows"],
+                    },
+                    message="正在封装窗口分析单元",
+                    replay_cursor=replay_cursor,
+                    active_window_count=window_manager.snapshot_counts()["active_windows"],
+                    queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                )
+
+            for flow_key in list(suspicious_flows):
+                trailing_window = window_manager.close_flow(flow_key)
+                if trailing_window is not None:
+                    enqueue_window(scheduler, trailing_window)
+
+            total_flows = len(flow_cache)
+            logger.info(
+                f"[Task {task_id}] Streaming filtering complete: {normal_count} normal, "
+                f"{scheduler.queued_count + scheduler.inflight_count} windows queued"
             )
-            # 提取统计特征
-            features = flow_processor.extract_statistical_features(flow)
+        else:
+            flows, pcap_stats = flow_processor.process_pcap(task.pcap_path)
+            total_packets = pcap_stats.get("total_packets", 0)
+            total_flows = len(flows)
 
-            # 调用 SVM 服务
-            svm_result = await call_svm_service(features)
+            if total_flows == 0:
+                update_task_progress(
+                    task,
+                    stage=TaskStage.ARCHIVE_REPORT,
+                    overall_progress=90,
+                    stage_progress=100,
+                    counters={
+                        "packets_ingested": total_packets,
+                        "flows_sketch_built": 0,
+                        "windows_completed": 0,
+                    },
+                    message="无有效流，正在归档空结果",
+                    replay_cursor={"packets_ingested": total_packets, "total_packets": total_packets},
+                )
+                task.result = {
+                    "meta": {
+                        "task_id": task_id,
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "agent_version": AGENT_VERSION,
+                        "processing_time_ms": int((time.time() - task.created_at) * 1000)
+                    },
+                    "statistics": {
+                        "total_packets": total_packets,
+                        "total_flows": 0,
+                        "normal_flows_dropped": 0,
+                        "anomaly_flows_detected": 0,
+                        "svm_filter_rate": "0.00%",
+                        "bandwidth_reduction": "0.00%"
+                    },
+                    "threats": [],
+                    "metrics": {
+                        "original_pcap_size_bytes": task.pcap_size,
+                        "json_output_size_bytes": 0,
+                        "bandwidth_saved_percent": 0.0
+                    }
+                }
+                await attach_central_reporting(task)
+                task.status = "completed"
+                task.stage = TaskStage.COMPLETED
+                task.progress = 100
+                task.overall_progress = 100
+                task.stage_progress = 100
+                task.message = "No valid flows detected"
+                task.last_progress_at = utc_now_iso()
+                task.updated_at = time.time()
+                return
 
-            # 判断是否异常
-            if svm_result.get("prediction", 0) == 1:  # 1 = 异常
-                confidence = float(svm_result.get("confidence", 0.5))
-                flow_key = flow_key_from_dict(flow.five_tuple.to_dict())
-                packets = getattr(flow, "packets", None)
-                if packets:
-                    for packet in packets:
-                        queued_windows.extend(
-                            window_manager.ingest(
+            for i, flow in enumerate(flows):
+                update_task_progress(
+                    task,
+                    stage=TaskStage.SVM_PREFILTER,
+                    overall_progress=min(55, 20 + int((i / max(total_flows, 1)) * 35)),
+                    stage_progress=int((i / max(total_flows, 1)) * 100),
+                    counters={
+                        "processed": i,
+                        "total": total_flows,
+                        "flows_marked_normal": normal_count,
+                        "flows_marked_suspicious": scheduler.queued_count + scheduler.inflight_count,
+                    },
+                    message="SVM 粗筛中",
+                    replay_cursor={"packets_ingested": total_packets, "total_packets": total_packets},
+                    active_window_count=window_manager.snapshot_counts()["active_windows"],
+                    queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                )
+                features = flow_processor.extract_statistical_features(flow)
+                svm_result = await call_svm_service(features)
+
+                if svm_result.get("prediction", 0) == 1:
+                    confidence = float(svm_result.get("confidence", 0.5))
+                    flow_key = flow_key_from_dict(flow.five_tuple.to_dict())
+                    packets = getattr(flow, "packets", None)
+                    if packets:
+                        for packet in packets:
+                            for window in window_manager.ingest(
                                 flow_key=flow_key,
                                 packet=PacketEnvelope(
                                     timestamp=packet.timestamp,
@@ -669,66 +1023,57 @@ async def run_detection_pipeline(task_id: str):
                                     size=packet.size,
                                 ),
                                 svm_confidence=confidence,
-                            )
+                            ):
+                                enqueue_window(scheduler, window)
+                        for window in window_manager.flush_idle(now=flow.end_time or flow.start_time):
+                            enqueue_window(scheduler, window)
+                        trailing = window_manager.close_flow(flow_key)
+                        if trailing is not None:
+                            enqueue_window(scheduler, trailing)
+                    else:
+                        flow_text = flow_processor.flow_to_text(flow)
+                        enqueue_window(
+                            scheduler,
+                            SuspiciousWindow(
+                                window_id=str(uuid.uuid4()),
+                                flow_key=flow_key,
+                                started_at=float(getattr(flow, "start_time", 0.0) or 0.0),
+                                last_seen_at=float(getattr(flow, "end_time", 0.0) or getattr(flow, "start_time", 0.0) or 0.0),
+                                packet_count=int(getattr(flow, "packet_count", 0) or 0),
+                                byte_count=int(getattr(flow, "total_bytes", 0) or 0),
+                                payload_preview=[flow_text] if flow_text else [],
+                                close_reason="flow_closed",
+                                svm_confidence=confidence,
+                            ),
                         )
-                    queued_windows.extend(window_manager.flush_idle(now=flow.end_time or flow.start_time))
-                    trailing = window_manager.close_flow(flow_key)
-                    if trailing is not None:
-                        queued_windows.append(trailing)
                 else:
-                    flow_text = flow_processor.flow_to_text(flow)
-                    queued_windows.append(
-                        SuspiciousWindow(
-                            window_id=str(uuid.uuid4()),
-                            flow_key=flow_key,
-                            started_at=float(getattr(flow, "start_time", 0.0) or 0.0),
-                            last_seen_at=float(getattr(flow, "end_time", 0.0) or getattr(flow, "start_time", 0.0) or 0.0),
-                            packet_count=int(getattr(flow, "packet_count", 0) or 0),
-                            byte_count=int(getattr(flow, "total_bytes", 0) or 0),
-                            payload_preview=[flow_text] if flow_text else [],
-                            close_reason="flow_closed",
-                            svm_confidence=confidence,
-                        )
-                    )
-            else:
-                normal_count += 1
+                    normal_count += 1
 
-        update_task_progress(
-            task,
-            stage=TaskStage.WINDOWED_REASSEMBLY,
-            overall_progress=60,
-            stage_progress=100,
-            counters={
-                "processed": total_flows,
-                "total": total_flows,
-                "flows_marked_normal": normal_count,
-                "flows_marked_suspicious": len(queued_windows),
-                "windows_queued": len(queued_windows),
-            },
-            message="粗筛完成，正在准备窗口分析单元",
-        )
-
-        logger.info(f"[Task {task_id}] SVM filtering complete: {normal_count} normal, {len(queued_windows)} windows queued")
-
-        logger.info(f"[Task {task_id}] Stage 4-5: LLM inference")
-
-        threats = []
-        scheduler = DeepAnalysisScheduler(max_inflight=2, merge_gap_seconds=0.5, promotion_confidence=0.85)
-        for window in queued_windows:
-            scheduler.enqueue(
-                ScheduledWindow(
-                    window_id=window.window_id,
-                    flow_key=window.flow_key,
-                    started_at=window.started_at,
-                    last_seen_at=window.last_seen_at,
-                    packet_count=window.packet_count,
-                    byte_count=window.byte_count,
-                    close_reason=window.close_reason,
-                    svm_confidence=window.svm_confidence,
-                    payload_preview=window.payload_preview,
-                )
+            update_task_progress(
+                task,
+                stage=TaskStage.WINDOWED_REASSEMBLY,
+                overall_progress=60,
+                stage_progress=100,
+                counters={
+                    "processed": total_flows,
+                    "total": total_flows,
+                    "flows_marked_normal": normal_count,
+                    "flows_marked_suspicious": scheduler.queued_count + scheduler.inflight_count,
+                    "windows_queued": scheduler.queued_count,
+                },
+                message="粗筛完成，正在准备窗口分析单元",
+                replay_cursor={"packets_ingested": total_packets, "total_packets": total_packets},
+                active_window_count=window_manager.snapshot_counts()["active_windows"],
+                queue_depth=scheduler.queued_count + scheduler.inflight_count,
             )
 
+            logger.info(
+                f"[Task {task_id}] Batch fallback filtering complete: {normal_count} normal, "
+                f"{scheduler.queued_count + scheduler.inflight_count} windows queued"
+            )
+
+        logger.info(f"[Task {task_id}] Stage 5: LLM inference")
+        threats = []
         total_windows = max(
             scheduler.queued_count + scheduler.inflight_count + scheduler.pending_promotion_count,
             1,
@@ -748,6 +1093,9 @@ async def run_detection_pipeline(task_id: str):
                     "pending_promotion": scheduler.pending_promotion_count,
                 },
                 message="深度分析处理中",
+                replay_cursor=task.replay_cursor,
+                active_window_count=window_manager.snapshot_counts()["active_windows"],
+                queue_depth=scheduler.queued_count + scheduler.inflight_count,
             )
             for scheduled in scheduler.start_available():
                 flow_text = "\n".join(segment for segment in scheduled.payload_preview if segment)
@@ -853,7 +1201,7 @@ async def run_detection_pipeline(task_id: str):
                 "processing_time_ms": int((time.time() - task.created_at) * 1000)
             },
             "statistics": {
-                "total_packets": pcap_stats.get("total_packets", 0),
+                "total_packets": total_packets,
                 "total_flows": total_flows,
                 "normal_flows_dropped": normal_count,
                 "anomaly_flows_detected": len(threats),
@@ -1091,17 +1439,48 @@ async def get_task_status(task_id: str):
             }
         )
 
+    snapshot = build_runtime_snapshot(task)
     return {
-        "task_id": task.task_id,
-        "status": serialize_status(task.status),
-        "stage": serialize_stage(task.stage),
-        "progress": task.overall_progress,
-        "overall_progress": task.overall_progress,
-        "stage_progress": task.stage_progress,
-        "stage_counters": task.stage_counters,
+        "task_id": snapshot.task_id,
+        "status": snapshot.status,
+        "stage": snapshot.stage,
+        "progress": snapshot.overall_progress,
+        "overall_progress": snapshot.overall_progress,
+        "stage_progress": snapshot.stage_progress,
+        "stage_counters": snapshot.stage_counters,
         "message": task.message,
-        "last_progress_at": task.last_progress_at,
+        "last_progress_at": snapshot.last_progress_at,
+        "updated_at": snapshot.updated_at,
+        "recoverable": snapshot.recoverable,
+        "replay_cursor": snapshot.replay_cursor,
+        "active_window_count": snapshot.active_window_count,
+        "queue_depth": snapshot.queue_depth,
+        "recent_stage_events": snapshot.recent_stage_events,
     }
+
+
+@app.get("/api/tasks/active")
+async def get_active_tasks():
+    active_statuses = {"pending", "active", "stalled"}
+    items = []
+    for task in tasks.values():
+        snapshot = build_runtime_snapshot(task)
+        if snapshot.status not in active_statuses:
+            continue
+        items.append(
+            {
+                "task_id": snapshot.task_id,
+                "status": snapshot.status,
+                "stage": snapshot.stage,
+                "overall_progress": snapshot.overall_progress,
+                "stage_progress": snapshot.stage_progress,
+                "last_progress_at": snapshot.last_progress_at,
+                "updated_at": snapshot.updated_at,
+                "recoverable": snapshot.recoverable,
+            }
+        )
+    items.sort(key=lambda item: item["updated_at"] or "", reverse=True)
+    return items
 
 
 @app.get("/api/result/{task_id}")

@@ -224,6 +224,22 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["stage_counters"]["processed"], 120)
         self.assertEqual(payload["last_progress_at"], "2026-04-20T14:21:00Z")
 
+    async def test_active_task_summary_exposes_recoverable_runtime_snapshot(self):
+        task = main.Task(task_id="task-runtime", pcap_path="/tmp/fake.pcap", pcap_size=128)
+        task.status = "active"
+        task.stage = main.TaskStage.PACKET_INTAKE
+        task.overall_progress = 14
+        task.stage_progress = 55
+        task.stage_counters = {"packets_ingested": 140, "total_packets": 1000}
+        task.last_progress_at = "2026-04-20T15:00:00Z"
+        main.tasks[task.task_id] = task
+
+        payload = await main.get_active_tasks()
+
+        self.assertEqual(payload[0]["task_id"], "task-runtime")
+        self.assertEqual(payload[0]["overall_progress"], 14)
+        self.assertTrue(payload[0]["recoverable"])
+
     async def test_pipeline_sets_real_stage_names_before_completion(self):
         task = main.Task(task_id="task-stage-contract", pcap_path="/tmp/fake.pcap", pcap_size=128)
         main.tasks[task.task_id] = task

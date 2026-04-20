@@ -16,9 +16,17 @@ class StreamingReplayDriver:
     def __init__(self, batch_size: int = 32):
         self.batch_size = batch_size
 
-    def iter_batches(self, packets: Iterable[dict]) -> Iterator[ReplayBatch]:
-        packet_list = list(packets)
-        total_packets = len(packet_list)
+    def iter_batches(
+        self,
+        packets: Iterable[dict],
+        *,
+        total_packets: int | None = None,
+    ) -> Iterator[ReplayBatch]:
+        if total_packets is None:
+            packet_list = list(packets)
+            total_packets = len(packet_list)
+        else:
+            packet_list = packets
         buffered: list[dict] = []
 
         for index, packet in enumerate(packet_list, start=1):
