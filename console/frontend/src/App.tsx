@@ -253,7 +253,8 @@ export default function App() {
   const [corrections, setCorrections] = useState<CorrectionRecord[]>([])
   const [caseEdgeFilter, setCaseEdgeFilter] = useState<string>('all')
   const [networkScope, setNetworkScope] = useState<'all' | 'selected'>('all')
-  const [, setActiveTasks] = useState<ActiveTaskSummary[]>([])
+  const [activeTasks, setActiveTasks] = useState<ActiveTaskSummary[]>([])
+  const [lastProgressAt, setLastProgressAt] = useState<string | null>(null)
   const pollTimeoutRef = useRef<number | null>(null)
   const activeTaskRef = useRef<string | null>(null)
   const requestVersionRef = useRef(0)
@@ -337,6 +338,7 @@ export default function App() {
           setStageProgress(status.stage_progress ?? status.progress)
           setStageCounters(status.stage_counters ?? {})
           setMessage(status.message)
+          setLastProgressAt(status.last_progress_at ?? null)
           rememberTaskSession(nextTaskId, status.status, loadTaskSession()?.isUserPinned ?? false)
           syncActiveTask({
             task_id: nextTaskId,
@@ -429,6 +431,7 @@ export default function App() {
       setProgress(0)
       setStageProgress(0)
       setStageCounters({})
+      setLastProgressAt(null)
       setStage('pending')
       setMessage('样本已接收，正在创建检测任务。')
 
@@ -489,6 +492,7 @@ export default function App() {
       setProgress(0)
       setStageProgress(0)
       setStageCounters({})
+      setLastProgressAt(null)
       setStage('pending')
       setMessage('演示样本已选择，正在创建检测任务。')
 
@@ -557,6 +561,7 @@ export default function App() {
     setProgress(0)
     setStageProgress(0)
     setStageCounters({})
+    setLastProgressAt(null)
     setMessage('')
     setResult(null)
     setArchiveManualSelectionId(null)
@@ -598,6 +603,7 @@ export default function App() {
         setStage(normalizeStage(selectedTask.stage))
         setProgress(selectedTask.overall_progress)
         setStageProgress(selectedTask.stage_progress ?? selectedTask.overall_progress)
+        setLastProgressAt(selectedTask.last_progress_at ?? null)
         setMessage('正在恢复进行中的任务状态')
         setSection('workspace')
         setAppState(selectedTask.status === 'stalled' ? 'stalled' : 'processing')
@@ -619,6 +625,31 @@ export default function App() {
       recoveryController.abort()
     }
   }, [createRequestController, pollStatus, releaseRequestController, rememberTaskSession])
+
+  const handleSelectActiveTask = useCallback(
+    (nextTaskId: string) => {
+      const selectedTask = activeTasks.find((task) => task.task_id === nextTaskId)
+      if (!selectedTask) {
+        return
+      }
+
+      invalidateRequests()
+      const requestVersion = requestVersionRef.current
+      setSection('workspace')
+      setTaskId(selectedTask.task_id)
+      setTaskFilename(selectedTask.filename)
+      setTaskStatus(selectedTask.status)
+      setStage(normalizeStage(selectedTask.stage))
+      setProgress(selectedTask.overall_progress)
+      setStageProgress(selectedTask.stage_progress ?? selectedTask.overall_progress)
+      setLastProgressAt(selectedTask.last_progress_at ?? null)
+      setMessage('正在切换接管任务')
+      setAppState(selectedTask.status === 'stalled' ? 'stalled' : 'processing')
+      rememberTaskSession(selectedTask.task_id, selectedTask.status, true)
+      void pollStatus(selectedTask.task_id, requestVersion)
+    },
+    [activeTasks, invalidateRequests, pollStatus, rememberTaskSession],
+  )
 
   useEffect(() => {
     void getEdges()
@@ -949,7 +980,15 @@ export default function App() {
     result,
     error,
   })
-  const overviewViewModel = buildOverviewViewModel(result)
+  const currentActiveTask = activeTasks.find((task) => task.task_id === taskId) ?? null
+  const overviewViewModel = buildOverviewViewModel(result, {
+    activeTask: currentActiveTask,
+    status: taskStatus,
+    stage,
+    overallProgress: progress,
+    stageProgress,
+    stageCounters,
+  })
   const busy = appState === 'uploading' || appState === 'processing' || appState === 'stalled'
   const controlPlaneStatus = edgesLoading
     ? '控制面加载中'
@@ -1000,7 +1039,7 @@ export default function App() {
     taskSummary: {
       stateLabel: consoleViewModel.stateLabel,
       stageLabel: currentStage.label,
-      stageDetail: error || message || currentStage.detail,
+      stageDetail: currentStage.detail,
       filename: taskFilename,
       progress,
       metrics: consoleViewModel.heroMetrics,
@@ -1012,6 +1051,13 @@ export default function App() {
       stageProgress,
       stageCounters,
       message: error || message,
+      lastProgressAt,
+    },
+    workspaceRuntime: {
+      activeTasks,
+      activeTaskId: taskId,
+      onSelectTask: handleSelectActiveTask,
+      stageItems: overviewViewModel.pipeline,
     },
     resultSnapshot: {
       result,
@@ -1137,11 +1183,15 @@ export default function App() {
                 onNetworkAnalyze: handleNetworkAnalyze,
               }}
               recentActivity={{
-                stateLabel: consoleViewModel.stateLabel,
-                stage,
+                activeTask: currentActiveTask,
+                status: taskStatus,
                 stageLabel: currentStage.label,
-                stageDetail: error || message || currentStage.detail,
-                heroMetrics: consoleViewModel.heroMetrics,
+                stageDetail: currentStage.detail,
+                stageProgress,
+                overallProgress: progress,
+                stageCounters,
+                message: error || message || currentStage.detail,
+                lastProgressAt,
                 pipelineItems: overviewViewModel.pipeline,
                 selectedEdgeReport,
                 edgeReports,

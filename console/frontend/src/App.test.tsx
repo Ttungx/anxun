@@ -298,7 +298,7 @@ describe('App', () => {
     render(<App />)
 
     expect(await screen.findByText(/recover\.pcap/)).toBeInTheDocument()
-    expect(await screen.findByText('18%')).toBeInTheDocument()
+    expect((await screen.findAllByText('18%')).length).toBeGreaterThan(0)
   })
 
   it('degrades to reconnecting instead of failing after repeated sync errors', async () => {

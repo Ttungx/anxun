@@ -1,17 +1,21 @@
-import { TaskSummary } from '../components/TaskSummary'
+import { ProgressBoard } from '../components/ProgressBoard'
 import { WorkflowChain } from '../components/WorkflowChain'
 import { formatConsoleTimestamp, joinClassNames } from '../lib/ui'
-import { buildConsoleViewModel, buildOverviewViewModel } from '../lib/view-models'
-import type { EdgeLatestReport, EdgeReportHistoryItem, PipelineStage } from '../types/api'
+import { buildOverviewViewModel } from '../lib/view-models'
+import type { ActiveTaskSummary, EdgeLatestReport, EdgeReportHistoryItem } from '../types/api'
 import styles from './OverviewSections.module.css'
 
 type RecentActivitySectionProps = {
   className?: string
-  stateLabel: string
-  stage: PipelineStage
+  activeTask: ActiveTaskSummary | null
+  status: string
   stageLabel: string
   stageDetail: string
-  heroMetrics: ReturnType<typeof buildConsoleViewModel>['heroMetrics']
+  stageProgress: number
+  overallProgress: number
+  stageCounters: Record<string, number>
+  message: string
+  lastProgressAt?: string | null
   pipelineItems: ReturnType<typeof buildOverviewViewModel>['pipeline']
   selectedEdgeReport: EdgeLatestReport | null
   edgeReports: EdgeReportHistoryItem[]
@@ -19,11 +23,15 @@ type RecentActivitySectionProps = {
 
 export function RecentActivitySection({
   className,
-  stateLabel,
-  stage,
+  activeTask,
+  status,
   stageLabel,
   stageDetail,
-  heroMetrics,
+  stageProgress,
+  overallProgress,
+  stageCounters,
+  message,
+  lastProgressAt,
   pipelineItems,
   selectedEdgeReport,
   edgeReports,
@@ -54,12 +62,16 @@ export function RecentActivitySection({
       </div>
 
       <div className={styles.activityGrid}>
-        <WorkflowChain items={pipelineItems} activeStage={stage} />
-        <TaskSummary
-          stateLabel={stateLabel}
-          stageLabel={stageLabel}
+        <WorkflowChain items={pipelineItems} />
+        <ProgressBoard
+          overallProgress={overallProgress}
+          stageProgress={stageProgress}
+          stageLabel={activeTask?.filename ? `${stageLabel} · ${activeTask.filename}` : stageLabel}
           stageDetail={stageDetail}
-          metrics={heroMetrics}
+          stageCounters={stageCounters}
+          status={status}
+          message={message}
+          lastProgressAt={lastProgressAt}
         />
       </div>
 

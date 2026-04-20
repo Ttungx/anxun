@@ -1,9 +1,11 @@
+import { ActiveTaskRail } from '../components/ActiveTaskRail'
+import { ProgressBoard } from '../components/ProgressBoard'
+import { StageDetailBoard } from '../components/StageDetailBoard'
 import { DemoSampleLibrary } from '../components/DemoSampleLibrary'
-import { PipelinePanel } from '../components/PipelinePanel'
 import { UploadWorkspace } from '../components/UploadWorkspace'
 import { buildConsoleViewModel } from '../lib/view-models'
 import { WorkspaceSnapshotSection } from '../sections/WorkspaceSnapshotSection'
-import type { DemoSample, DetectionResult, PipelineStage, SampleSource } from '../types/api'
+import type { ActiveTaskSummary, DemoSample, DetectionResult, PipelineStage, SampleSource } from '../types/api'
 import styles from './WorkspacePage.module.css'
 
 type WorkspacePageProps = {
@@ -45,6 +47,18 @@ type WorkspacePageProps = {
     stageProgress?: number
     stageCounters?: Record<string, number>
     message: string
+    lastProgressAt?: string | null
+  }
+  workspaceRuntime: {
+    activeTasks: ActiveTaskSummary[]
+    activeTaskId: string | null
+    onSelectTask: (taskId: string) => void
+    stageItems: Array<{
+      id: string
+      label: string
+      detail: string
+      state: 'done' | 'active' | 'queued' | 'stalled' | 'failed'
+    }>
   }
   resultSnapshot: {
     result: DetectionResult | null
@@ -60,6 +74,7 @@ export function WorkspacePage({
   broadcast,
   taskSummary,
   pipeline,
+  workspaceRuntime,
   resultSnapshot,
 }: WorkspacePageProps) {
   const hasMultipleBroadcastTargets = broadcast.edgeIds.length > 1
@@ -191,13 +206,26 @@ export function WorkspacePage({
                 </article>
               </div>
 
-              <PipelinePanel
-                taskStatus={pipeline.taskStatus}
-                stage={pipeline.stage}
-                progress={pipeline.progress}
-                stageProgress={pipeline.stageProgress}
-                stageCounters={pipeline.stageCounters}
-                message={pipeline.message || taskSummary.stageDetail}
+              <ActiveTaskRail
+                tasks={workspaceRuntime.activeTasks}
+                activeTaskId={workspaceRuntime.activeTaskId}
+                onSelectTask={workspaceRuntime.onSelectTask}
+              />
+
+              <ProgressBoard
+                overallProgress={pipeline.progress}
+                stageProgress={pipeline.stageProgress ?? pipeline.progress}
+                stageLabel={taskSummary.stageLabel}
+                stageDetail={taskSummary.stageDetail}
+                stageCounters={pipeline.stageCounters ?? {}}
+                status={pipeline.taskStatus}
+                message={pipeline.message}
+                lastProgressAt={pipeline.lastProgressAt}
+              />
+
+              <StageDetailBoard
+                stages={workspaceRuntime.stageItems}
+                activeStage={pipeline.stage}
               />
             </section>
           </div>

@@ -114,8 +114,10 @@ describe('buildOverviewViewModel', () => {
       '4.20s',
     ])
     expect(viewModel.pipeline[3]).toEqual({
+      id: 'svm_prefilter',
       label: 'SVM 初筛',
       detail: '快速过滤大部分正常流量，压低后续推理成本。',
+      state: 'done',
     })
     expect(viewModel.architectureCards[0]).toEqual({
       label: '四容器闭环',
@@ -130,6 +132,32 @@ describe('buildOverviewViewModel', () => {
     expect(viewModel.evidenceCards[0].value).toBe('等待首个样本')
     expect(viewModel.evidenceCards[1].value).toBe('完成任务后生成')
     expect(viewModel.architectureCards[0].label).toBe('四容器闭环')
+  })
+
+  it('builds an operational overview from runtime snapshot data', () => {
+    const viewModel = buildOverviewViewModel(null, {
+      activeTask: {
+        task_id: 'task-runtime',
+        status: 'active',
+        stage: 'flow_sketch',
+        overall_progress: 18,
+        stage_progress: 40,
+        filename: 'recover.pcap',
+        recoverable: true,
+      },
+      status: 'active',
+      stage: 'flow_sketch',
+      overallProgress: 18,
+      stageProgress: 40,
+      stageCounters: { packets_ingested: 640 },
+    })
+
+    expect(viewModel.evidenceCards.map((item) => item.value)).toEqual([
+      '18%',
+      '40%',
+      'recover.pcap',
+    ])
+    expect(viewModel.pipeline[2]?.state).toBe('active')
   })
 })
 

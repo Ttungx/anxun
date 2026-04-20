@@ -3,11 +3,11 @@ import { NetworkInsightSection } from '../sections/NetworkInsightSection'
 import { RecentActivitySection } from '../sections/RecentActivitySection'
 import { buildConsoleViewModel, buildOverviewViewModel } from '../lib/view-models'
 import type {
+  ActiveTaskSummary,
   EdgeLatestReport,
   EdgeReportHistoryItem,
   EdgeSummary,
   NetworkAnalysisResult,
-  PipelineStage,
 } from '../types/api'
 import styles from './OverviewPage.module.css'
 
@@ -44,11 +44,15 @@ type OverviewPageProps = {
     onNetworkAnalyze: () => void | Promise<void>
   }
   recentActivity: {
-    stage: PipelineStage
-    stateLabel: string
+    activeTask: ActiveTaskSummary | null
+    status: string
     stageLabel: string
     stageDetail: string
-    heroMetrics: ReturnType<typeof buildConsoleViewModel>['heroMetrics']
+    stageProgress: number
+    overallProgress: number
+    stageCounters: Record<string, number>
+    message: string
+    lastProgressAt?: string | null
     pipelineItems: ReturnType<typeof buildOverviewViewModel>['pipeline']
     selectedEdgeReport: EdgeLatestReport | null
     edgeReports: EdgeReportHistoryItem[]
@@ -117,11 +121,15 @@ export function OverviewPage({
 
         <RecentActivitySection
           className={styles.spanBoth}
-          stateLabel={recentActivity.stateLabel}
-          stage={recentActivity.stage}
+          activeTask={recentActivity.activeTask}
+          status={recentActivity.status}
           stageLabel={recentActivity.stageLabel}
           stageDetail={recentActivity.stageDetail}
-          heroMetrics={recentActivity.heroMetrics}
+          stageProgress={recentActivity.stageProgress}
+          overallProgress={recentActivity.overallProgress}
+          stageCounters={recentActivity.stageCounters}
+          message={recentActivity.message}
+          lastProgressAt={recentActivity.lastProgressAt}
           pipelineItems={recentActivity.pipelineItems}
           selectedEdgeReport={recentActivity.selectedEdgeReport}
           edgeReports={recentActivity.edgeReports}

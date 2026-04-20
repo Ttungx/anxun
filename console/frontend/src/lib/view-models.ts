@@ -1,4 +1,4 @@
-import type { DemoSample, DetectionResult, Incident, PipelineStage } from '../types/api'
+import type { ActiveTaskSummary, DemoSample, DetectionResult, Incident, PipelineStage } from '../types/api'
 
 export type AppState = 'idle' | 'uploading' | 'processing' | 'stalled' | 'completed' | 'failed'
 
@@ -8,8 +8,10 @@ interface MetricCard {
 }
 
 interface PipelineItem {
+  id: PipelineStage
   label: string
   detail: string
+  state: 'done' | 'active' | 'queued' | 'stalled' | 'failed'
 }
 
 interface OverviewCard {
@@ -37,6 +39,15 @@ interface OverviewViewModel {
   systemCards: OverviewCard[]
 }
 
+interface RuntimeSnapshotInput {
+  activeTask: ActiveTaskSummary | null
+  status: string
+  stage: PipelineStage
+  overallProgress: number
+  stageProgress: number
+  stageCounters: Record<string, number>
+}
+
 interface ConsoleViewModelInput {
   appState: AppState
   stage: PipelineStage
@@ -56,34 +67,72 @@ const APP_STATE_LABEL: Record<AppState, string> = {
 
 const PIPELINE: PipelineItem[] = [
   {
+    id: 'pending',
     label: '等待处理',
     detail: '任务进入队列，准备接管样本。',
+    state: 'queued',
   },
   {
+    id: 'packet_intake',
     label: '报文接入',
     detail: '接收样本并推进仿真态流式回放。',
+    state: 'queued',
   },
   {
+    id: 'flow_sketch',
     label: '流草图',
     detail: '归并轻量流统计，为粗筛建立工作单位。',
+    state: 'queued',
   },
   {
+    id: 'svm_prefilter',
     label: 'SVM 初筛',
     detail: '快速过滤大部分正常流量，压低后续推理成本。',
+    state: 'queued',
   },
   {
+    id: 'windowed_reassembly',
     label: '窗口重组',
     detail: '将可疑流量封装成混合窗口分析单元。',
+    state: 'queued',
   },
   {
+    id: 'deep_analysis',
     label: '深度分析',
     detail: '对窗口化候选执行语义推理与标签判定。',
+    state: 'queued',
   },
   {
+    id: 'archive_report',
     label: '结果归档',
     detail: '输出威胁档案、五元组和压降摘要。',
+    state: 'queued',
   },
 ]
+
+function buildPipelineState(stage: PipelineStage, status: string): PipelineItem[] {
+  const stageOrder = PIPELINE.map((item) => item.id)
+  const effectiveStage = stage === 'completed' ? 'archive_report' : stage === 'failed' ? 'archive_report' : stage
+  const activeIndex = stageOrder.indexOf(effectiveStage)
+
+  return PIPELINE.map((item, index) => {
+    let state: PipelineItem['state'] = 'queued'
+    if (status === 'failed' && index === Math.max(activeIndex, 0)) {
+      state = 'failed'
+    } else if (status === 'completed' && index <= Math.max(activeIndex, 0)) {
+      state = 'done'
+    } else if (index < activeIndex) {
+      state = 'done'
+    } else if (index === activeIndex) {
+      state = status === 'stalled' ? 'stalled' : 'active'
+    }
+
+    return {
+      ...item,
+      state,
+    }
+  })
+}
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -132,20 +181,40 @@ const ARCHITECTURE_CARDS: OverviewCard[] = [
   { label: '输出形式', value: '威胁档案与压降摘要' },
 ]
 
-export function buildOverviewViewModel(result: DetectionResult | null): OverviewViewModel {
-  if (!result) {
+export function buildOverviewViewModel(
+  result: DetectionResult | null,
+  runtime?: RuntimeSnapshotInput,
+): OverviewViewModel {
+  if (!result && !runtime?.activeTask) {
     return {
       evidenceCards: [
         { label: '带宽压降', value: '等待首个样本' },
         { label: '异常检出', value: '完成任务后生成' },
         { label: '处理耗时', value: '完成任务后生成' },
       ],
-      pipeline: PIPELINE,
+      pipeline: buildPipelineState('pending', 'pending'),
       architectureCards: ARCHITECTURE_CARDS,
       systemCards: [
         { label: '交互入口', value: '前端控制台' },
         { label: '推理链路', value: 'SVM + LLM' },
         { label: '运行形态', value: '边缘检测工作台' },
+      ],
+    }
+  }
+
+  if (!result && runtime?.activeTask) {
+    return {
+      evidenceCards: [
+        { label: '总体进度', value: `${runtime.overallProgress}%` },
+        { label: '阶段进度', value: `${runtime.stageProgress}%` },
+        { label: '当前样本', value: runtime.activeTask.filename || '进行中任务' },
+      ],
+      pipeline: buildPipelineState(runtime.stage, runtime.status),
+      architectureCards: ARCHITECTURE_CARDS,
+      systemCards: [
+        { label: '活跃任务', value: runtime.activeTask.task_id },
+        { label: '阶段计数', value: String(Object.keys(runtime.stageCounters).length) },
+        { label: '运行形态', value: '严格流式恢复视图' },
       ],
     }
   }
@@ -159,7 +228,7 @@ export function buildOverviewViewModel(result: DetectionResult | null): Overview
       },
       { label: '处理耗时', value: `${(result.meta.processing_time_ms / 1000).toFixed(2)}s` },
     ],
-    pipeline: PIPELINE,
+    pipeline: buildPipelineState(runtime?.stage ?? 'completed', runtime?.status ?? 'completed'),
     architectureCards: ARCHITECTURE_CARDS,
     systemCards: [
       { label: '交互入口', value: '前端控制台' },
