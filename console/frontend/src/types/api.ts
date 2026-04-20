@@ -3,7 +3,11 @@ export interface TaskStatus {
   status: string
   stage: PipelineStage
   progress: number
+  overall_progress?: number
+  stage_progress?: number
+  stage_counters?: Record<string, number>
   message: string
+  last_progress_at?: string | null
 }
 
 export interface CentralReportingMeta {
@@ -15,9 +19,12 @@ export interface CentralReportingMeta {
 
 export type PipelineStage =
   | 'pending'
-  | 'flow_reconstruction'
-  | 'svm_filtering'
-  | 'llm_inference'
+  | 'packet_intake'
+  | 'flow_sketch'
+  | 'svm_prefilter'
+  | 'windowed_reassembly'
+  | 'deep_analysis'
+  | 'archive_report'
   | 'completed'
   | 'failed'
 

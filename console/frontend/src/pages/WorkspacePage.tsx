@@ -37,8 +37,11 @@ type WorkspacePageProps = {
     metrics: ReturnType<typeof buildConsoleViewModel>['heroMetrics']
   }
   pipeline: {
+    taskStatus: string
     stage: PipelineStage
     progress: number
+    stageProgress?: number
+    stageCounters?: Record<string, number>
     message: string
   }
   resultSnapshot: {
@@ -187,8 +190,11 @@ export function WorkspacePage({
               </div>
 
               <PipelinePanel
+                taskStatus={pipeline.taskStatus}
                 stage={pipeline.stage}
                 progress={pipeline.progress}
+                stageProgress={pipeline.stageProgress}
+                stageCounters={pipeline.stageCounters}
                 message={pipeline.message || taskSummary.stageDetail}
               />
             </section>

@@ -85,7 +85,13 @@ def _build_edge_url_map() -> Dict[str, str]:
 
 
 EDGE_URL_MAP = _build_edge_url_map()
-EDGE_AGENT_POLL_MAX_ATTEMPTS = int(os.getenv("EDGE_AGENT_POLL_MAX_ATTEMPTS", "600"))
+EDGE_AGENT_POLL_SOFT_LIMIT = int(os.getenv("EDGE_AGENT_POLL_SOFT_LIMIT", "120"))
+EDGE_AGENT_POLL_HARD_LIMIT = int(
+    os.getenv(
+        "EDGE_AGENT_POLL_HARD_LIMIT",
+        os.getenv("EDGE_AGENT_POLL_MAX_ATTEMPTS", "600"),
+    )
+)
 UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "/app/uploads"))
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 DEMO_SAMPLES_DIR = resolve_demo_samples_dir(Path(__file__))
@@ -126,7 +132,11 @@ class TaskStatus(BaseModel):
     status: str
     stage: str
     progress: int
-    message: str
+    overall_progress: int = 0
+    stage_progress: int = 0
+    stage_counters: Dict[str, int] = Field(default_factory=dict)
+    message: str = ""
+    last_progress_at: str | None = None
 
 
 class DetectionResponse(BaseModel):
@@ -167,10 +177,15 @@ def get_demo_sample_files() -> List[Path]:
 
 def initialize_task(task_id: str, filename: str, original_size: int) -> None:
     tasks[task_id] = {
+        "task_id": task_id,
         "status": "pending",
         "stage": "pending",
         "progress": 0,
+        "overall_progress": 0,
+        "stage_progress": 0,
+        "stage_counters": {},
         "message": "任务已创建，等待处理",
+        "last_progress_at": None,
         "filename": filename,
         "original_size": original_size,
         "created_at": utc_now_iso(),
@@ -213,8 +228,17 @@ async def process_detection(task_id: str, file_path: Path, original_size: int, e
             tasks[task_id]["status"] = "completed"
             tasks[task_id]["stage"] = "completed"
             tasks[task_id]["progress"] = 100
+            tasks[task_id]["overall_progress"] = 100
+            tasks[task_id]["stage_progress"] = 100
             tasks[task_id]["message"] = "检测完成"
             tasks[task_id]["edge_agent_task_id"] = edge_result.get("edge_agent_task_id")
+        elif edge_result["status"] == "stalled":
+            tasks[task_id]["status"] = "stalled"
+            tasks[task_id]["edge_agent_task_id"] = edge_result.get("edge_agent_task_id")
+            tasks[task_id]["message"] = edge_result.get(
+                "message",
+                tasks[task_id].get("message", "当前阶段耗时偏长，但任务仍在运行"),
+            )
         else:
             tasks[task_id]["status"] = "failed"
             tasks[task_id]["stage"] = "failed"
@@ -245,10 +269,14 @@ async def _process_single_edge_detection(
     original_size: int,
 ) -> Dict[str, Any]:
     try:
-        tasks[task_id]["status"] = "processing"
+        tasks[task_id]["status"] = "active"
         tasks[task_id]["stage"] = "flow_reconstruction"
         tasks[task_id]["progress"] = 10
+        tasks[task_id]["overall_progress"] = 10
+        tasks[task_id]["stage_progress"] = 10
+        tasks[task_id]["stage_counters"] = {}
         tasks[task_id]["message"] = "正在提取五元组、重组流"
+        tasks[task_id]["last_progress_at"] = utc_now_iso()
 
         logger.info(
             "[Task %s] Starting detection, edge=%s, file_size=%s, edge_url=%s",
@@ -260,9 +288,12 @@ async def _process_single_edge_detection(
 
         await asyncio.sleep(1)
 
-        tasks[task_id]["stage"] = "svm_filtering"
+        tasks[task_id]["stage"] = "svm_prefilter"
         tasks[task_id]["progress"] = 30
+        tasks[task_id]["overall_progress"] = 30
+        tasks[task_id]["stage_progress"] = 0
         tasks[task_id]["message"] = "SVM 初筛丢弃正常流量"
+        tasks[task_id]["last_progress_at"] = utc_now_iso()
 
         try:
             files = {
@@ -285,8 +316,7 @@ async def _process_single_edge_detection(
                 edge_agent_task_id,
             )
 
-            max_attempts = EDGE_AGENT_POLL_MAX_ATTEMPTS
-            for _ in range(max_attempts):
+            for attempt in range(EDGE_AGENT_POLL_HARD_LIMIT):
                 status_response = httpx.get(
                     f"{edge_url}/api/status/{edge_agent_task_id}",
                     timeout=10,
@@ -294,32 +324,24 @@ async def _process_single_edge_detection(
                 status_response.raise_for_status()
                 status_data = status_response.json()
 
-                stage = status_data.get("stage", "processing")
-                progress = status_data.get("progress", 0)
+                edge_status = status_data.get("status")
+                edge_stage = status_data.get("stage", "pending")
+                live_status = edge_status or "active"
+                overall_progress = int(status_data.get("overall_progress", status_data.get("progress", 0)))
+                stage_progress = int(status_data.get("stage_progress", overall_progress))
+                stage_counters = status_data.get("stage_counters", {}) or {}
                 message = status_data.get("message", "")
+                last_progress_at = status_data.get("last_progress_at")
 
-                stage_mapping = {
-                    "pending": ("pending", 0, "等待处理"),
-                    "flow_reconstruction": (
-                        "flow_reconstruction",
-                        25,
-                        "正在提取五元组、重组流",
-                    ),
-                    "svm_filtering": ("svm_filtering", 50, "SVM 初筛丢弃正常流量"),
-                    "llm_inference": ("llm_inference", 75, "大模型正在进行 Token 推理"),
-                    "completed": ("completed", 100, "检测完成"),
-                    "failed": ("failed", 0, "检测失败"),
-                }
+                tasks[task_id]["stage"] = edge_stage
+                tasks[task_id]["progress"] = overall_progress
+                tasks[task_id]["overall_progress"] = overall_progress
+                tasks[task_id]["stage_progress"] = stage_progress
+                tasks[task_id]["stage_counters"] = stage_counters
+                tasks[task_id]["message"] = message
+                tasks[task_id]["last_progress_at"] = last_progress_at
 
-                display_stage, display_progress, display_message = stage_mapping.get(
-                    stage, (stage, progress, message)
-                )
-
-                tasks[task_id]["stage"] = display_stage
-                tasks[task_id]["progress"] = display_progress
-                tasks[task_id]["message"] = display_message
-
-                if stage == "completed":
+                if live_status == "completed" or edge_stage == "completed":
                     result_response = httpx.get(
                         f"{edge_url}/api/result/{edge_agent_task_id}",
                         timeout=10,
@@ -338,7 +360,7 @@ async def _process_single_edge_detection(
                         "result": result_response.json(),
                     }
 
-                if stage == "failed":
+                if live_status == "failed" or edge_stage == "failed":
                     logger.error(
                         "[Task %s] Detection failed for %s: %s",
                         task_id,
@@ -353,10 +375,26 @@ async def _process_single_edge_detection(
                         "error": status_data.get("error", "Unknown error"),
                     }
 
+                if attempt >= EDGE_AGENT_POLL_SOFT_LIMIT and edge_status == "active":
+                    tasks[task_id]["status"] = "stalled"
+                    tasks[task_id]["message"] = message or "当前阶段耗时偏长，但任务仍在运行"
+                    return {
+                        "edge_id": edge_id,
+                        "edge_url": edge_url,
+                        "edge_agent_task_id": edge_agent_task_id,
+                        "status": "stalled",
+                        "message": tasks[task_id]["message"],
+                    }
+
+                tasks[task_id]["status"] = live_status
                 await asyncio.sleep(1)
             else:
                 timeout_error = "Polling timeout: detection did not reach terminal state"
                 logger.error("[Task %s] %s for %s", task_id, timeout_error, edge_id)
+                tasks[task_id]["status"] = "failed"
+                tasks[task_id]["stage"] = tasks[task_id].get("stage", "failed")
+                tasks[task_id]["error"] = "Task hard timeout exceeded"
+                tasks[task_id]["message"] = "检测超时，任务在硬超时内未完成"
                 return {
                     "edge_id": edge_id,
                     "edge_url": edge_url,
@@ -737,7 +775,11 @@ async def get_task_status(task_id: str) -> TaskStatus:
         status=task.get("status", "unknown"),
         stage=task.get("stage", "unknown"),
         progress=task.get("progress", 0),
+        overall_progress=task.get("overall_progress", task.get("progress", 0)),
+        stage_progress=task.get("stage_progress", 0),
+        stage_counters=task.get("stage_counters", {}),
         message=task.get("message", ""),
+        last_progress_at=task.get("last_progress_at"),
     )
 
 
