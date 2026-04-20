@@ -65,6 +65,25 @@ function nowIso(): string {
   return new Date().toISOString()
 }
 
+function formatStageCounterPreview(stageCounters: Record<string, number>): string | null {
+  const completed = stageCounters.completed ?? stageCounters.processed ?? stageCounters.windows_completed
+  const total = stageCounters.total ?? stageCounters.total_windows ?? stageCounters.total_packets
+  if (typeof completed === 'number' && typeof total === 'number' && total > 0) {
+    return `${completed} / ${total}`
+  }
+
+  if ('queued' in stageCounters || 'inflight' in stageCounters || 'completed' in stageCounters) {
+    return `${stageCounters.queued ?? 0} queued / ${stageCounters.inflight ?? 0} inflight / ${stageCounters.completed ?? 0} completed`
+  }
+
+  const entries = Object.entries(stageCounters).slice(0, 2)
+  if (entries.length === 0) {
+    return null
+  }
+
+  return entries.map(([key, value]) => `${key}: ${value}`).join(' / ')
+}
+
 const STAGE_COPY: Record<PipelineStage, { label: string; detail: string }> = {
   pending: {
     label: '待命队列',
@@ -300,6 +319,9 @@ export default function App() {
   const syncActiveTask = useCallback((summary: ActiveTaskSummary) => {
     setActiveTasks((currentTasks) => {
       const nextTasks = currentTasks.filter((task) => task.task_id !== summary.task_id)
+      if (!summary.recoverable) {
+        return nextTasks
+      }
       nextTasks.unshift(summary)
       return nextTasks
     })
@@ -313,7 +335,7 @@ export default function App() {
   }, [abortActiveRequests, clearPolling])
 
   const pollStatus = useCallback(
-    async (nextTaskId: string, requestVersion: number) => {
+    async (nextTaskId: string, requestVersion: number, filenameHint: string | null = null) => {
       activeTaskRef.current = nextTaskId
       let consecutiveErrors = 0
 
@@ -346,7 +368,7 @@ export default function App() {
             stage: normalizeStage(status.stage),
             overall_progress: status.overall_progress ?? status.progress,
             stage_progress: status.stage_progress ?? status.progress,
-            filename: taskFilename ?? '',
+            filename: filenameHint ?? '',
             last_progress_at: status.last_progress_at ?? null,
             updated_at: status.updated_at ?? nowIso(),
             recoverable: status.recoverable ?? ['pending', 'active', 'stalled'].includes(status.status),
@@ -412,7 +434,7 @@ export default function App() {
 
       await loop()
     },
-    [clearPolling, rememberTaskSession, syncActiveTask, taskFilename],
+    [clearPolling, rememberTaskSession, syncActiveTask],
   )
 
   const handleUpload = useCallback(
@@ -456,7 +478,7 @@ export default function App() {
         })
         setAppState('processing')
         setMessage(response.message || '任务已创建，等待进入流水线。')
-        await pollStatus(response.task_id, requestVersion)
+        await pollStatus(response.task_id, requestVersion, file.name)
         return requestVersionRef.current === requestVersion
       } catch (uploadError) {
         releaseRequestController(uploadController)
@@ -531,7 +553,7 @@ export default function App() {
           recoverable: true,
         })
         setMessage(response.message || '演示任务已创建，等待进入流水线。')
-        await pollStatus(response.task_id, requestVersion)
+        await pollStatus(response.task_id, requestVersion, selectedSample?.filename ?? sampleId)
         return requestVersionRef.current === requestVersion
       } catch (demoError) {
         releaseRequestController(demoController)
@@ -582,7 +604,7 @@ export default function App() {
     void getActiveTasks(recoveryController.signal)
       .then((items) => {
         releaseRequestController(recoveryController)
-        setActiveTasks(items)
+        setActiveTasks(items.filter((item) => item.recoverable))
         const session = loadTaskSession()
         const pinnedTask =
           session?.isUserPinned
@@ -612,7 +634,7 @@ export default function App() {
           selectedTask.status,
           session?.isUserPinned ?? false,
         )
-        void pollStatus(selectedTask.task_id, requestVersion)
+        void pollStatus(selectedTask.task_id, requestVersion, selectedTask.filename)
       })
       .catch((loadError) => {
         releaseRequestController(recoveryController)
@@ -629,7 +651,7 @@ export default function App() {
   const handleSelectActiveTask = useCallback(
     (nextTaskId: string) => {
       const selectedTask = activeTasks.find((task) => task.task_id === nextTaskId)
-      if (!selectedTask) {
+      if (!selectedTask || !selectedTask.recoverable) {
         return
       }
 
@@ -646,7 +668,7 @@ export default function App() {
       setMessage('正在切换接管任务')
       setAppState(selectedTask.status === 'stalled' ? 'stalled' : 'processing')
       rememberTaskSession(selectedTask.task_id, selectedTask.status, true)
-      void pollStatus(selectedTask.task_id, requestVersion)
+      void pollStatus(selectedTask.task_id, requestVersion, selectedTask.filename)
     },
     [activeTasks, invalidateRequests, pollStatus, rememberTaskSession],
   )
@@ -973,6 +995,19 @@ export default function App() {
   }, [selectedCaseId])
 
   const currentStage = STAGE_COPY[stage] ?? STAGE_COPY.pending
+  const currentRuntimeTask =
+    taskId
+      ? {
+          task_id: taskId,
+          status: taskStatus,
+          stage,
+          overall_progress: progress,
+          stage_progress: stageProgress,
+          filename: taskFilename ?? '',
+          last_progress_at: lastProgressAt,
+          recoverable: ['pending', 'active', 'stalled'].includes(taskStatus),
+        }
+      : null
   const consoleViewModel = buildConsoleViewModel({
     appState,
     stage,
@@ -980,15 +1015,24 @@ export default function App() {
     result,
     error,
   })
-  const currentActiveTask = activeTasks.find((task) => task.task_id === taskId) ?? null
   const overviewViewModel = buildOverviewViewModel(result, {
-    activeTask: currentActiveTask,
+    activeTask: currentRuntimeTask,
     status: taskStatus,
     stage,
     overallProgress: progress,
     stageProgress,
     stageCounters,
   })
+  const streamHealth = currentRuntimeTask
+    ? [
+        { label: '任务状态', value: taskStatus },
+        { label: '接管状态', value: currentRuntimeTask.recoverable ? '可恢复' : '已封存' },
+        {
+          label: '最近进展',
+          value: lastProgressAt ?? formatStageCounterPreview(stageCounters) ?? '等待进度心跳',
+        },
+      ]
+    : []
   const busy = appState === 'uploading' || appState === 'processing' || appState === 'stalled'
   const controlPlaneStatus = edgesLoading
     ? '控制面加载中'
@@ -1183,7 +1227,7 @@ export default function App() {
                 onNetworkAnalyze: handleNetworkAnalyze,
               }}
               recentActivity={{
-                activeTask: currentActiveTask,
+                activeTask: currentRuntimeTask,
                 status: taskStatus,
                 stageLabel: currentStage.label,
                 stageDetail: currentStage.detail,
@@ -1192,6 +1236,7 @@ export default function App() {
                 stageCounters,
                 message: error || message || currentStage.detail,
                 lastProgressAt,
+                streamHealth,
                 pipelineItems: overviewViewModel.pipeline,
                 selectedEdgeReport,
                 edgeReports,

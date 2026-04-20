@@ -53,6 +53,7 @@ type OverviewPageProps = {
     stageCounters: Record<string, number>
     message: string
     lastProgressAt?: string | null
+    streamHealth: Array<{ label: string; value: string }>
     pipelineItems: ReturnType<typeof buildOverviewViewModel>['pipeline']
     selectedEdgeReport: EdgeLatestReport | null
     edgeReports: EdgeReportHistoryItem[]
@@ -130,6 +131,7 @@ export function OverviewPage({
           stageCounters={recentActivity.stageCounters}
           message={recentActivity.message}
           lastProgressAt={recentActivity.lastProgressAt}
+          streamHealth={recentActivity.streamHealth}
           pipelineItems={recentActivity.pipelineItems}
           selectedEdgeReport={recentActivity.selectedEdgeReport}
           edgeReports={recentActivity.edgeReports}

@@ -265,6 +265,32 @@
   gap: 10px;
 }
 
+.healthBand {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+
+.healthItem {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: rgb(255 253 250 / 0.74);
+}
+
+.healthLabel {
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.healthValue {
+  color: var(--ink-strong);
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+
 .activityItem {
   display: grid;
   gap: 6px;
@@ -306,7 +332,8 @@
 
 @media (max-width: 980px) {
   .networkEdgeGrid,
-  .activityGrid {
+  .activityGrid,
+  .healthBand {
     grid-template-columns: 1fr;
   }
 }

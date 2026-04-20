@@ -185,24 +185,24 @@ export function buildOverviewViewModel(
   result: DetectionResult | null,
   runtime?: RuntimeSnapshotInput,
 ): OverviewViewModel {
-  if (!result && !runtime?.activeTask) {
-    return {
-      evidenceCards: [
-        { label: '带宽压降', value: '等待首个样本' },
-        { label: '异常检出', value: '完成任务后生成' },
-        { label: '处理耗时', value: '完成任务后生成' },
-      ],
-      pipeline: buildPipelineState('pending', 'pending'),
-      architectureCards: ARCHITECTURE_CARDS,
-      systemCards: [
-        { label: '交互入口', value: '前端控制台' },
-        { label: '推理链路', value: 'SVM + LLM' },
-        { label: '运行形态', value: '边缘检测工作台' },
-      ],
+  if (!result) {
+    if (!runtime?.activeTask) {
+      return {
+        evidenceCards: [
+          { label: '带宽压降', value: '等待首个样本' },
+          { label: '异常检出', value: '完成任务后生成' },
+          { label: '处理耗时', value: '完成任务后生成' },
+        ],
+        pipeline: buildPipelineState('pending', 'pending'),
+        architectureCards: ARCHITECTURE_CARDS,
+        systemCards: [
+          { label: '交互入口', value: '前端控制台' },
+          { label: '推理链路', value: 'SVM + LLM' },
+          { label: '运行形态', value: '边缘检测工作台' },
+        ],
+      }
     }
-  }
 
-  if (!result && runtime?.activeTask) {
     return {
       evidenceCards: [
         { label: '总体进度', value: `${runtime.overallProgress}%` },

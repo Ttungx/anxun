@@ -16,6 +16,7 @@ type RecentActivitySectionProps = {
   stageCounters: Record<string, number>
   message: string
   lastProgressAt?: string | null
+  streamHealth: Array<{ label: string; value: string }>
   pipelineItems: ReturnType<typeof buildOverviewViewModel>['pipeline']
   selectedEdgeReport: EdgeLatestReport | null
   edgeReports: EdgeReportHistoryItem[]
@@ -32,6 +33,7 @@ export function RecentActivitySection({
   stageCounters,
   message,
   lastProgressAt,
+  streamHealth,
   pipelineItems,
   selectedEdgeReport,
   edgeReports,
@@ -74,6 +76,17 @@ export function RecentActivitySection({
           lastProgressAt={lastProgressAt}
         />
       </div>
+
+      {streamHealth.length > 0 ? (
+        <div className={styles.healthBand} aria-label="stream-health-band">
+          {streamHealth.map((item) => (
+            <article key={item.label} className={styles.healthItem}>
+              <span className={styles.healthLabel}>{item.label}</span>
+              <strong className={styles.healthValue}>{item.value}</strong>
+            </article>
+          ))}
+        </div>
+      ) : null}
 
       <div className={styles.activityList}>
         {selectedEdgeReport ? (

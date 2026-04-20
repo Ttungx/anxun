@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App, { getValidSelectedEdgeId } from './App'
 import * as client from './api/client'
@@ -297,8 +297,9 @@ describe('App', () => {
 
     render(<App />)
 
-    expect(await screen.findByText(/recover\.pcap/)).toBeInTheDocument()
+    expect((await screen.findAllByText(/recover\.pcap/)).length).toBeGreaterThan(0)
     expect((await screen.findAllByText('18%')).length).toBeGreaterThan(0)
+    expect(within(screen.getByLabelText('active-task-rail')).getByText('recover.pcap')).toBeInTheDocument()
   })
 
   it('degrades to reconnecting instead of failing after repeated sync errors', async () => {
@@ -1287,6 +1288,7 @@ describe('App', () => {
     expect(screen.getByText('任务失败')).toBeInTheDocument()
     expect(screen.getAllByText('流程中断').length).toBeGreaterThan(0)
     expect(screen.getByText('本次任务未能完成，需要重新提交样本。')).toBeInTheDocument()
+    expect(within(screen.getByLabelText('active-task-rail')).queryByRole('button')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '系统总览' }))
 
@@ -1421,6 +1423,39 @@ describe('App', () => {
 
     expect(await screen.findByText('12%')).toBeInTheDocument()
     expect(screen.getByText('120 / 950')).toBeInTheDocument()
+  })
+
+  it('keeps uploaded filenames visible in the active task rail while polling', async () => {
+    vi.mocked(client.getDemoSamples).mockResolvedValue([])
+    vi.mocked(client.uploadPcap).mockResolvedValue({
+      status: 'accepted',
+      task_id: 'task-live',
+      message: '任务已创建',
+    })
+    vi.mocked(client.getTaskStatus).mockResolvedValue({
+      task_id: 'task-live',
+      status: 'active',
+      stage: 'flow_sketch',
+      progress: 18,
+      overall_progress: 18,
+      stage_progress: 40,
+      stage_counters: { packets_ingested: 640, total_packets: 4096 },
+      message: '正在构建流草图',
+    })
+
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
+    const input = screen.getByLabelText('上传 Pcap 样本')
+    const file = new File(['pcap'], 'live-upload.pcap', { type: 'application/octet-stream' })
+    fireEvent.change(input, { target: { files: [file] } })
+    fireEvent.click(screen.getByRole('button', { name: '提交检测任务' }))
+
+    await waitFor(() => {
+      expect(client.getTaskStatus).toHaveBeenCalledWith('task-live', expect.any(AbortSignal))
+    })
+
+    expect(within(screen.getByLabelText('active-task-rail')).getByText('live-upload.pcap')).toBeInTheDocument()
+    expect(within(screen.getByLabelText('active-task-rail')).queryByText('task-live')).not.toBeInTheDocument()
   })
 
   it('filters cases by edge and starts scoped network analysis without losing selection', async () => {
