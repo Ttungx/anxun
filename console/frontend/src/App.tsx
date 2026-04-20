@@ -46,17 +46,29 @@ const STAGE_COPY: Record<PipelineStage, { label: string; detail: string }> = {
     label: '待命队列',
     detail: '等待接收新的流量样本与任务上下文。',
   },
-  flow_reconstruction: {
-    label: '流重组',
-    detail: '对原始包进行会话重建，准备进入筛选链路。',
+  packet_intake: {
+    label: '报文接入',
+    detail: '接收样本并推进仿真态流式回放。',
   },
-  svm_filtering: {
+  flow_sketch: {
+    label: '流草图',
+    detail: '归并轻量流统计，为粗筛建立工作单位。',
+  },
+  svm_prefilter: {
     label: 'SVM 初筛',
     detail: '快速过滤大部分正常流量，压低后续推理成本。',
   },
-  llm_inference: {
-    label: 'LLM 推理',
-    detail: '对异常候选进行语义分析与标签判定。',
+  windowed_reassembly: {
+    label: '窗口重组',
+    detail: '将粗筛命中的流量封装为混合窗口分析单元。',
+  },
+  deep_analysis: {
+    label: '深度分析',
+    detail: '对可疑窗口执行语义分析与标签判定。',
+  },
+  archive_report: {
+    label: '结果归档',
+    detail: '汇总结果、归档证据，并同步中心状态。',
   },
   completed: {
     label: '结果归档',
@@ -173,8 +185,11 @@ export default function App() {
   const [sampleSource, setSampleSource] = useState<SampleSource>('upload')
   const [appState, setAppState] = useState<AppState>('idle')
   const [taskId, setTaskId] = useState<string | null>(null)
+  const [taskStatus, setTaskStatus] = useState<string>('pending')
   const [stage, setStage] = useState<PipelineStage>('pending')
   const [progress, setProgress] = useState(0)
+  const [stageProgress, setStageProgress] = useState(0)
+  const [stageCounters, setStageCounters] = useState<Record<string, number>>({})
   const [message, setMessage] = useState('')
   const [result, setResult] = useState<DetectionResult | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -270,11 +285,14 @@ export default function App() {
             return true
           }
 
+          setTaskStatus(status.status)
           setStage(status.stage)
-          setProgress(status.progress)
+          setProgress(status.overall_progress ?? status.progress)
+          setStageProgress(status.stage_progress ?? status.progress)
+          setStageCounters(status.stage_counters ?? {})
           setMessage(status.message)
 
-          if (status.stage === 'completed') {
+          if (status.status === 'completed' || status.stage === 'completed') {
             const resultController = createRequestController()
             const resultData = await getTaskResult(nextTaskId, resultController.signal)
             releaseRequestController(resultController)
@@ -293,12 +311,14 @@ export default function App() {
             return true
           }
 
-          if (status.stage === 'failed') {
+          if (status.status === 'failed' || status.stage === 'failed') {
             setAppState('failed')
             setError(status.message)
             clearPolling()
             return true
           }
+
+          setAppState(status.status === 'stalled' ? 'stalled' : 'processing')
 
           return false
         } catch (pollError) {
@@ -341,10 +361,13 @@ export default function App() {
       setSection('workspace')
       setAppState('uploading')
       setTaskId(null)
+      setTaskStatus('pending')
       setError(null)
       setResult(null)
       setArchiveManualSelectionId(null)
       setProgress(0)
+      setStageProgress(0)
+      setStageCounters({})
       setStage('pending')
       setMessage('样本已接收，正在创建检测任务。')
 
@@ -384,10 +407,13 @@ export default function App() {
       setSampleSource('demo')
       setAppState('processing')
       setTaskId(null)
+      setTaskStatus('pending')
       setError(null)
       setResult(null)
       setArchiveManualSelectionId(null)
       setProgress(0)
+      setStageProgress(0)
+      setStageCounters({})
       setStage('pending')
       setMessage('演示样本已选择，正在创建检测任务。')
 
@@ -435,11 +461,14 @@ export default function App() {
   const handleReset = useCallback(() => {
     invalidateRequests()
     setTaskId(null)
+    setTaskStatus('pending')
     setSection('overview')
     setSampleSource('upload')
     setAppState('idle')
     setStage('pending')
     setProgress(0)
+    setStageProgress(0)
+    setStageCounters({})
     setMessage('')
     setResult(null)
     setArchiveManualSelectionId(null)
@@ -772,7 +801,7 @@ export default function App() {
     }
   }, [selectedCaseId])
 
-  const currentStage = STAGE_COPY[stage]
+  const currentStage = STAGE_COPY[stage] ?? STAGE_COPY.pending
   const consoleViewModel = buildConsoleViewModel({
     appState,
     stage,
@@ -781,7 +810,7 @@ export default function App() {
     error,
   })
   const overviewViewModel = buildOverviewViewModel(result)
-  const busy = appState === 'uploading' || appState === 'processing'
+  const busy = appState === 'uploading' || appState === 'processing' || appState === 'stalled'
   const controlPlaneStatus = edgesLoading
     ? '控制面加载中'
     : edgesError
@@ -835,8 +864,11 @@ export default function App() {
       metrics: consoleViewModel.heroMetrics,
     },
     pipeline: {
+      taskStatus,
       stage,
       progress,
+      stageProgress,
+      stageCounters,
       message: error || message,
     },
     resultSnapshot: {

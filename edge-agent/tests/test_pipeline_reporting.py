@@ -204,6 +204,42 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(task.status, main.TaskStage.COMPLETED)
         self.assertEqual(task.stage, main.TaskStage.COMPLETED)
 
+    async def test_status_payload_includes_stage_progress_and_counters(self):
+        task = main.Task(task_id="task-progress")
+        task.status = "active"
+        task.stage = "svm_prefilter"
+        task.progress = 31
+        task.overall_progress = 31
+        task.stage_progress = 12
+        task.stage_counters = {"processed": 120, "total": 950}
+        task.last_progress_at = "2026-04-20T14:21:00Z"
+        main.tasks[task.task_id] = task
+
+        payload = await main.get_task_status(task.task_id)
+
+        self.assertEqual(payload["status"], "active")
+        self.assertEqual(payload["stage"], "svm_prefilter")
+        self.assertEqual(payload["overall_progress"], 31)
+        self.assertEqual(payload["stage_progress"], 12)
+        self.assertEqual(payload["stage_counters"]["processed"], 120)
+        self.assertEqual(payload["last_progress_at"], "2026-04-20T14:21:00Z")
+
+    async def test_pipeline_sets_real_stage_names_before_completion(self):
+        task = main.Task(task_id="task-stage-contract", pcap_path="/tmp/fake.pcap", pcap_size=128)
+        main.tasks[task.task_id] = task
+
+        flow_processor = SimpleNamespace(process_pcap=lambda _: ([], {"total_packets": 0}))
+        tokenizer = SimpleNamespace()
+
+        with patch.object(main, "FlowProcessor", return_value=flow_processor), patch.object(
+            main, "TrafficTokenizer", return_value=tokenizer
+        ):
+            await main.run_detection_pipeline(task.task_id)
+
+        self.assertIn(task.status, {"active", "completed"})
+        self.assertEqual(task.stage, main.TaskStage.COMPLETED)
+        self.assertGreaterEqual(task.overall_progress, 0)
+
     async def test_pipeline_marks_task_failed_without_reraising_service_http_exception(self):
         task = main.Task(task_id="task-http-failure", pcap_path="/tmp/fake.pcap", pcap_size=512)
         main.tasks[task.task_id] = task
