@@ -1,6 +1,6 @@
 # Tanwei Agents Index
 
-> Last synced: 2026-04-18  
+> Last synced: 2026-04-20  
 > Scope: `console + edge-agent + central-agent` repository
 
 ## 1. 当前项目变更基线

@@ -34,6 +34,7 @@ data/tran_data
 agent-loop/uploads*/
 edge-agent/uploads*/
 data/test_traffic/
+console/backend/uploads
 
 # ============================================================
 # Python
