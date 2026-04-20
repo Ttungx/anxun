@@ -52,7 +52,7 @@ central-agent -> edge-agent
 
 #### POST `/api/detect-demo`
 
-基于演示样本发起检测。
+基于演示样本发起检测。当请求的 `edge_id` 不在当前可路由 edge 集合中时，返回 `400` 错误。
 
 ```json
 {
@@ -108,7 +108,7 @@ central-agent -> edge-agent
 
 #### GET `/api/edges`
 
-返回控制面 Edge 列表。
+返回控制面 Edge 列表。结果已按当前 console 可路由 edge 集合过滤：仅返回 `EDGE_URL_MAP` 中同时存在于 central inventory 的 edge 条目。单 edge 默认部署下仅返回 `edge1`。
 
 #### GET `/api/edges/{edge_id}/reports/latest`
 
@@ -169,7 +169,7 @@ central-agent -> edge-agent
     "edge_count": 2,
     "edge_ids": ["edge1", "edge2"],
     "label_counts": {
-      "Botnet": 2
+      "Malware": 2
     },
     "cross_edge_signal_count": 2,
     "cross_edge_signals": [
@@ -297,7 +297,7 @@ central-agent -> edge-agent
     "event_id": "event-001",
     "edge_id": "edge1",
     "flow_id": "flow-001",
-    "edge_label": "Botnet",
+    "edge_label": "Malware",
     "edge_confidence": 0.76,
     "central_label": "C2",
     "central_confidence": 0.93,
@@ -415,7 +415,7 @@ edge 接收 central 的调查动作。当前由 central 的 review / investigati
       "byte_count": 2048
     },
     "edge_assessment": {
-      "edge_label": "Botnet",
+      "edge_label": "Malware",
       "edge_confidence": 0.78,
       "svm_score": 0.91,
       "llm_label": "C2 Beaconing",

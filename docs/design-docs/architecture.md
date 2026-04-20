@@ -256,7 +256,8 @@ central 通过它按需回拉：
 
 ## 9. 失败隔离策略
 
-- 某个 `edge-agent` 任务失败，只影响该边缘任务
+- 某个 `edge-agent` 任务失败，只影响该边缘任务，任务状态标记为 `failed` 并保留明确错误信息
+- `edge-agent` 不可达时，console 不再生成 mock result，必须返回明确失败状态
 - `edge-agent -> central-agent` 上报失败，不得阻断边缘闭环完成
 - `central-agent -> edge-agent` 回拉失败，只影响当前案件调查，不影响 edge 主链
 - `central-agent` 单案件复核失败，不得破坏已归档报告

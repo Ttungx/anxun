@@ -1,13 +1,34 @@
 ---
 name: active-plan
-description: 当前执行计划（Runtime Stability Hardening 已完成，进入下一阶段规划）
+description: 当前执行计划（Console Single-Edge Workflow Reliability Repair 推进中）
 type: project
 status: active
 ---
 
 # 探微 (Tanwei) - 当前执行计划
 
-## 状态：Runtime Stability Hardening 已完成
+## 状态：Console Single-Edge Workflow Reliability Repair 推进中
+
+### 当前活跃执行
+
+**Console Single-Edge Workflow Reliability Repair**（2026-04-19 启动）
+
+目标：修复 console 在单 edge 部署下的错误路由、mock 成功回退和标签漂移问题，恢复真实可验证的检测工作流。
+
+核心改动已实现：
+- `console/backend` 移除硬编码 `edge2/edge3` 默认地址，`EDGE_URL_MAP` 默认仅含 `edge1`
+- edge 不可达时任务明确失败，不再生成 mock result
+- `/api/edges` 过滤为仅返回当前可路由 edge
+- `edge-agent` 标签归一化：`Botnet -> Malware`、`C&C -> C2`、`Other -> Suspicious`
+- 前端测试已通过（29/29），后端与 edge-agent 测试需在容器内验证
+
+设计文档：`docs/superpowers/specs/2026-04-19-console-single-edge-workflow-reliability-repair-design.md`
+
+实施计划：`docs/superpowers/plans/2026-04-19-console-single-edge-workflow-reliability-repair-plan.md`
+
+---
+
+## 已完成阶段
 
 Phase 1（Edge/Central 协作闭环第一阶段）已于 `2026-04-13` 完成归档，覆盖 `WP-1` 至 `WP-7`。
 
@@ -21,9 +42,7 @@ Central Edge Model Service vLLM Migration 已于 `2026-04-17` 完成，edge 分�
 
 Runtime Stability Hardening 已于 `2026-04-18` 完成，覆盖 edge 模型客户端失败路径测试、central-edge-model-service 代理层边界加固、运行契约与防回退测试。
 
-## 当前活跃执行
-
-*(暂无活跃执行计划)*
+Console CPA-Inspired Mid Redesign 已于 `2026-04-18` 完成，console frontend 重构为三页明确分工（系统总览、检测工作台、威胁归档）。
 
 ## 已完成工作流
 
@@ -32,16 +51,20 @@ Runtime Stability Hardening 已于 `2026-04-18` 完成，覆盖 edge 模型客�
 | A: Edge Classification Contract | 完成 | `docs/superpowers/completed/specs/2026-04-17-edge-classification-contract-design.md` | `docs/superpowers/completed/plans/2026-04-17-edge-classification-contract-plan.md` |
 | B: Edge Guardrail + Aggregation | 完成 | `docs/superpowers/completed/specs/2026-04-17-edge-guardrail-aggregation-design.md` | `docs/superpowers/completed/plans/2026-04-17-edge-guardrail-aggregation-plan.md` |
 | C: Multi-Edge Routing | 完成 | `docs/superpowers/completed/specs/2026-04-17-multi-edge-routing-design.md` | `docs/superpowers/completed/plans/2026-04-17-multi-edge-routing-plan.md` |
-| D: Central/Console Presentation | 待实施 | - | - |
+| D: Central/Console Presentation | 已归入比赛文档 | - | - |
+| E: Single-Edge Workflow Reliability Repair | 推进中 | `docs/superpowers/specs/2026-04-19-console-single-edge-workflow-reliability-repair-design.md` | `docs/superpowers/plans/2026-04-19-console-single-edge-workflow-reliability-repair-plan.md` |
 
 ### 已移出当前执行集合的工作流
 
-central / console presentation 旧文档已从 `docs/superpowers/` 当前执行集合移除。
+central / console presentation 旧文档已从 `docs/superpowers/` 当前执行集合移除。已实现的 central incident 支持、console incident-first 渲染保留为代码事实；比赛文档作为独立交付物维护。
 
-当前处理原则：
+### Console CPA-Inspired Mid Redesign
 
-- 已实现的 central incident 支持、console incident-first 渲染和比赛文档保留为代码与人读文档事实
-- 如后续需要继续这一条线，基于重构后的 runtime 重新起草 spec / plan
+归档文档：`docs/exec-plans/completed/superpowers-specs/2026-04-18-console-cpa-inspired-mid-redesign-design.md`
+
+达成结果：
+- console frontend 重构为三页明确分工（系统总览、检测工作台、威胁归档）
+- 采用 CPA 风格布局节奏和非 sticky 页头
 
 ## 已归档阶段
 

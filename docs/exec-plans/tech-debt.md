@@ -12,13 +12,14 @@ type: project
 
 | ID | 模块 | 问题描述 | 发现日期 | 备注 |
 |----|------|----------|----------|------|
+| TD-020 | console | Single-Edge Workflow Reliability 修复推进中：代码已实现，前端测试已通过，后端测试需在容器内验证 | 2026-04-19 | Task 1-6 实现已完成，Task 7-8 验收待执行 |
 | TD-015 | docs | Workstream D (central/console presentation) 需最终验证 central/console 对同一 edge 的主风险结论一致性 | 2026-04-18 | incidents 渲染已实现，比赛文档已创建，待最终验收 |
-| TD-019 | runtime | Runtime Stability Hardening 计划已创建但实施步骤尚未全部完成 | 2026-04-18 | 设计/计划文档已就绪，Task 1-4 实施中 |
 
 ## 已解决债务
 
 | ID | 模块 | 问题描述 | 解决日期 | 解决方案 |
 |----|------|----------|----------|----------|
+| TD-019 | runtime | Runtime Stability Hardening 计划已创建但实施步骤尚未全部完成 | 2026-04-18 | Task 1-4 全部完成，38 个测试通过 |
 | TD-017 | docs | `docs/比赛文档` 需与当前架构同步更新，确保共享 `central-edge-model-service` 与默认单 edge 定向检测等语义描述准确 | 2026-04-18 | 比赛文档已切换到 `central-edge-model-service + vLLM + HuggingFace weights` 现状 |
 | TD-018 | agents | `llm-service-engineer` agent 已退役但文件保留在 `.claude/agents/` | 2026-04-18 | 已标记 DEPRECATED 并包含迁移指南，保留作为历史参考 |
 | TD-016 | docs | `central-edge-model-service` 设计/计划已存在但目录未创建，vLLM 迁移尚未启动 | 2026-04-18 | 已创建服务目录、默认 compose 链路和 `/v1/chat/completions` 代理入口 |

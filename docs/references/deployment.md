@@ -66,9 +66,16 @@ central-agent -> edge-agent   (central-to-edge context retrieval / actions)
 | 变量 | 默认值 | 说明 |
 |------|------|------|
 | `EDGE_AGENT_URL` | `http://edge-agent:8002` | console -> edge-agent |
+| `EDGE_URL_MAP` | 见下 | edge_id 到 URL 的映射，默认仅含 `edge1` |
 | `CENTRAL_AGENT_URL` | `http://central-agent:8003` | console -> central-agent |
 | `LOG_LEVEL` | `INFO` | 日志级别 |
 | `DEMO_SAMPLES_DIR` | `/app/demo-samples` | 演示样本路径 |
+
+说明：
+
+- 未显式设置 `EDGE_URL_MAP` 时，默认仅注册 `edge1`（`http://edge-agent:8002`）。
+- 只有通过环境变量显式配置多个 edge 后，才会追加额外路由条目。
+- `/api/edges` 仅返回当前可路由的 edge，不可路由的 edge 不作为检测目标暴露。
 
 ### 4.2 edge-agent
 

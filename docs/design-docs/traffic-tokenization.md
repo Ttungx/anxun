@@ -27,7 +27,7 @@ MAX_TOKEN_LENGTH = 690
 ```
 Given the following traffic data <packet> that contains protocol fields,
 traffic features, and payloads. Please classify this traffic into one of
-the following categories: Normal, Malware, Botnet, C&C, DDoS, Scan, Phishing.
+the following categories: Normal, Malware, Exploit, C2, DDoS, Scan, Suspicious.
 
 Five-tuple: Source: {src_ip}:{src_port}, Destination: {dst_ip}:{dst_port}, Protocol: {protocol}
 
