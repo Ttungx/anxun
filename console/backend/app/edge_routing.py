@@ -8,6 +8,15 @@ based on the selected edge_id and broadcast settings.
 from typing import Dict, List, Tuple
 
 
+def get_routable_edge_ids(edge_url_map: Dict[str, str]) -> List[str]:
+    """Return edge IDs that are currently routable by the console backend."""
+    return [
+        edge_id
+        for edge_id, edge_url in edge_url_map.items()
+        if str(edge_id).strip() and str(edge_url).strip()
+    ]
+
+
 def resolve_edge_targets(
     *,
     selected_edge_id: str,

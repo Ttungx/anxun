@@ -53,6 +53,7 @@
 .sizeCard,
 .threatCard,
 .historyCard,
+.disclosure,
 .summarySection,
 .threatSection,
 .emptyState,
@@ -73,6 +74,36 @@
   display: grid;
   gap: 14px;
   padding: 16px;
+}
+
+.disclosure {
+  display: grid;
+  gap: 0;
+  overflow: hidden;
+}
+
+.disclosureToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 16px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.disclosureBody {
+  padding: 0 16px 16px;
+}
+
+.disclosureHint {
+  color: var(--primary-color);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 
 .metrics,

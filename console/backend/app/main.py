@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.central_client import CentralAgentClient
-from app.edge_routing import resolve_edge_targets
+from app.edge_routing import get_routable_edge_ids, resolve_edge_targets
 
 
 def create_logger() -> logging.Logger:
@@ -81,11 +81,6 @@ def _build_edge_url_map() -> Dict[str, str]:
                 continue
             edge_id, url = entry.split("=", 1)
             url_map[edge_id.strip()] = url.strip()
-    # Common defaults for multi-edge profiles
-    if "edge2" not in url_map:
-        url_map["edge2"] = "http://edge-agent-edge2:8002"
-    if "edge3" not in url_map:
-        url_map["edge3"] = "http://edge-agent-edge3:8002"
     return url_map
 
 
@@ -372,23 +367,17 @@ async def _process_single_edge_detection(
 
         except httpx.HTTPError as exc:
             logger.warning(
-                "[Task %s] Edge-agent unavailable for %s, using mock result: %s",
+                "[Task %s] Edge-agent request failed for %s: %s",
                 task_id,
                 edge_id,
                 exc,
             )
-            tasks[task_id]["stage"] = "llm_inference"
-            tasks[task_id]["progress"] = 75
-            tasks[task_id]["message"] = "大模型正在进行 Token 推理"
-            await asyncio.sleep(1)
-
-            mock_result = generate_mock_result(task_id, original_size)
             return {
                 "edge_id": edge_id,
                 "edge_url": edge_url,
                 "edge_agent_task_id": None,
-                "status": "completed",
-                "result": mock_result,
+                "status": "failed",
+                "error": f"edge-agent request failed: {exc}",
             }
     except Exception as exc:
         logger.exception("[Task %s] Detection failed with exception on %s", task_id, edge_id)
@@ -568,7 +557,12 @@ async def health_check() -> Dict[str, str]:
 
 @app.get("/api/edges")
 async def get_edges() -> List[Dict[str, Any]]:
-    return central_agent_client.list_edges()
+    routable_edge_ids = set(get_routable_edge_ids(EDGE_URL_MAP))
+    return [
+        edge
+        for edge in central_agent_client.list_edges()
+        if str(edge.get("edge_id", "")).strip() in routable_edge_ids
+    ]
 
 
 @app.get("/api/edges/{edge_id}/reports/latest")
@@ -678,15 +672,20 @@ async def detect_demo_sample(
     task_id = str(uuid.uuid4())
     file_path = UPLOAD_DIR / f"{task_id}_{sample_path.name}"
     original_size = sample_path.stat().st_size
+    try:
+        edge_targets = resolve_edge_targets(
+            selected_edge_id=payload.edge_id,
+            broadcast_enabled=payload.broadcast_enabled,
+            broadcast_edge_ids=payload.broadcast_edge_ids,
+            edge_url_map=EDGE_URL_MAP,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{payload.edge_id} not available in current deployment",
+        ) from exc
 
     shutil.copyfile(sample_path, file_path)
-
-    edge_targets = resolve_edge_targets(
-        selected_edge_id=payload.edge_id,
-        broadcast_enabled=payload.broadcast_enabled,
-        broadcast_edge_ids=payload.broadcast_edge_ids,
-        edge_url_map=EDGE_URL_MAP,
-    )
 
     primary_edge_id, primary_edge_url = edge_targets[0]
 

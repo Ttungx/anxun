@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import App from './App'
+import App, { getValidSelectedEdgeId } from './App'
 import * as client from './api/client'
 
 vi.mock('./api/client', () => ({
@@ -260,6 +260,22 @@ beforeEach(() => {
 })
 
 describe('App', () => {
+  it('falls back to the first valid edge when the current selection is no longer routable', () => {
+    expect(
+      getValidSelectedEdgeId('edge2', [
+        {
+          edge_id: 'edge1',
+          display_name: 'Edge 1',
+          status: 'online',
+          location: 'Singapore Rack A',
+          last_reported_at: '2026-04-07T08:00:00Z',
+          threat_count: 2,
+          risk_level: 'high',
+        },
+      ]),
+    ).toBe('edge1')
+  })
+
   it('opens on 系统总览 by default and hides workspace-only controls', async () => {
     render(<App />)
 
@@ -582,12 +598,13 @@ describe('App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
 
-    expect(screen.getByText('中心上报')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /中心上报/ }))
     expect(screen.getByText('uploaded')).toBeInTheDocument()
     expect(screen.getAllByText('edge1-report-001').length).toBeGreaterThan(0)
-    expect(screen.getByText('历史报告')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /历史报告/ }))
 
     fireEvent.click(screen.getByRole('button', { name: /edge1-report-000/ }))
+    fireEvent.click(screen.getByRole('button', { name: /中心上报/ }))
 
     await waitFor(() => {
       expect(screen.getByText('edge1-task-000')).toBeInTheDocument()
@@ -664,12 +681,90 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
 
     expect(screen.getByText('归档总览')).toBeInTheDocument()
-    expect(screen.getByText('零威胁归档')).toBeInTheDocument()
-    expect(screen.getByText(/本次样本未检测到异常候选/)).toBeInTheDocument()
     expect(screen.getByText('归档状态')).toBeInTheDocument()
     expect(screen.getByText('已归档')).toBeInTheDocument()
     expect(screen.getByText('异常威胁')).toBeInTheDocument()
     expect(screen.getByText('demo-task-100')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /威胁证据/ }))
+
+    expect(screen.getByText('零威胁归档')).toBeInTheDocument()
+    expect(screen.getByText(/本次样本未检测到异常候选/)).toBeInTheDocument()
+  })
+
+  it('uses only currently available single-edge targets for demo dispatch', async () => {
+    vi.mocked(client.getEdges).mockResolvedValue([
+      {
+        edge_id: 'edge1',
+        display_name: 'Edge 1',
+        status: 'online',
+        location: 'Singapore Rack A',
+        last_reported_at: '2026-04-07T08:00:00Z',
+        threat_count: 2,
+        risk_level: 'high',
+      },
+    ])
+    vi.mocked(client.getDemoSamples).mockResolvedValue([
+      {
+        id: 'tinba',
+        filename: 'tinba.pcap',
+        display_name: 'Tinba',
+        size_bytes: 524_288,
+      },
+    ])
+    vi.mocked(client.startDemoDetection).mockResolvedValue({
+      status: 'accepted',
+      task_id: 'demo-task-edge1',
+      message: '演示任务已创建',
+    })
+    vi.mocked(client.getTaskStatus).mockResolvedValue({
+      task_id: 'demo-task-edge1',
+      status: 'completed',
+      stage: 'completed',
+      progress: 100,
+      message: '演示检测完成',
+    })
+    vi.mocked(client.getTaskResult).mockResolvedValue({
+      meta: {
+        task_id: 'demo-task-edge1',
+        timestamp: '2026-04-19T12:00:00Z',
+        agent_version: 'agent-v1',
+        processing_time_ms: 5100,
+      },
+      statistics: {
+        total_packets: 8192,
+        total_flows: 144,
+        normal_flows_dropped: 144,
+        anomaly_flows_detected: 0,
+        svm_filter_rate: '100.0%',
+        bandwidth_reduction: '11.4x',
+      },
+      threats: [],
+      metrics: {
+        original_pcap_size_bytes: 4_194_304,
+        json_output_size_bytes: 393_216,
+        bandwidth_saved_percent: 90.6,
+      },
+    })
+
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
+    fireEvent.click(screen.getByRole('button', { name: '演示样本' }))
+
+    await waitFor(() => {
+      expect(client.getDemoSamples).toHaveBeenCalledTimes(1)
+    })
+
+    expect(screen.getByText(/当前部署仅有 1 个可用 edge/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: '选择 Tinba 演示样本' }))
+    fireEvent.click(screen.getByRole('button', { name: '启动演示检测' }))
+
+    await waitFor(() => {
+      expect(client.startDemoDetection).toHaveBeenCalledWith('tinba', 'edge1', true, ['edge1'])
+    })
   })
 
   it('shows the demo empty state when the sample library is empty', async () => {
@@ -861,13 +956,18 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
 
     const archiveSummary = screen.getByRole('region', { name: '归档总览' })
-    const archiveEvidence = screen.getByRole('region', { name: '威胁证据' })
 
     expect(archiveSummary).toHaveTextContent('归档状态')
     expect(archiveSummary).toHaveTextContent('待复核')
     expect(archiveSummary).toHaveTextContent('异常威胁')
     expect(archiveSummary).toHaveTextContent('6')
+    expect(screen.getByText('2 threats detected on edge1')).toBeInTheDocument()
     expect(screen.getByText('任务编号')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '威胁证据' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /威胁证据/ }))
+
+    const archiveEvidence = screen.getByRole('region', { name: '威胁证据' })
     expect(archiveEvidence).toHaveTextContent('源 IP')
     expect(archiveEvidence).toHaveTextContent('Token')
     expect(archiveEvidence).toHaveTextContent('HTTP POST')
@@ -937,12 +1037,13 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
 
     const archiveSummary = screen.getByRole('region', { name: '归档总览' })
-    const archiveEvidence = screen.getByRole('region', { name: '威胁证据' })
 
     expect(archiveSummary).toHaveTextContent('归档状态')
     expect(archiveSummary).toHaveTextContent('已归档')
     expect(archiveSummary).toHaveTextContent('异常威胁')
     expect(archiveSummary).toHaveTextContent('0')
+    fireEvent.click(screen.getByRole('button', { name: /威胁证据/ }))
+    const archiveEvidence = screen.getByRole('region', { name: '威胁证据' })
     expect(archiveEvidence).toHaveTextContent('零威胁归档')
     expect(archiveEvidence).toHaveTextContent('本次样本未检测到异常候选')
   })
@@ -1003,10 +1104,11 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
 
     const archiveSummary = screen.getByRole('region', { name: '归档总览' })
-    const archiveEvidence = screen.getByRole('region', { name: '威胁证据' })
 
     expect(archiveSummary).toHaveTextContent('待复核')
     expect(archiveSummary).toHaveTextContent('4')
+    fireEvent.click(screen.getByRole('button', { name: /威胁证据/ }))
+    const archiveEvidence = screen.getByRole('region', { name: '威胁证据' })
     expect(archiveEvidence).toHaveTextContent('威胁明细待补充')
     expect(archiveEvidence).toHaveTextContent('已检出异常，但当前结果未返回详细威胁记录')
     expect(archiveEvidence).not.toHaveTextContent('零威胁归档')
@@ -1080,6 +1182,73 @@ describe('App', () => {
 
     expect(screen.getByLabelText('workflow-panel')).toHaveAttribute('data-stage', 'failed')
     expect(screen.getByLabelText('workflow-failed')).toHaveAttribute('data-state', 'failed')
+  })
+
+  it('keeps explicit failure reasons visible to the user', async () => {
+    vi.mocked(client.getDemoSamples).mockResolvedValue([])
+    vi.mocked(client.uploadPcap).mockResolvedValue({
+      status: 'accepted',
+      task_id: 'task-edge3-failed',
+      message: '任务已创建',
+    })
+    vi.mocked(client.getTaskStatus).mockResolvedValue({
+      task_id: 'task-edge3-failed',
+      status: 'failed',
+      stage: 'failed',
+      progress: 100,
+      message: '检测失败: edge3 不可达',
+    })
+
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
+
+    const input = screen.getByLabelText('上传 Pcap 样本')
+    const file = new File(['pcap'], 'edge3-failed.pcap', { type: 'application/octet-stream' })
+
+    fireEvent.change(input, { target: { files: [file] } })
+    fireEvent.click(screen.getByRole('button', { name: '提交检测任务' }))
+
+    expect((await screen.findAllByText(/检测失败: edge3 不可达/)).length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
+
+    expect(screen.getAllByText(/edge3 不可达/).length).toBeGreaterThan(0)
+  })
+
+  it('does not render a completed archive snapshot for a failed task', async () => {
+    vi.mocked(client.getDemoSamples).mockResolvedValue([])
+    vi.mocked(client.uploadPcap).mockResolvedValue({
+      status: 'accepted',
+      task_id: 'task-archive-failed',
+      message: '任务已创建',
+    })
+    vi.mocked(client.getTaskStatus).mockResolvedValue({
+      task_id: 'task-archive-failed',
+      status: 'failed',
+      stage: 'failed',
+      progress: 100,
+      message: '检测失败: edge3 不可达',
+    })
+
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
+
+    const input = screen.getByLabelText('上传 Pcap 样本')
+    const file = new File(['pcap'], 'archive-failed.pcap', { type: 'application/octet-stream' })
+
+    fireEvent.change(input, { target: { files: [file] } })
+    fireEvent.click(screen.getByRole('button', { name: '提交检测任务' }))
+
+    expect((await screen.findAllByText(/检测失败: edge3 不可达/)).length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
+
+    expect(screen.queryByRole('region', { name: '归档总览' })).not.toBeInTheDocument()
+    expect(screen.queryByText('归档状态')).not.toBeInTheDocument()
+    expect(screen.queryByText('已归档')).not.toBeInTheDocument()
+    expect(screen.queryByText('待复核')).not.toBeInTheDocument()
   })
 
   it('filters cases by edge and starts scoped network analysis without losing selection', async () => {

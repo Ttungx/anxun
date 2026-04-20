@@ -69,6 +69,43 @@ docker-compose up -d
 # 浏览器打开: http://localhost:3000
 ```
 
+### 开发模式
+
+正式模式命令保持不变：
+
+```bash
+docker compose up -d --build
+```
+
+日常开发使用热更新模式：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+```
+
+也可以直接用脚本：
+
+```bash
+./scripts/dev-up.sh
+./scripts/dev-down.sh
+```
+
+如果想传额外参数，也可以继续透传给 `docker compose`：
+
+```bash
+./scripts/dev-up.sh up -d
+./scripts/dev-up.sh config --services
+./scripts/dev-down.sh
+./scripts/dev-down.sh -v
+```
+
+开发模式下：
+
+- `console`、`edge-agent`、`central-agent` 使用源码挂载和 `uvicorn --reload`
+- 新增前端热更新服务 `console-frontend-dev`
+- 浏览器访问 `http://localhost:5173`
+- `/api` 请求会自动代理到开发模式下的 `console` 后端
+
 ### 验证服务
 
 ```bash

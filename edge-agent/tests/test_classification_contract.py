@@ -105,13 +105,40 @@ class TestParseClassificationResponse:
 
         assert result.evidence_signals == []
 
-    def test_label_is_case_sensitive(self):
-        """Labels must match the whitelist exactly — 'exploit' is not 'Exploit'."""
-        response = '{"label":"exploit","confidence":0.7,"rationale":"lowercase"}'
+    def test_normalizes_lowercase_malware_label(self):
+        response = '{"label":"malware","confidence":0.7,"rationale":"lowercase"}'
+        result = parse_classification_response(response)
+
+        assert result.label == "Malware"
+        assert result.parse_status == "ok"
+
+    def test_normalizes_mailware_typo_to_malware(self):
+        response = '{"label":"mailware","confidence":0.7,"rationale":"typo"}'
+        result = parse_classification_response(response)
+
+        assert result.label == "Malware"
+        assert result.parse_status == "ok"
+
+    def test_normalizes_c_and_c_to_c2(self):
+        response = '{"label":"C&C","confidence":0.7,"rationale":"legacy alias"}'
+        result = parse_classification_response(response)
+
+        assert result.label == "C2"
+        assert result.parse_status == "ok"
+
+    def test_normalizes_other_to_suspicious(self):
+        response = '{"label":"Other","confidence":0.7,"rationale":"legacy alias"}'
         result = parse_classification_response(response)
 
         assert result.label == "Suspicious"
-        assert result.parse_status == "invalid_label"
+        assert result.parse_status == "ok"
+
+    def test_normalizes_botnet_to_malware(self):
+        response = '{"label":"Botnet","confidence":0.7,"rationale":"legacy alias"}'
+        result = parse_classification_response(response)
+
+        assert result.label == "Malware"
+        assert result.parse_status == "ok"
 
     def test_all_allowed_labels_parse_correctly(self):
         for label in ALLOWED_LABELS:

@@ -66,13 +66,13 @@ class TrafficTokenizer:
         "Given the following traffic data <packet> that contains protocol fields, "
         "traffic features, and payloads. Please classify this traffic and determine "
         "if it is normal or malicious. If malicious, identify the threat type. "
-        "Categories include: 'Normal', 'Malware', 'Botnet', 'C&C', 'DDoS', 'Scan', 'Other'."
+        "Categories include: 'Normal', 'Malware', 'Exploit', 'C2', 'DDoS', 'Scan', 'Suspicious'."
     )
 
     # 简化的检测指令
     SIMPLE_INSTRUCTION = (
         "Analyze the following network traffic packet data. "
-        "Classify as: Normal, Malware, Botnet, C&C, DDoS, Scan, or Other."
+        "Classify as: Normal, Malware, Exploit, C2, DDoS, Scan, or Suspicious."
     )
 
     def __init__(self, max_token_length: int = 690):
@@ -241,8 +241,8 @@ class TrafficTextBuilder:
             instruction = (
                 "Given the following traffic data <packet> that contains protocol fields, "
                 "traffic features, and payloads. Please classify this traffic and determine "
-                "if it is normal or malicious. Categories include: Normal, Malware, Botnet, "
-                "C&C, DDoS, Scan, Other."
+                "if it is normal or malicious. Categories include: Normal, Malware, Exploit, "
+                "C2, DDoS, Scan, Suspicious."
             )
         else:
             instruction = "Analyze the following network traffic:"

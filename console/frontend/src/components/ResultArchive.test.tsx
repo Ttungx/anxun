@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { DetectionResult } from '../types/api'
 import { ResultArchive } from './ResultArchive'
@@ -68,6 +68,10 @@ describe('ResultArchive', () => {
     render(<ResultArchive result={createResult()} />)
 
     expect(screen.getByText('93.7%')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '威胁证据' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /威胁证据/ }))
+
     expect(screen.getByText('Botnet')).toBeInTheDocument()
     expect(screen.getByText('10.0.0.4')).toBeInTheDocument()
     expect(screen.getByText('120')).toBeInTheDocument()
@@ -93,7 +97,8 @@ describe('ResultArchive', () => {
 
     render(<ResultArchive result={resultWithIncidents} />)
 
-    expect(screen.getByText('事件结论')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /事件结论/ }))
+
     expect(screen.getByText('Suspicious activity toward 10.0.0.10:445')).toBeInTheDocument()
     expect(screen.getByText('Suspicious')).toBeInTheDocument()
     expect(screen.getByText('dst_port_445')).toBeInTheDocument()

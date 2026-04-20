@@ -22,6 +22,19 @@ from dataclasses import dataclass, field
 ALLOWED_LABELS: frozenset[str] = frozenset(
     {"Malware", "Exploit", "C2", "Scan", "DDoS", "Suspicious", "Normal"}
 )
+LABEL_ALIASES: dict[str, str] = {
+    "malware": "Malware",
+    "mailware": "Malware",
+    "botnet": "Malware",
+    "exploit": "Exploit",
+    "c2": "C2",
+    "c&c": "C2",
+    "scan": "Scan",
+    "ddos": "DDoS",
+    "suspicious": "Suspicious",
+    "other": "Suspicious",
+    "normal": "Normal",
+}
 
 
 @dataclass
@@ -96,6 +109,17 @@ def build_classification_prompt(*, flow_text: str, five_tuple: dict) -> str:
     )
 
 
+def normalize_classification_label(label: str) -> str | None:
+    normalized_label = str(label).strip()
+    if not normalized_label:
+        return None
+
+    if normalized_label in ALLOWED_LABELS:
+        return normalized_label
+
+    return LABEL_ALIASES.get(normalized_label.lower())
+
+
 def parse_classification_response(response: str) -> ClassificationParseResult:
     """Parse an LLM response string into a ClassificationParseResult.
 
@@ -123,7 +147,7 @@ def parse_classification_response(response: str) -> ClassificationParseResult:
         )
 
     # --- validate label ---
-    label = str(payload.get("label", "")).strip()
+    label = normalize_classification_label(str(payload.get("label", "")))
     if label not in ALLOWED_LABELS:
         return ClassificationParseResult(
             label="Suspicious",

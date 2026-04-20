@@ -18,6 +18,17 @@ from app.edge_routing import resolve_edge_targets
 
 
 class EdgeRoutingTests(unittest.TestCase):
+    def test_build_edge_url_map_defaults_to_edge1_only(self):
+        with patch.object(main, "EDGE_URL_MAP_STR", ""):
+            targets = main._build_edge_url_map()
+
+        self.assertEqual(
+            targets,
+            {
+                "edge1": "http://edge-agent:8002",
+            },
+        )
+
     def test_resolve_edge_targets_defaults_to_single_selected_edge(self):
         targets = resolve_edge_targets(
             selected_edge_id="edge2",
@@ -264,6 +275,35 @@ class DemoSamplesApiTests(unittest.TestCase):
                         BackgroundTasks(),
                     )
             self.assertEqual(exc.exception.status_code, 400)
+
+        import asyncio
+        asyncio.run(run_test())
+
+    def test_detect_demo_rejects_unavailable_selected_edge(self):
+        async def run_test():
+            sample_file = self.demo_dir / "demo_case.pcap"
+            sample_file.write_bytes(b"demo payload")
+            background_tasks = BackgroundTasks()
+
+            with patch.object(main, "DEMO_SAMPLES_DIR", self.demo_dir), patch.object(
+                main, "UPLOAD_DIR", self.upload_dir
+            ), patch.dict(
+                main.EDGE_URL_MAP,
+                {
+                    "edge1": "http://edge-agent:8002",
+                },
+                clear=True,
+            ):
+                with self.assertRaises(HTTPException) as exc:
+                    await main.detect_demo_sample(
+                        main.DemoDetectRequest(sample_id="demo_case.pcap", edge_id="edge3"),
+                        background_tasks,
+                    )
+
+            self.assertEqual(exc.exception.status_code, 400)
+            self.assertIn("edge3", exc.exception.detail)
+            self.assertEqual(background_tasks.tasks, [])
+            self.assertEqual(main.tasks, {})
 
         import asyncio
         asyncio.run(run_test())

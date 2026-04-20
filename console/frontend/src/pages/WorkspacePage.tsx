@@ -26,6 +26,7 @@ type WorkspacePageProps = {
   }
   broadcast: {
     enabled: boolean
+    selectedEdgeId: string | null
     edgeIds: string[]
     onToggle: () => void
   }
@@ -56,6 +57,17 @@ export function WorkspacePage({
   pipeline,
   resultSnapshot,
 }: WorkspacePageProps) {
+  const hasMultipleBroadcastTargets = broadcast.edgeIds.length > 1
+  const singleEdgeId = broadcast.selectedEdgeId ?? broadcast.edgeIds[0] ?? null
+  const broadcastToggleLabel = hasMultipleBroadcastTargets
+    ? '广播对比模式（同时向多个 edge 发送）'
+    : '单 edge 部署（当前仅有 1 个可用 edge）'
+  const broadcastNote = hasMultipleBroadcastTargets
+    ? `将向 ${broadcast.edgeIds.join(', ')} 发送检测请求`
+    : singleEdgeId
+      ? `当前部署仅有 1 个可用 edge，演示检测将只发送到 ${singleEdgeId}`
+      : '当前没有可用 edge，暂时无法广播对比'
+
   return (
     <div className={styles.page}>
       <section
@@ -117,11 +129,11 @@ export function WorkspacePage({
                       onChange={broadcast.onToggle}
                       disabled={busy}
                     />
-                    {' '}广播对比模式（同时向多个 edge 发送）
+                    {' '}{broadcastToggleLabel}
                   </label>
-                  {broadcast.enabled && (
+                  {(broadcast.enabled || !hasMultipleBroadcastTargets) && (
                     <span className={styles.broadcastNote}>
-                      将向 {broadcast.edgeIds.join(', ')} 发送检测请求
+                      {broadcastNote}
                     </span>
                   )}
                 </div>

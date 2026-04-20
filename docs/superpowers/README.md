@@ -1,45 +1,58 @@
 # Superpowers Docs Index
 
-当前 `docs/superpowers/` 按"是否应继续作为执行入口"区分为三类：
+当前 `docs/superpowers/` 按"是否应继续作为执行入口"区分为两类。
+归档位置统一为 `docs/exec-plans/completed/superpowers-plans/` 和 `docs/exec-plans/completed/superpowers-specs/`。
 
 ## Current Execution Entry Points
 
 当前应直接用于实现执行的文档：
 
-*(暂无活跃执行文档)*
+### Console Single-Edge Workflow Reliability Repair（活跃）
+
+- Design: `docs/superpowers/specs/2026-04-19-console-single-edge-workflow-reliability-repair-design.md`
+- Plan: `docs/superpowers/plans/2026-04-19-console-single-edge-workflow-reliability-repair-plan.md`
+
+目标：修复 console 在单 edge 部署下的错误路由、mock 成功回退和标签漂移问题，恢复真实可验证的检测工作流。
 
 ## Completed
 
-已完成并归档：
+已完成并归档到 `docs/exec-plans/completed/superpowers-{plans,specs}/`：
 
-### Runtime Stability Hardening（已完成）
+### Console CPA-Insppired Mid Redesign（已完成 2026-04-18）
 
-- Design: `docs/superpowers/completed/specs/2026-04-18-runtime-stability-hardening-design.md`
-- Plan: `docs/superpowers/completed/plans/2026-04-18-runtime-stability-hardening-plan.md`
+- Design: `docs/exec-plans/completed/superpowers-specs/2026-04-18-console-cpa-inspired-mid-redesign-design.md`
+- Plan: `docs/exec-plans/completed/superpowers-plans/2026-04-18-console-cpa-inspired-mid-redesign-plan.md`
 
-这组文档负责加固 `edge-agent -> central-edge-model-service` 链路的稳定性、失败路径处理与防回退测试。
+结果：console frontend 已重构为三页明确分工（系统总览、检测工作台、威胁归档），采用 CPA 风格布局节奏和非 sticky 页头，前端测试全部通过。
 
-### Central Edge Model Service vLLM Migration（已完成）
+### Runtime Stability Hardening（已完成 2026-04-18）
 
-- Design: `docs/superpowers/completed/specs/2026-04-17-central-edge-model-service-vllm-design.md`
-- Plan: `docs/superpowers/completed/plans/2026-04-17-central-edge-model-service-vllm-plan.md`
+- Design: `docs/exec-plans/completed/superpowers-specs/2026-04-18-runtime-stability-hardening-design.md`
+- Plan: `docs/exec-plans/completed/superpowers-plans/2026-04-18-runtime-stability-hardening-plan.md`
 
-这组文档负责把 edge 分类运行时从 `llm-service + llama.cpp + GGUF` 切换到 `central-edge-model-service + vLLM + HuggingFace weights`。
+结果：加固 `edge-agent -> central-edge-model-service` 链路的稳定性、失败路径处理与防回退测试，38 个测试全部通过。
 
-### Edge Classification Contract（已完成）
+### Central Edge Model Service vLLM Migration（已完成 2026-04-17）
 
-- Design: `docs/superpowers/completed/specs/2026-04-17-edge-classification-contract-design.md`
-- Plan: `docs/superpowers/completed/plans/2026-04-17-edge-classification-contract-plan.md`
+- Design: `docs/exec-plans/completed/superpowers-specs/2026-04-17-central-edge-model-service-vllm-design.md`
+- Plan: `docs/exec-plans/completed/superpowers-plans/2026-04-17-central-edge-model-service-vllm-plan.md`
 
-### Edge Guardrail Aggregation（已完成）
+结果：edge 分类运行时从 `llm-service + llama.cpp + GGUF` 切换到 `central-edge-model-service + vLLM + HuggingFace weights`。
 
-- Design: `docs/superpowers/completed/specs/2026-04-17-edge-guardrail-aggregation-design.md`
-- Plan: `docs/superpowers/completed/plans/2026-04-17-edge-guardrail-aggregation-plan.md`
+### Edge Classification Contract（已完成 2026-04-17）
 
-### Multi-Edge Routing（已完成）
+- Design: `docs/exec-plans/completed/superpowers-specs/2026-04-17-edge-classification-contract-design.md`
+- Plan: `docs/exec-plans/completed/superpowers-plans/2026-04-17-edge-classification-contract-plan.md`
 
-- Design: `docs/superpowers/completed/specs/2026-04-17-multi-edge-routing-design.md`
-- Plan: `docs/superpowers/completed/plans/2026-04-17-multi-edge-routing-plan.md`
+### Edge Guardrail Aggregation（已完成 2026-04-17）
+
+- Design: `docs/exec-plans/completed/superpowers-specs/2026-04-17-edge-guardrail-aggregation-design.md`
+- Plan: `docs/exec-plans/completed/superpowers-plans/2026-04-17-edge-guardrail-aggregation-plan.md`
+
+### Multi-Edge Routing（已完成 2026-04-17）
+
+- Design: `docs/exec-plans/completed/superpowers-specs/2026-04-17-multi-edge-routing-design.md`
+- Plan: `docs/exec-plans/completed/superpowers-plans/2026-04-17-multi-edge-routing-plan.md`
 
 ## Removed / Superseded
 

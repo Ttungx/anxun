@@ -1,0 +1,71 @@
+services:
+  console:
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --reload
+    volumes:
+      - ./console/backend/app:/app/app
+      - ./data/test_traffic/demo_show:/app/demo-samples:ro
+      - ./console/backend/uploads:/app/uploads
+
+  edge-agent:
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8002"
+      - --reload
+    volumes:
+      - ./edge-agent/app:/app/app
+      - ./edge-agent/uploads:/app/uploads
+
+  central-agent:
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8003"
+      - --reload
+    volumes:
+      - ./central-agent/app:/app/app
+      - central-agent-data:/app/data
+
+  console-frontend-dev:
+    image: node:20-alpine
+    container_name: tanwei-console-frontend-dev
+    working_dir: /workspace
+    command:
+      - sh
+      - -lc
+      - |
+        if [ ! -d node_modules ]; then
+          npm install --legacy-peer-deps
+        fi
+        npm run dev -- --host 0.0.0.0 --port 5173
+    environment:
+      - VITE_API_PROXY_TARGET=http://console:8000
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./console/frontend:/workspace
+      - console-frontend-node_modules:/workspace/node_modules
+      - console-frontend-npm-cache:/root/.npm
+    depends_on:
+      console:
+        condition: service_started
+    networks:
+      - tanwei-internal
+    restart: "no"
+
+volumes:
+  console-frontend-node_modules:
+  console-frontend-npm-cache:

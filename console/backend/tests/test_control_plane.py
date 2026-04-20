@@ -41,6 +41,29 @@ class ControlPlaneApiTests(unittest.TestCase):
 
         asyncio.run(run_test())
 
+    def test_get_edges_filters_inventory_to_currently_routable_edges(self):
+        async def run_test():
+            payload = [
+                {"edge_id": "edge1", "display_name": "Edge 1"},
+                {"edge_id": "edge2", "display_name": "Edge 2"},
+                {"edge_id": "edge3", "display_name": "Edge 3"},
+            ]
+
+            with patch.object(main.central_agent_client, "list_edges", return_value=payload), patch.dict(
+                main.EDGE_URL_MAP,
+                {
+                    "edge1": "http://edge-agent:8002",
+                },
+                clear=True,
+            ):
+                response = await main.get_edges()
+
+            self.assertEqual(response, [{"edge_id": "edge1", "display_name": "Edge 1"}])
+
+        import asyncio
+
+        asyncio.run(run_test())
+
     def test_get_latest_edge_report_returns_selected_edge_intel(self):
         async def run_test():
             payload = {
@@ -586,16 +609,14 @@ class HttpStatusErrorFallbackTests(unittest.TestCase):
 
         self.assertIn("analysis_id", payload)
 
-    def test_process_detection_uses_mock_result_on_edge_agent_http_status_error(self):
-        """When edge-agent returns a non-2xx response, the detection pipeline
-        must fall back to mock data instead of bubbling the exception."""
+    def test_process_detection_marks_failed_on_edge_agent_http_status_error(self):
+        """When edge-agent is unavailable, the task must fail without a synthetic result."""
         import asyncio
 
         task_id = "test-http-status-fallback"
         file_path = Path("/tmp/test-pcap-dummy.pcap")
         original_size = 1024
 
-        # Create a dummy file so the finally block can clean it up
         file_path.write_text("dummy")
 
         main.tasks[task_id] = {
@@ -614,8 +635,10 @@ class HttpStatusErrorFallbackTests(unittest.TestCase):
         with patch("app.main.httpx.post", side_effect=status_error):
             asyncio.run(main.process_detection(task_id, file_path, original_size, "http://edge-agent:8002"))
 
-        self.assertEqual(main.tasks[task_id]["status"], "completed")
-        self.assertIn("result", main.tasks[task_id])
+        self.assertEqual(main.tasks[task_id]["status"], "failed")
+        self.assertEqual(main.tasks[task_id]["stage"], "failed")
+        self.assertNotIn("result", main.tasks[task_id])
+        self.assertIn("503", main.tasks[task_id]["message"])
         main.tasks.pop(task_id, None)
 
 

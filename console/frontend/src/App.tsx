@@ -101,6 +101,69 @@ function mergeReportHistory(
   )
 }
 
+function buildResultHeadline(result: DetectionResult): string {
+  const incidentHeadline = result.incidents?.[0]?.headline
+  if (incidentHeadline) {
+    return incidentHeadline
+  }
+
+  const threatCount = result.statistics.anomaly_flows_detected
+  return threatCount === 0 ? '本次任务未检测到异常' : `检出 ${threatCount} 条异常威胁`
+}
+
+function buildResultRiskLevel(result: DetectionResult): string {
+  const incidentRiskLevel = result.incidents?.[0]?.risk_level
+  if (incidentRiskLevel) {
+    return incidentRiskLevel
+  }
+
+  const threatCount = result.statistics.anomaly_flows_detected
+  if (threatCount >= 5) return 'high'
+  if (threatCount > 0) return 'medium'
+  return 'low'
+}
+
+function buildCurrentTaskArchiveReport(
+  result: DetectionResult | null,
+  selectedEdgeId: string | null,
+  historyReports: EdgeReportHistoryItem[],
+): EdgeLatestReport | null {
+  if (!result) {
+    return null
+  }
+
+  const matchedHistoryReport = historyReports.find(
+    (report) => report.report.meta.task_id === result.meta.task_id,
+  )
+  if (matchedHistoryReport) {
+    return matchedHistoryReport
+  }
+
+  return {
+    edge_id: selectedEdgeId ?? historyReports[0]?.edge_id ?? 'edge1',
+    report_id: result.meta.task_id,
+    generated_at: result.meta.timestamp,
+    summary: {
+      headline: buildResultHeadline(result),
+      risk_level: buildResultRiskLevel(result),
+      threat_count: result.statistics.anomaly_flows_detected,
+      bandwidth_saved_percent: result.metrics.bandwidth_saved_percent,
+    },
+    report: result,
+  }
+}
+
+export function getValidSelectedEdgeId(
+  currentSelected: string | null,
+  edgeItems: EdgeSummary[],
+): string | null {
+  if (currentSelected && edgeItems.some((edge) => edge.edge_id === currentSelected)) {
+    return currentSelected
+  }
+
+  return edgeItems[0]?.edge_id ?? null
+}
+
 export default function App() {
   const [section, setSection] = useState<AppSection>('overview')
   const [sampleSource, setSampleSource] = useState<SampleSource>('upload')
@@ -123,6 +186,7 @@ export default function App() {
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
   const [selectedEdgeReport, setSelectedEdgeReport] = useState<EdgeLatestReport | null>(null)
   const [selectedEdgeReportId, setSelectedEdgeReportId] = useState<string | null>(null)
+  const [archiveManualSelectionId, setArchiveManualSelectionId] = useState<string | null>(null)
   const [edgeReports, setEdgeReports] = useState<EdgeReportHistoryItem[]>([])
   const [edgeReportLoading, setEdgeReportLoading] = useState(false)
   const [edgeReportError, setEdgeReportError] = useState<string | null>(null)
@@ -196,6 +260,7 @@ export default function App() {
             }
 
             setResult(resultData)
+            setSelectedEdgeReportId(resultData.meta.task_id)
             setAppState('completed')
             clearPolling()
             return true
@@ -248,6 +313,7 @@ export default function App() {
       setTaskId(null)
       setError(null)
       setResult(null)
+      setArchiveManualSelectionId(null)
       setProgress(0)
       setStage('pending')
       setMessage('样本已接收，正在创建检测任务。')
@@ -284,14 +350,19 @@ export default function App() {
       setTaskId(null)
       setError(null)
       setResult(null)
+      setArchiveManualSelectionId(null)
       setProgress(0)
       setStage('pending')
       setMessage('演示样本已选择，正在创建检测任务。')
 
-      const targetEdgeId = selectedEdgeId ?? 'edge1'
-      const broadcastEdgeIds = broadcastEnabled
-        ? edges.map((edge) => edge.edge_id)
-        : []
+      const targetEdgeId = getValidSelectedEdgeId(selectedEdgeId, edges)
+      if (!targetEdgeId) {
+        setAppState('failed')
+        setError('当前无可用 edge，无法启动演示检测')
+        setMessage('当前无可用 edge，无法启动演示检测。')
+        return false
+      }
+      const broadcastEdgeIds = broadcastEnabled ? edges.map((edge) => edge.edge_id) : []
 
       try {
         const response = await startDemoDetection(
@@ -328,6 +399,7 @@ export default function App() {
     setProgress(0)
     setMessage('')
     setResult(null)
+    setArchiveManualSelectionId(null)
     setError(null)
     setDemoSamples([])
     setDemoSamplesLoaded(false)
@@ -340,7 +412,7 @@ export default function App() {
     void getEdges()
       .then((edgeItems) => {
         setEdges(edgeItems)
-        setSelectedEdgeId((currentSelected) => currentSelected ?? edgeItems[0]?.edge_id ?? null)
+        setSelectedEdgeId((currentSelected) => getValidSelectedEdgeId(currentSelected, edgeItems))
         setEdgesError(null)
       })
       .catch((loadError) => {
@@ -352,6 +424,10 @@ export default function App() {
         setEdgesLoading(false)
       })
   }, [])
+
+  useEffect(() => {
+    setSelectedEdgeId((currentSelected) => getValidSelectedEdgeId(currentSelected, edges))
+  }, [edges])
 
   useEffect(() => {
     let cancelled = false
@@ -403,6 +479,7 @@ export default function App() {
     if (!selectedEdgeId) {
       setSelectedEdgeReport(null)
       setSelectedEdgeReportId(null)
+      setArchiveManualSelectionId(null)
       setEdgeReports([])
       return
     }
@@ -415,6 +492,7 @@ export default function App() {
     setEdgeReportsError(null)
     setSelectedEdgeReport(null)
     setSelectedEdgeReportId(null)
+    setArchiveManualSelectionId(null)
     setEdgeReports([])
 
     void Promise.allSettled([
@@ -570,6 +648,7 @@ export default function App() {
 
       setSelectedEdgeReport(report)
       setSelectedEdgeReportId(report.report_id)
+      setArchiveManualSelectionId(null)
       setEdgeReports(mergedReports)
       setEdges((currentEdges) =>
         currentEdges.map((edge) =>
@@ -694,6 +773,7 @@ export default function App() {
     },
     broadcast: {
       enabled: broadcastEnabled,
+      selectedEdgeId,
       edgeIds: edges.map((edge) => edge.edge_id),
       onToggle: () => {
         setBroadcastEnabled(!broadcastEnabled)
@@ -714,21 +794,39 @@ export default function App() {
       result,
     },
   }
-  const archiveResult = result ?? selectedEdgeReport?.report ?? null
-  const archiveReportHistory = result ? [] : edgeReports
-  const archiveSelectedReportId = result ? null : selectedEdgeReportId
+  const hasFailedCurrentTask = appState === 'failed' && !!taskId && !result
+  const currentTaskArchiveReport = hasFailedCurrentTask
+    ? null
+    : buildCurrentTaskArchiveReport(result, selectedEdgeId, edgeReports)
+  const archiveReportHistory = hasFailedCurrentTask
+    ? []
+    : mergeReportHistory(currentTaskArchiveReport, edgeReports)
+  const preferredArchiveSelectionId =
+    (archiveManualSelectionId &&
+    archiveReportHistory.some((report) => report.report_id === archiveManualSelectionId)
+      ? archiveManualSelectionId
+      : currentTaskArchiveReport?.report_id) ?? selectedEdgeReportId
+  const archiveSelectedReportId =
+    (preferredArchiveSelectionId &&
+    archiveReportHistory.some((report) => report.report_id === preferredArchiveSelectionId)
+      ? preferredArchiveSelectionId
+      : archiveReportHistory[0]?.report_id) ?? null
+  const archiveSelectedReport =
+    archiveReportHistory.find((report) => report.report_id === archiveSelectedReportId) ?? null
+  const archiveResult = archiveSelectedReport?.report ?? null
   const archiveProps = {
     archive: {
       result: archiveResult,
       reportHistory: archiveReportHistory,
       selectedReportId: archiveSelectedReportId,
-      reportHistoryLoading: !result && edgeReportsLoading,
-      reportHistoryError: !result ? edgeReportsError : null,
+      reportHistoryLoading: edgeReportsLoading,
+      reportHistoryError: edgeReportsError,
       onSelectReport: (reportId: string) => {
-        const report = edgeReports.find((item) => item.report_id === reportId)
+        const report = archiveReportHistory.find((item) => item.report_id === reportId)
         if (!report) return
         setSelectedEdgeReport(report)
         setSelectedEdgeReportId(reportId)
+        setArchiveManualSelectionId(reportId)
       },
     },
     caseReview: {
@@ -771,7 +869,9 @@ export default function App() {
           statusLabel={consoleViewModel.stateLabel}
           statusDetail={
             taskId
-              ? `${error || message || currentStage.detail} · 任务 ${taskId}`
+              ? error
+                ? error
+                : `${message || currentStage.detail} · 任务 ${taskId}`
               : error || message || currentStage.detail
           }
           actions={pageActions}
