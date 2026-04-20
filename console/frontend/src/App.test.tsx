@@ -1295,68 +1295,6 @@ describe('App', () => {
     expect(screen.queryByText('待复核')).not.toBeInTheDocument()
   })
 
-  it('renders stalled deep-analysis progress instead of a failed task', async () => {
-    vi.mocked(client.getDemoSamples).mockResolvedValue([])
-    vi.mocked(client.uploadPcap).mockResolvedValue({
-      status: 'accepted',
-      task_id: 'task-stalled-ui',
-      message: '任务已创建',
-    })
-    vi.mocked(client.getTaskStatus).mockResolvedValue({
-      task_id: 'task-stalled-ui',
-      status: 'stalled',
-      stage: 'deep_analysis',
-      progress: 68,
-      overall_progress: 68,
-      stage_progress: 42,
-      stage_counters: { completed: 21, total: 50, queued: 29, inflight: 2 },
-      message: '当前阶段耗时偏长',
-      last_progress_at: '2026-04-20T14:20:00Z',
-    })
-
-    render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
-    const input = screen.getByLabelText('上传 Pcap 样本')
-    const file = new File(['pcap'], 'slow.pcap', { type: 'application/octet-stream' })
-    fireEvent.change(input, { target: { files: [file] } })
-    fireEvent.click(screen.getByRole('button', { name: '提交检测任务' }))
-
-    expect(await screen.findByText('当前阶段耗时偏长')).toBeInTheDocument()
-    expect(screen.getAllByText('深度分析').length).toBeGreaterThan(0)
-    expect(screen.getByText('21 / 50')).toBeInTheDocument()
-    expect(screen.queryByText('任务失败')).not.toBeInTheDocument()
-  })
-
-  it('renders real per-stage progress instead of fixed 50 or 75 percent', async () => {
-    vi.mocked(client.getDemoSamples).mockResolvedValue([])
-    vi.mocked(client.uploadPcap).mockResolvedValue({
-      status: 'accepted',
-      task_id: 'task-stage-progress',
-      message: '任务已创建',
-    })
-    vi.mocked(client.getTaskStatus).mockResolvedValue({
-      task_id: 'task-stage-progress',
-      status: 'active',
-      stage: 'svm_prefilter',
-      progress: 31,
-      overall_progress: 31,
-      stage_progress: 12,
-      stage_counters: { processed: 120, total: 950 },
-      message: 'SVM 粗筛中',
-      last_progress_at: '2026-04-20T14:21:00Z',
-    })
-
-    render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
-    const input = screen.getByLabelText('上传 Pcap 样本')
-    const file = new File(['pcap'], 'progress.pcap', { type: 'application/octet-stream' })
-    fireEvent.change(input, { target: { files: [file] } })
-    fireEvent.click(screen.getByRole('button', { name: '提交检测任务' }))
-
-    expect(await screen.findByText('12%')).toBeInTheDocument()
-    expect(screen.getByText('120 / 950')).toBeInTheDocument()
-  })
-
   it('filters cases by edge and starts scoped network analysis without losing selection', async () => {
     vi.mocked(client.getCases).mockResolvedValue([
       {

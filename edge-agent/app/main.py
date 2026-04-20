@@ -26,7 +26,7 @@ import aiofiles
 import httpx
 from fastapi import FastAPI, File, HTTPException, UploadFile, BackgroundTasks
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from loguru import logger
 
 from .central_reporter import CentralReporter
@@ -42,8 +42,6 @@ from .incident_aggregator import aggregate_incidents
 from .report_mapper import build_edge_report_payload
 from .report_mapper import build_event_package
 from .traffic_tokenizer import TrafficTokenizer
-from .windowing import PacketEnvelope, SuspiciousWindow, SuspiciousWindowManager
-from .deep_analysis_scheduler import DeepAnalysisScheduler, ScheduledWindow
 
 
 # ============================================================
@@ -131,12 +129,9 @@ AGENT_VERSION = "1.0.0"
 class TaskStage(str, Enum):
     """任务阶段枚举"""
     PENDING = "pending"
-    PACKET_INTAKE = "packet_intake"
-    FLOW_SKETCH = "flow_sketch"
-    SVM_PREFILTER = "svm_prefilter"
-    WINDOWED_REASSEMBLY = "windowed_reassembly"
-    DEEP_ANALYSIS = "deep_analysis"
-    ARCHIVE_REPORT = "archive_report"
+    FLOW_RECONSTRUCTION = "flow_reconstruction"
+    SVM_FILTERING = "svm_filtering"
+    LLM_INFERENCE = "llm_inference"
     COMPLETED = "completed"
     FAILED = "failed"
 
@@ -144,30 +139,22 @@ class TaskStage(str, Enum):
 class TaskStatus(BaseModel):
     """任务状态"""
     task_id: str
-    status: str
-    stage: str
+    status: TaskStage
+    stage: TaskStage
     progress: int
-    overall_progress: int = 0
-    stage_progress: int = 0
-    stage_counters: Dict[str, int] = Field(default_factory=dict)
-    message: str = ""
-    created_at: str | None = None
-    updated_at: str | None = None
-    last_progress_at: str | None = None
+    message: str
+    created_at: str
+    updated_at: str
 
 
 @dataclass
 class Task:
     """异步任务"""
     task_id: str
-    status: str = "pending"
-    stage: TaskStage | str = TaskStage.PENDING
+    status: TaskStage = TaskStage.PENDING
+    stage: TaskStage = TaskStage.PENDING
     progress: int = 0
-    overall_progress: int = 0
-    stage_progress: int = 0
-    stage_counters: Dict[str, int] = field(default_factory=dict)
     message: str = "Task created"
-    last_progress_at: Optional[str] = None
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
     pcap_path: Optional[str] = None
@@ -201,83 +188,6 @@ central_reporter = CentralReporter(
     timeout_seconds=CENTRAL_AGENT_TIMEOUT_SECONDS,
 )
 evidence_cache = EvidenceCache(default_ttl_seconds=EVIDENCE_CACHE_TTL_SECONDS)
-
-
-def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-
-
-def serialize_stage(stage: TaskStage | str) -> str:
-    return stage.value if isinstance(stage, TaskStage) else str(stage)
-
-
-def serialize_status(status: TaskStage | str) -> str:
-    return status.value if isinstance(status, TaskStage) else str(status)
-
-
-def update_task_progress(
-    task: Task,
-    *,
-    stage: TaskStage,
-    overall_progress: int,
-    stage_progress: int,
-    counters: Dict[str, int],
-    message: str,
-) -> None:
-    task.status = "active"
-    task.stage = stage
-    task.progress = overall_progress
-    task.overall_progress = overall_progress
-    task.stage_progress = stage_progress
-    task.stage_counters = counters
-    task.message = message
-    task.last_progress_at = utc_now_iso()
-    task.updated_at = time.time()
-
-
-def flow_key_from_dict(five_tuple: dict[str, Any]) -> tuple[str, int, str, int, str]:
-    return (
-        str(five_tuple.get("src_ip", "")),
-        int(five_tuple.get("src_port", 0)),
-        str(five_tuple.get("dst_ip", "")),
-        int(five_tuple.get("dst_port", 0)),
-        str(five_tuple.get("protocol", "TCP")),
-    )
-
-
-def packet_flags_to_names(tcp_flags: int) -> set[str]:
-    flags: set[str] = set()
-    if tcp_flags & 0x01:
-        flags.add("FIN")
-    if tcp_flags & 0x04:
-        flags.add("RST")
-    if tcp_flags & 0x02:
-        flags.add("SYN")
-    if tcp_flags & 0x10:
-        flags.add("ACK")
-    return flags
-
-
-def payload_preview_from_bytes(payload: bytes) -> str:
-    if not payload:
-        return ""
-    preview = payload[:32]
-    try:
-        decoded = preview.decode("utf-8", errors="ignore").strip()
-    except Exception:
-        decoded = ""
-    return decoded or preview.hex()
-
-
-def five_tuple_to_dict(flow_key: tuple[str, int, str, int, str]) -> dict[str, Any]:
-    src_ip, src_port, dst_ip, dst_port, protocol = flow_key
-    return {
-        "src_ip": src_ip,
-        "src_port": src_port,
-        "dst_ip": dst_ip,
-        "dst_port": dst_port,
-        "protocol": protocol,
-    }
 
 
 # ============================================================
@@ -551,44 +461,24 @@ async def run_detection_pipeline(task_id: str):
         tokenizer = TrafficTokenizer(max_token_length=MAX_TOKEN_LENGTH)
         model_client = build_classification_model_client()
 
-        update_task_progress(
-            task,
-            stage=TaskStage.PACKET_INTAKE,
-            overall_progress=5,
-            stage_progress=0,
-            counters={},
-            message="正在接入样本并准备流式回放",
-        )
-        logger.info(f"[Task {task_id}] Stage 1: Packet intake")
+        # ============================================================
+        # 阶段1：基于五元组的流重组
+        # ============================================================
+        task.status = TaskStage.FLOW_RECONSTRUCTION
+        task.stage = TaskStage.FLOW_RECONSTRUCTION
+        task.progress = 10
+        task.message = "正在提取五元组、重组流"
+        task.updated_at = time.time()
+        logger.info(f"[Task {task_id}] Stage 1: Flow reconstruction")
 
         flows, pcap_stats = flow_processor.process_pcap(task.pcap_path)
         total_flows = len(flows)
 
-        update_task_progress(
-            task,
-            stage=TaskStage.FLOW_SKETCH,
-            overall_progress=15,
-            stage_progress=100 if total_flows == 0 else 0,
-            counters={
-                "packets_ingested": pcap_stats.get("total_packets", 0),
-                "flows_sketch_built": total_flows,
-            },
-            message="正在构建流草图",
-        )
-
         if total_flows == 0:
-            update_task_progress(
-                task,
-                stage=TaskStage.ARCHIVE_REPORT,
-                overall_progress=90,
-                stage_progress=100,
-                counters={
-                    "packets_ingested": pcap_stats.get("total_packets", 0),
-                    "flows_sketch_built": 0,
-                    "windows_completed": 0,
-                },
-                message="无有效流，正在归档空结果",
-            )
+            task.status = TaskStage.COMPLETED
+            task.stage = TaskStage.COMPLETED
+            task.progress = 100
+            task.message = "No valid flows detected"
             task.result = {
                 "meta": {
                     "task_id": task_id,
@@ -611,215 +501,144 @@ async def run_detection_pipeline(task_id: str):
                     "bandwidth_saved_percent": 0.0
                 }
             }
-            await attach_central_reporting(task)
-            task.status = "completed"
-            task.stage = TaskStage.COMPLETED
-            task.progress = 100
-            task.overall_progress = 100
-            task.stage_progress = 100
-            task.message = "No valid flows detected"
-            task.last_progress_at = utc_now_iso()
             task.updated_at = time.time()
+            await attach_central_reporting(task)
             return
 
+        # ============================================================
+        # 阶段2 & 3：双重截断 + SVM 初筛
+        # ============================================================
+        task.status = TaskStage.SVM_FILTERING
+        task.stage = TaskStage.SVM_FILTERING
+        task.progress = 30
+        task.message = "SVM 初筛丢弃正常流量"
+        task.updated_at = time.time()
         logger.info(f"[Task {task_id}] Stage 2-3: SVM filtering")
 
-        queued_windows: List[SuspiciousWindow] = []
+        anomaly_flows: List[AnomalyFlow] = []
         normal_count = 0
-        window_manager = SuspiciousWindowManager(
-            packet_limit=32,
-            time_limit_seconds=2,
-            idle_timeout_seconds=1,
-        )
+        svm_results = []
 
         for i, flow in enumerate(flows):
-            update_task_progress(
-                task,
-                stage=TaskStage.SVM_PREFILTER,
-                overall_progress=min(55, 20 + int((i / max(total_flows, 1)) * 35)),
-                stage_progress=int((i / max(total_flows, 1)) * 100),
-                counters={
-                    "processed": i,
-                    "total": total_flows,
-                    "flows_marked_normal": normal_count,
-                    "flows_marked_suspicious": len(queued_windows),
-                },
-                message="SVM 粗筛中",
-            )
             # 提取统计特征
             features = flow_processor.extract_statistical_features(flow)
 
             # 调用 SVM 服务
             svm_result = await call_svm_service(features)
+            svm_results.append(svm_result)
 
             # 判断是否异常
             if svm_result.get("prediction", 0) == 1:  # 1 = 异常
-                confidence = float(svm_result.get("confidence", 0.5))
-                flow_key = flow_key_from_dict(flow.five_tuple.to_dict())
-                packets = getattr(flow, "packets", None)
-                if packets:
-                    for packet in packets:
-                        queued_windows.extend(
-                            window_manager.ingest(
-                                flow_key=flow_key,
-                                packet=PacketEnvelope(
-                                    timestamp=packet.timestamp,
-                                    tcp_flags=packet_flags_to_names(packet.tcp_flags),
-                                    payload_preview=payload_preview_from_bytes(packet.payload),
-                                    size=packet.size,
-                                ),
-                                svm_confidence=confidence,
-                            )
-                        )
-                    queued_windows.extend(window_manager.flush_idle(now=flow.end_time or flow.start_time))
-                    trailing = window_manager.close_flow(flow_key)
-                    if trailing is not None:
-                        queued_windows.append(trailing)
-                else:
-                    flow_text = flow_processor.flow_to_text(flow)
-                    queued_windows.append(
-                        SuspiciousWindow(
-                            window_id=str(uuid.uuid4()),
-                            flow_key=flow_key,
-                            started_at=float(getattr(flow, "start_time", 0.0) or 0.0),
-                            last_seen_at=float(getattr(flow, "end_time", 0.0) or getattr(flow, "start_time", 0.0) or 0.0),
-                            packet_count=int(getattr(flow, "packet_count", 0) or 0),
-                            byte_count=int(getattr(flow, "total_bytes", 0) or 0),
-                            payload_preview=[flow_text] if flow_text else [],
-                            close_reason="flow_closed",
-                            svm_confidence=confidence,
-                        )
-                    )
+                # 准备异常流数据
+                flow_text = flow_processor.flow_to_text(flow)
+                anomaly_flows.append({
+                    "flow": flow,
+                    "flow_text": flow_text,
+                    "svm_confidence": svm_result.get("confidence", 0.5)
+                })
             else:
                 normal_count += 1
 
-        update_task_progress(
-            task,
-            stage=TaskStage.WINDOWED_REASSEMBLY,
-            overall_progress=60,
-            stage_progress=100,
-            counters={
-                "processed": total_flows,
-                "total": total_flows,
-                "flows_marked_normal": normal_count,
-                "flows_marked_suspicious": len(queued_windows),
-                "windows_queued": len(queued_windows),
-            },
-            message="粗筛完成，正在准备窗口分析单元",
-        )
+            # 更新进度
+            progress = 30 + int((i / total_flows) * 30)
+            task.progress = min(progress, 60)
+            task.updated_at = time.time()
 
-        logger.info(f"[Task {task_id}] SVM filtering complete: {normal_count} normal, {len(queued_windows)} windows queued")
+        logger.info(f"[Task {task_id}] SVM filtering complete: {normal_count} normal, {len(anomaly_flows)} anomaly")
 
+        # ============================================================
+        # 阶段4 & 5：跨模态对齐 + LLM 推理
+        # ============================================================
+        task.status = TaskStage.LLM_INFERENCE
+        task.stage = TaskStage.LLM_INFERENCE
+        task.progress = 65
+        task.message = "大模型正在进行 Token 推理"
+        task.updated_at = time.time()
         logger.info(f"[Task {task_id}] Stage 4-5: LLM inference")
 
         threats = []
-        scheduler = DeepAnalysisScheduler(max_inflight=2, merge_gap_seconds=0.5, promotion_confidence=0.85)
-        for window in queued_windows:
-            scheduler.enqueue(
-                ScheduledWindow(
-                    window_id=window.window_id,
-                    flow_key=window.flow_key,
-                    started_at=window.started_at,
-                    last_seen_at=window.last_seen_at,
-                    packet_count=window.packet_count,
-                    byte_count=window.byte_count,
-                    close_reason=window.close_reason,
-                    svm_confidence=window.svm_confidence,
-                    payload_preview=window.payload_preview,
-                )
+
+        for i, anomaly in enumerate(anomaly_flows):
+            flow = anomaly["flow"]
+            flow_text = anomaly["flow_text"]
+
+            # 跨模态分词
+            prompt, token_count, was_truncated = tokenizer.tokenize_flow(
+                flow_text=flow_text,
+                five_tuple=flow.five_tuple.to_dict()
             )
 
-        total_windows = max(
-            scheduler.queued_count + scheduler.inflight_count + scheduler.pending_promotion_count,
-            1,
-        )
+            # 调用模型服务 (max_tokens=96 for structured JSON output)
+            try:
+                content = await model_client.classify(
+                    system_prompt="You are a network traffic classifier. Return JSON only.",
+                    user_prompt=prompt,
+                    adapter_name=CLASSIFICATION_ADAPTER_NAME,
+                    max_tokens=96,
+                )
+            except ModelServiceError as exc:
+                raise HTTPException(
+                    status_code=503,
+                    detail={
+                        "error_code": "MODEL_SERVICE_UNAVAILABLE",
+                        "message": exc.message,
+                    },
+                ) from exc
 
-        while scheduler.queued_count or scheduler.inflight_count:
-            update_task_progress(
-                task,
-                stage=TaskStage.DEEP_ANALYSIS,
-                overall_progress=65 + int((len(threats) / total_windows) * 25),
-                stage_progress=int((len(threats) / total_windows) * 100),
-                counters={
-                    "completed": len(threats),
-                    "queued": scheduler.queued_count,
-                    "inflight": scheduler.inflight_count,
-                    "total_windows": total_windows,
-                    "pending_promotion": scheduler.pending_promotion_count,
+            # 解析 LLM 响应
+            classification = tokenizer.parse_llm_response(content)
+
+            # Apply guardrails — may override final_label for risky flows
+            classification = apply_guardrails(
+                flow={
+                    "five_tuple": flow.five_tuple.to_dict(),
+                    "flow_metadata": {"packet_count": flow.packet_count},
                 },
-                message="深度分析处理中",
+                classification=classification,
+                svm_confidence=anomaly["svm_confidence"],
             )
-            for scheduled in scheduler.start_available():
-                flow_text = "\n".join(segment for segment in scheduled.payload_preview if segment)
 
-                prompt, token_count, was_truncated = tokenizer.tokenize_flow(
-                    flow_text=flow_text,
-                    five_tuple=five_tuple_to_dict(scheduled.flow_key),
-                )
-
-                try:
-                    content = await model_client.classify(
-                        system_prompt="You are a network traffic classifier. Return JSON only.",
-                        user_prompt=prompt,
-                        adapter_name=CLASSIFICATION_ADAPTER_NAME,
-                        max_tokens=96,
-                    )
-                except ModelServiceError as exc:
-                    raise HTTPException(
-                        status_code=503,
-                        detail={
-                            "error_code": "MODEL_SERVICE_UNAVAILABLE",
-                            "message": exc.message,
-                        },
-                    ) from exc
-
-                classification = tokenizer.parse_llm_response(content)
-                classification = apply_guardrails(
-                    flow={
-                        "five_tuple": five_tuple_to_dict(scheduled.flow_key),
-                        "flow_metadata": {"packet_count": scheduled.packet_count},
-                    },
-                    classification=classification,
-                    svm_confidence=scheduled.svm_confidence,
-                )
-
-                threat = {
-                    "id": f"threat-{len(threats) + 1:03d}",
-                    "five_tuple": five_tuple_to_dict(scheduled.flow_key),
-                    "classification": {
-                        "primary_label": classification.get("final_label", "Unknown"),
-                        "secondary_label": classification.get("secondary_label"),
-                        "confidence": classification.get("llm_confidence", scheduled.svm_confidence),
-                        "model": CLASSIFICATION_ADAPTER_NAME or CLASSIFICATION_MODEL_NAME,
-                        "llm_raw_label": classification.get("llm_raw_label", "Unknown"),
-                        "llm_confidence": classification.get("llm_confidence"),
-                        "final_label": classification.get("final_label", "Unknown"),
-                        "final_reason": classification.get("final_reason", ""),
-                        "parse_status": classification.get("parse_status", "ok"),
-                        "guardrail_candidate": classification.get("guardrail_candidate", False),
-                        "guardrail_adjusted": classification.get("guardrail_adjusted", False),
-                        "evidence_signals": classification.get("evidence_signals", []),
-                    },
-                    "flow_metadata": {
-                        "start_time": datetime.fromtimestamp(scheduled.started_at, timezone.utc).isoformat()
-                        if scheduled.started_at
-                        else None,
-                        "end_time": datetime.fromtimestamp(scheduled.last_seen_at, timezone.utc).isoformat()
-                        if scheduled.last_seen_at
-                        else None,
-                        "packet_count": scheduled.packet_count,
-                        "byte_count": scheduled.byte_count,
-                        "avg_packet_size": scheduled.byte_count / scheduled.packet_count
-                        if scheduled.packet_count > 0
-                        else 0.0,
-                    },
-                    "token_info": {
-                        "token_count": token_count,
-                        "truncated": was_truncated,
-                    },
+            # 构建威胁信息
+            # classification dict now includes stable downstream fields from
+            # the JSON contract: llm_raw_label, llm_confidence, final_label,
+            # final_reason, parse_status, guardrail_candidate, evidence_signals,
+            # guardrail_adjusted
+            threat = {
+                "id": f"threat-{len(threats) + 1:03d}",
+                "five_tuple": flow.five_tuple.to_dict(),
+                "classification": {
+                    "primary_label": classification.get("final_label", "Unknown"),
+                    "secondary_label": classification.get("secondary_label"),
+                    "confidence": classification.get("llm_confidence", anomaly["svm_confidence"]),
+                    "model": CLASSIFICATION_ADAPTER_NAME or CLASSIFICATION_MODEL_NAME,
+                    # --- contract-enforced fields for downstream guardrail & incident ---
+                    "llm_raw_label": classification.get("llm_raw_label", "Unknown"),
+                    "llm_confidence": classification.get("llm_confidence"),
+                    "final_label": classification.get("final_label", "Unknown"),
+                    "final_reason": classification.get("final_reason", ""),
+                    "parse_status": classification.get("parse_status", "ok"),
+                    "guardrail_candidate": classification.get("guardrail_candidate", False),
+                    "guardrail_adjusted": classification.get("guardrail_adjusted", False),
+                    "evidence_signals": classification.get("evidence_signals", []),
+                },
+                "flow_metadata": {
+                    "start_time": datetime.fromtimestamp(flow.start_time, timezone.utc).isoformat() if flow.start_time else None,
+                    "end_time": datetime.fromtimestamp(flow.end_time, timezone.utc).isoformat() if flow.end_time else None,
+                    "packet_count": flow.packet_count,
+                    "byte_count": flow.total_bytes,
+                    "avg_packet_size": flow.total_bytes / flow.packet_count if flow.packet_count > 0 else 0.0
+                },
+                "token_info": {
+                    "token_count": token_count,
+                    "truncated": was_truncated
                 }
-                threats.append(threat)
-                scheduler.mark_done(scheduled.window_id)
+            }
+            threats.append(threat)
+
+            # 更新进度
+            progress = 65 + int((i / len(anomaly_flows)) * 25) if anomaly_flows else 90
+            task.progress = min(progress, 90)
+            task.updated_at = time.time()
 
         # ============================================================
         # 生成最终结果
@@ -828,18 +647,11 @@ async def run_detection_pipeline(task_id: str):
         # Aggregate threats into incidents
         incidents = aggregate_incidents(threats)
 
-        update_task_progress(
-            task,
-            stage=TaskStage.ARCHIVE_REPORT,
-            overall_progress=90,
-            stage_progress=100,
-            counters={
-                "windows_completed": len(threats),
-                "threats_generated": len(threats),
-                "incidents_generated": len(incidents),
-            },
-            message="正在归档结果并上报中心",
-        )
+        task.status = TaskStage.COMPLETED
+        task.stage = TaskStage.COMPLETED
+        task.progress = 100
+        task.message = "检测完成"
+        task.updated_at = time.time()
 
         # 计算统计信息
         svm_filter_rate = (normal_count / total_flows * 100) if total_flows > 0 else 0.0
@@ -874,43 +686,27 @@ async def run_detection_pipeline(task_id: str):
 
         task.result = result
         await attach_central_reporting(task)
-        task.status = "completed"
-        task.stage = TaskStage.COMPLETED
-        task.progress = 100
-        task.overall_progress = 100
-        task.stage_progress = 100
-        task.message = "检测完成"
-        task.last_progress_at = utc_now_iso()
-        task.updated_at = time.time()
 
         logger.info(f"[Task {task_id}] Detection complete: {len(threats)} threats found")
 
     except HTTPException as exc:
         # 后台任务不能继续向 ASGI 层抛出 HTTPException，否则会导致
         # "response already started" 并让 console 永远轮询不到终态。
-        task.status = "failed"
+        task.status = TaskStage.FAILED
         task.stage = TaskStage.FAILED
         task.progress = 0
-        task.overall_progress = 0
-        task.stage_progress = 0
-        task.stage_counters = {}
         detail = exc.detail if isinstance(exc.detail, dict) else {}
         task.error = str(detail.get("message") or exc.detail or "Service unavailable")
         task.message = "检测失败"
-        task.last_progress_at = utc_now_iso()
         task.updated_at = time.time()
 
     except Exception as e:
         logger.exception(f"[Task {task_id}] Detection failed: {e}")
-        task.status = "failed"
+        task.status = TaskStage.FAILED
         task.stage = TaskStage.FAILED
         task.progress = 0
-        task.overall_progress = 0
-        task.stage_progress = 0
-        task.stage_counters = {}
         task.error = str(e)
         task.message = "检测失败"
-        task.last_progress_at = utc_now_iso()
         task.updated_at = time.time()
 
 
@@ -990,14 +786,10 @@ async def start_detection(
     # 创建任务
     task = Task(
         task_id=task_id,
-        status="pending",
+        status=TaskStage.PENDING,
         stage=TaskStage.PENDING,
         progress=0,
-        overall_progress=0,
-        stage_progress=0,
-        stage_counters={},
         message="Detection task started",
-        last_progress_at=None,
         created_at=time.time(),
         updated_at=time.time(),
         pcap_path=pcap_path,
@@ -1093,14 +885,10 @@ async def get_task_status(task_id: str):
 
     return {
         "task_id": task.task_id,
-        "status": serialize_status(task.status),
-        "stage": serialize_stage(task.stage),
-        "progress": task.overall_progress,
-        "overall_progress": task.overall_progress,
-        "stage_progress": task.stage_progress,
-        "stage_counters": task.stage_counters,
-        "message": task.message,
-        "last_progress_at": task.last_progress_at,
+        "status": task.status.value,
+        "stage": task.stage.value,
+        "progress": task.progress,
+        "message": task.message
     }
 
 
@@ -1120,27 +908,25 @@ async def get_task_result(task_id: str):
             }
         )
 
-    task_status = serialize_status(task.status)
-
-    if task_status == TaskStage.PENDING.value:
+    if task.status == TaskStage.PENDING:
         return {
             "task_id": task.task_id,
             "status": "pending",
             "message": "Task is waiting to be processed"
         }
 
-    if task_status == TaskStage.FAILED.value:
+    if task.status == TaskStage.FAILED:
         return {
             "task_id": task.task_id,
             "status": "failed",
             "error": task.error
         }
 
-    if task_status != TaskStage.COMPLETED.value:
+    if task.status != TaskStage.COMPLETED:
         return {
             "task_id": task.task_id,
-            "status": task_status,
-            "progress": task.overall_progress,
+            "status": task.status.value,
+            "progress": task.progress,
             "message": task.message
         }
 

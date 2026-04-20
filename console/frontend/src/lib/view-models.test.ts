@@ -113,7 +113,7 @@ describe('buildOverviewViewModel', () => {
       '8 / 128',
       '4.20s',
     ])
-    expect(viewModel.pipeline[3]).toEqual({
+    expect(viewModel.pipeline[2]).toEqual({
       label: 'SVM 初筛',
       detail: '快速过滤大部分正常流量，压低后续推理成本。',
     })

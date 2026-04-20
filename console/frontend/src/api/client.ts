@@ -58,9 +58,7 @@ export async function getTaskResult(taskId: string, signal?: RequestSignal): Pro
 }
 
 export async function getDemoSamples(signal?: RequestSignal): Promise<DemoSample[]> {
-  const response = signal
-    ? await fetch(`${API_BASE}/demo-samples`, { signal })
-    : await fetch(`${API_BASE}/demo-samples`)
+  const response = await fetch(`${API_BASE}/demo-samples`, { signal })
 
   if (!response.ok) {
     throw new Error('Demo sample list unavailable')

@@ -71,18 +71,10 @@ central-agent -> edge-agent
 ```json
 {
   "task_id": "uuid-string",
-  "status": "pending|active|stalled|completed|failed",
-  "stage": "pending|packet_intake|flow_sketch|svm_prefilter|windowed_reassembly|deep_analysis|archive_report|completed|failed",
-  "progress": 68,
-  "overall_progress": 68,
-  "stage_progress": 42,
-  "stage_counters": {
-    "completed": 21,
-    "total": 50,
-    "queued": 29
-  },
-  "message": "当前阶段耗时偏长",
-  "last_progress_at": "2026-04-20T14:20:00Z"
+  "status": "pending|flow_reconstruction|svm_filtering|llm_inference|completed|failed",
+  "stage": "pending|flow_reconstruction|svm_filtering|llm_inference|completed|failed",
+  "progress": 75,
+  "message": "SVM 初筛丢弃正常流量"
 }
 ```
 

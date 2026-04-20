@@ -9,25 +9,14 @@ type WorkflowChainProps = {
 
 const STAGE_TO_ITEM_ID: Record<PipelineStage, string> = {
   pending: 'waiting',
-  packet_intake: 'packet_intake',
-  flow_sketch: 'flow_sketch',
-  svm_prefilter: 'svm_prefilter',
-  windowed_reassembly: 'windowed_reassembly',
-  deep_analysis: 'deep_analysis',
-  archive_report: 'archive',
+  flow_reconstruction: 'flow_reconstruction',
+  svm_filtering: 'svm_filtering',
+  llm_inference: 'llm_inference',
   completed: 'archive',
   failed: 'failed',
 }
 
-const ITEM_IDS = [
-  'waiting',
-  'packet_intake',
-  'flow_sketch',
-  'svm_prefilter',
-  'windowed_reassembly',
-  'deep_analysis',
-  'archive',
-] as const
+const ITEM_IDS = ['waiting', 'flow_reconstruction', 'svm_filtering', 'llm_inference', 'archive'] as const
 
 export function WorkflowChain({ items, activeStage }: WorkflowChainProps) {
   const currentId = STAGE_TO_ITEM_ID[activeStage]

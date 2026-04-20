@@ -1,6 +1,6 @@
 import type { DemoSample, DetectionResult, Incident, PipelineStage } from '../types/api'
 
-export type AppState = 'idle' | 'uploading' | 'processing' | 'stalled' | 'completed' | 'failed'
+export type AppState = 'idle' | 'uploading' | 'processing' | 'completed' | 'failed'
 
 interface MetricCard {
   label: string
@@ -49,7 +49,6 @@ const APP_STATE_LABEL: Record<AppState, string> = {
   idle: '待命',
   uploading: '上传中',
   processing: '分析中',
-  stalled: '阶段滞留',
   completed: '已完成',
   failed: '异常终止',
 }
@@ -60,24 +59,16 @@ const PIPELINE: PipelineItem[] = [
     detail: '任务进入队列，准备接管样本。',
   },
   {
-    label: '报文接入',
-    detail: '接收样本并推进仿真态流式回放。',
-  },
-  {
-    label: '流草图',
-    detail: '归并轻量流统计，为粗筛建立工作单位。',
+    label: '流重组',
+    detail: '对原始包进行会话重建，准备进入筛选链路。',
   },
   {
     label: 'SVM 初筛',
     detail: '快速过滤大部分正常流量，压低后续推理成本。',
   },
   {
-    label: '窗口重组',
-    detail: '将可疑流量封装成混合窗口分析单元。',
-  },
-  {
-    label: '深度分析',
-    detail: '对窗口化候选执行语义推理与标签判定。',
+    label: 'LLM 推理',
+    detail: '对异常候选进行语义分析与标签判定。',
   },
   {
     label: '结果归档',
