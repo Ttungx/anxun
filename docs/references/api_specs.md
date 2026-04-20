@@ -86,6 +86,26 @@ central-agent -> edge-agent
 }
 ```
 
+#### GET `/api/tasks/active`
+
+返回当前可恢复的进行中任务摘要，供刷新恢复和任务接管列表使用。
+
+```json
+[
+  {
+    "task_id": "task-new",
+    "status": "stalled",
+    "stage": "deep_analysis",
+    "overall_progress": 72,
+    "stage_progress": 36,
+    "filename": "newer.pcap",
+    "last_progress_at": "2026-04-20T10:10:00Z",
+    "updated_at": "2026-04-20T10:10:05Z",
+    "recoverable": true
+  }
+]
+```
+
 #### GET `/api/result/{task_id}`
 
 返回检测最终结果。当前 `meta.central_reporting` 已从 report-only 元数据升级为事件级元数据：

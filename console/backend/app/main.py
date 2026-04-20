@@ -139,6 +139,18 @@ class TaskStatus(BaseModel):
     last_progress_at: str | None = None
 
 
+class ActiveTaskSummary(BaseModel):
+    task_id: str
+    status: str
+    stage: str
+    overall_progress: int
+    stage_progress: int = 0
+    filename: str = ""
+    last_progress_at: str | None = None
+    updated_at: str | None = None
+    recoverable: bool = True
+
+
 class DetectionResponse(BaseModel):
     status: str
     task_id: str
@@ -176,6 +188,7 @@ def get_demo_sample_files() -> List[Path]:
 
 
 def initialize_task(task_id: str, filename: str, original_size: int) -> None:
+    now = utc_now_iso()
     tasks[task_id] = {
         "task_id": task_id,
         "status": "pending",
@@ -186,10 +199,32 @@ def initialize_task(task_id: str, filename: str, original_size: int) -> None:
         "stage_counters": {},
         "message": "任务已创建，等待处理",
         "last_progress_at": None,
+        "updated_at": now,
+        "recoverable": True,
         "filename": filename,
         "original_size": original_size,
-        "created_at": utc_now_iso(),
+        "created_at": now,
     }
+
+
+def summarize_task(task: dict[str, Any]) -> dict[str, Any]:
+    active_statuses = {"pending", "active", "stalled"}
+    return {
+        "task_id": task["task_id"],
+        "status": task.get("status", "unknown"),
+        "stage": task.get("stage", "unknown"),
+        "overall_progress": task.get("overall_progress", task.get("progress", 0)),
+        "stage_progress": task.get("stage_progress", 0),
+        "filename": task.get("filename", ""),
+        "last_progress_at": task.get("last_progress_at"),
+        "updated_at": task.get("updated_at"),
+        "recoverable": task.get("recoverable", task.get("status") in active_statuses),
+    }
+
+
+def mark_task_updated(task: dict[str, Any]) -> None:
+    task["updated_at"] = utc_now_iso()
+    task["recoverable"] = task.get("status") in {"pending", "active", "stalled"}
 
 
 def resolve_demo_sample(sample_id: str) -> Path:
@@ -232,6 +267,7 @@ async def process_detection(task_id: str, file_path: Path, original_size: int, e
             tasks[task_id]["stage_progress"] = 100
             tasks[task_id]["message"] = "检测完成"
             tasks[task_id]["edge_agent_task_id"] = edge_result.get("edge_agent_task_id")
+            mark_task_updated(tasks[task_id])
         elif edge_result["status"] == "stalled":
             tasks[task_id]["status"] = "stalled"
             tasks[task_id]["edge_agent_task_id"] = edge_result.get("edge_agent_task_id")
@@ -239,6 +275,7 @@ async def process_detection(task_id: str, file_path: Path, original_size: int, e
                 "message",
                 tasks[task_id].get("message", "当前阶段耗时偏长，但任务仍在运行"),
             )
+            mark_task_updated(tasks[task_id])
         else:
             tasks[task_id]["status"] = "failed"
             tasks[task_id]["stage"] = "failed"
@@ -248,11 +285,13 @@ async def process_detection(task_id: str, file_path: Path, original_size: int, e
             else:
                 tasks[task_id]["message"] = f"检测失败: {tasks[task_id]['error']}"
             tasks[task_id]["edge_agent_task_id"] = edge_result.get("edge_agent_task_id")
+            mark_task_updated(tasks[task_id])
     except Exception as exc:
         tasks[task_id]["status"] = "failed"
         tasks[task_id]["stage"] = "failed"
         tasks[task_id]["error"] = str(exc)
         tasks[task_id]["message"] = f"检测失败: {exc}"
+        mark_task_updated(tasks[task_id])
         logger.exception("[Task %s] Detection failed with exception", task_id)
     finally:
         if file_path.exists():
@@ -277,6 +316,7 @@ async def _process_single_edge_detection(
         tasks[task_id]["stage_counters"] = {}
         tasks[task_id]["message"] = "正在提取五元组、重组流"
         tasks[task_id]["last_progress_at"] = utc_now_iso()
+        mark_task_updated(tasks[task_id])
 
         logger.info(
             "[Task %s] Starting detection, edge=%s, file_size=%s, edge_url=%s",
@@ -294,6 +334,7 @@ async def _process_single_edge_detection(
         tasks[task_id]["stage_progress"] = 0
         tasks[task_id]["message"] = "SVM 初筛丢弃正常流量"
         tasks[task_id]["last_progress_at"] = utc_now_iso()
+        mark_task_updated(tasks[task_id])
 
         try:
             files = {
@@ -340,6 +381,7 @@ async def _process_single_edge_detection(
                 tasks[task_id]["stage_counters"] = stage_counters
                 tasks[task_id]["message"] = message
                 tasks[task_id]["last_progress_at"] = last_progress_at
+                mark_task_updated(tasks[task_id])
 
                 if live_status == "completed" or edge_stage == "completed":
                     result_response = httpx.get(
@@ -378,6 +420,7 @@ async def _process_single_edge_detection(
                 if attempt >= EDGE_AGENT_POLL_SOFT_LIMIT and edge_status == "active":
                     tasks[task_id]["status"] = "stalled"
                     tasks[task_id]["message"] = message or "当前阶段耗时偏长，但任务仍在运行"
+                    mark_task_updated(tasks[task_id])
                     return {
                         "edge_id": edge_id,
                         "edge_url": edge_url,
@@ -387,6 +430,7 @@ async def _process_single_edge_detection(
                     }
 
                 tasks[task_id]["status"] = live_status
+                mark_task_updated(tasks[task_id])
                 await asyncio.sleep(1)
             else:
                 timeout_error = "Polling timeout: detection did not reach terminal state"
@@ -395,6 +439,7 @@ async def _process_single_edge_detection(
                 tasks[task_id]["stage"] = tasks[task_id].get("stage", "failed")
                 tasks[task_id]["error"] = "Task hard timeout exceeded"
                 tasks[task_id]["message"] = "检测超时，任务在硬超时内未完成"
+                mark_task_updated(tasks[task_id])
                 return {
                     "edge_id": edge_id,
                     "edge_url": edge_url,
@@ -481,21 +526,26 @@ async def process_detection_multi_edge(
                 f"{edge_id}: {message}" for edge_id, message in failed_results.items()
             )
             tasks[task_id]["message"] = "广播检测失败"
+            mark_task_updated(tasks[task_id])
             return
 
         tasks[task_id]["status"] = "completed"
         tasks[task_id]["stage"] = "completed"
         tasks[task_id]["progress"] = 100
+        tasks[task_id]["overall_progress"] = 100
+        tasks[task_id]["stage_progress"] = 100
         tasks[task_id]["message"] = (
             "广播检测完成（部分 edge 失败）" if failed_results else "广播检测完成"
         )
         if failed_results:
             tasks[task_id]["edge_failures"] = failed_results
+        mark_task_updated(tasks[task_id])
     except Exception as exc:
         tasks[task_id]["status"] = "failed"
         tasks[task_id]["stage"] = "failed"
         tasks[task_id]["error"] = str(exc)
         tasks[task_id]["message"] = f"广播检测失败: {exc}"
+        mark_task_updated(tasks[task_id])
         logger.exception("[Task %s] Broadcast detection failed with exception", task_id)
     finally:
         if file_path.exists():
@@ -781,6 +831,18 @@ async def get_task_status(task_id: str) -> TaskStatus:
         message=task.get("message", ""),
         last_progress_at=task.get("last_progress_at"),
     )
+
+
+@app.get("/api/tasks/active")
+async def get_active_tasks() -> list[dict[str, Any]]:
+    active_statuses = {"pending", "active", "stalled"}
+    active_items = [
+        summarize_task(task)
+        for task in tasks.values()
+        if task.get("status") in active_statuses
+    ]
+    active_items.sort(key=lambda item: item.get("updated_at") or "", reverse=True)
+    return active_items
 
 
 @app.get("/api/result/{task_id}")

@@ -182,6 +182,8 @@ class DemoSamplesApiTests(unittest.TestCase):
             self.assertEqual(task["stage"], "pending")
             self.assertEqual(task["filename"], "demo_case.pcap")
             self.assertEqual(task["original_size"], len(b"demo payload"))
+            self.assertIsNotNone(task["updated_at"])
+            self.assertTrue(task["recoverable"])
             self.assertEqual(len(background_tasks.tasks), 1)
             queued = background_tasks.tasks[0]
             self.assertIs(queued.func, fake_process_detection)
