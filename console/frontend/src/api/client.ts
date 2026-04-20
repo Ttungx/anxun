@@ -16,13 +16,16 @@ import type {
 
 const API_BASE = '/api'
 
-export async function uploadPcap(file: File): Promise<DetectionResponse> {
+type RequestSignal = AbortSignal | undefined
+
+export async function uploadPcap(file: File, signal?: RequestSignal): Promise<DetectionResponse> {
   const formData = new FormData()
   formData.append('file', file)
 
   const response = await fetch(`${API_BASE}/detect`, {
     method: 'POST',
     body: formData,
+    signal,
   })
 
   if (!response.ok) {
@@ -33,8 +36,8 @@ export async function uploadPcap(file: File): Promise<DetectionResponse> {
   return response.json()
 }
 
-export async function getTaskStatus(taskId: string): Promise<TaskStatus> {
-  const response = await fetch(`${API_BASE}/status/${taskId}`)
+export async function getTaskStatus(taskId: string, signal?: RequestSignal): Promise<TaskStatus> {
+  const response = await fetch(`${API_BASE}/status/${taskId}`, { signal })
 
   if (!response.ok) {
     throw new Error('Task not found')
@@ -43,8 +46,8 @@ export async function getTaskStatus(taskId: string): Promise<TaskStatus> {
   return response.json()
 }
 
-export async function getTaskResult(taskId: string): Promise<DetectionResult> {
-  const response = await fetch(`${API_BASE}/result/${taskId}`)
+export async function getTaskResult(taskId: string, signal?: RequestSignal): Promise<DetectionResult> {
+  const response = await fetch(`${API_BASE}/result/${taskId}`, { signal })
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({ detail: 'Result not found' }))
@@ -54,8 +57,8 @@ export async function getTaskResult(taskId: string): Promise<DetectionResult> {
   return response.json()
 }
 
-export async function getDemoSamples(): Promise<DemoSample[]> {
-  const response = await fetch(`${API_BASE}/demo-samples`)
+export async function getDemoSamples(signal?: RequestSignal): Promise<DemoSample[]> {
+  const response = await fetch(`${API_BASE}/demo-samples`, { signal })
 
   if (!response.ok) {
     throw new Error('Demo sample list unavailable')
@@ -69,6 +72,7 @@ export async function startDemoDetection(
   edgeId: string = 'edge1',
   broadcastEnabled: boolean = false,
   broadcastEdgeIds: string[] = [],
+  signal?: RequestSignal,
 ): Promise<DetectionResponse> {
   const response = await fetch(`${API_BASE}/detect-demo`, {
     method: 'POST',
@@ -79,6 +83,7 @@ export async function startDemoDetection(
       broadcast_enabled: broadcastEnabled,
       broadcast_edge_ids: broadcastEdgeIds,
     }),
+    signal,
   })
 
   if (!response.ok) {

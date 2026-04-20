@@ -671,9 +671,15 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '启动演示检测' }))
 
     await waitFor(() => {
-      expect(client.startDemoDetection).toHaveBeenCalledWith('dns-tunnel', expect.any(String), false, expect.any(Array))
-      expect(client.getTaskStatus).toHaveBeenCalledWith('demo-task-100')
-      expect(client.getTaskResult).toHaveBeenCalledWith('demo-task-100')
+      expect(client.startDemoDetection).toHaveBeenCalledWith(
+        'dns-tunnel',
+        expect.any(String),
+        false,
+        expect.any(Array),
+        expect.any(AbortSignal),
+      )
+      expect(client.getTaskStatus).toHaveBeenCalledWith('demo-task-100', expect.any(AbortSignal))
+      expect(client.getTaskResult).toHaveBeenCalledWith('demo-task-100', expect.any(AbortSignal))
     })
 
     expect(screen.getAllByText('演示检测完成').length).toBeGreaterThan(0)
@@ -763,7 +769,13 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '启动演示检测' }))
 
     await waitFor(() => {
-      expect(client.startDemoDetection).toHaveBeenCalledWith('tinba', 'edge1', true, ['edge1'])
+      expect(client.startDemoDetection).toHaveBeenCalledWith(
+        'tinba',
+        'edge1',
+        true,
+        ['edge1'],
+        expect.any(AbortSignal),
+      )
     })
   })
 
@@ -779,9 +791,14 @@ describe('App', () => {
   })
 
   it('recovers demo sample loading after reset invalidates an in-flight request', async () => {
-    const firstLoad = createDeferred<Awaited<ReturnType<typeof client.getDemoSamples>>>()
+    let firstLoadAborted = false
     vi.mocked(client.getDemoSamples)
-      .mockReturnValueOnce(firstLoad.promise)
+      .mockImplementationOnce((signal?: AbortSignal) => new Promise((_, reject) => {
+        signal?.addEventListener('abort', () => {
+          firstLoadAborted = true
+          reject(new DOMException('The operation was aborted.', 'AbortError'))
+        })
+      }))
       .mockResolvedValueOnce([
         {
           id: 'dns-tunnel',
@@ -799,14 +816,10 @@ describe('App', () => {
     expect(screen.getByText('演示样本加载中...')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '重置当前任务态' }))
-    firstLoad.resolve([
-      {
-        id: 'stale-sample',
-        filename: 'stale-sample.pcap',
-        display_name: '过期样本',
-        size_bytes: 1_024,
-      },
-    ])
+
+    await waitFor(() => {
+      expect(firstLoadAborted).toBe(true)
+    })
 
     fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
     fireEvent.click(screen.getByRole('button', { name: '演示样本' }))
@@ -836,7 +849,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
     fireEvent.click(screen.getByRole('button', { name: '演示样本' }))
 
-    expect(await screen.findByText('演示样本加载失败')).toBeInTheDocument()
+    expect((await screen.findAllByText('演示样本加载失败')).length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByRole('button', { name: '重置当前任务态' }))
     fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
@@ -948,9 +961,9 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '提交检测任务' }))
 
     await waitFor(() => {
-      expect(client.uploadPcap).toHaveBeenCalledWith(file)
-      expect(client.getTaskStatus).toHaveBeenCalledWith('task-100')
-      expect(client.getTaskResult).toHaveBeenCalledWith('task-100')
+      expect(client.uploadPcap).toHaveBeenCalledWith(file, expect.any(AbortSignal))
+      expect(client.getTaskStatus).toHaveBeenCalledWith('task-100', expect.any(AbortSignal))
+      expect(client.getTaskResult).toHaveBeenCalledWith('task-100', expect.any(AbortSignal))
     })
 
     fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
@@ -1029,9 +1042,9 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '提交检测任务' }))
 
     await waitFor(() => {
-      expect(client.uploadPcap).toHaveBeenCalledWith(file)
-      expect(client.getTaskStatus).toHaveBeenCalledWith('task-101')
-      expect(client.getTaskResult).toHaveBeenCalledWith('task-101')
+      expect(client.uploadPcap).toHaveBeenCalledWith(file, expect.any(AbortSignal))
+      expect(client.getTaskStatus).toHaveBeenCalledWith('task-101', expect.any(AbortSignal))
+      expect(client.getTaskResult).toHaveBeenCalledWith('task-101', expect.any(AbortSignal))
     })
 
     fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
@@ -1096,9 +1109,9 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '提交检测任务' }))
 
     await waitFor(() => {
-      expect(client.uploadPcap).toHaveBeenCalledWith(file)
-      expect(client.getTaskStatus).toHaveBeenCalledWith('task-102')
-      expect(client.getTaskResult).toHaveBeenCalledWith('task-102')
+      expect(client.uploadPcap).toHaveBeenCalledWith(file, expect.any(AbortSignal))
+      expect(client.getTaskStatus).toHaveBeenCalledWith('task-102', expect.any(AbortSignal))
+      expect(client.getTaskResult).toHaveBeenCalledWith('task-102', expect.any(AbortSignal))
     })
 
     fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
@@ -1143,6 +1156,37 @@ describe('App', () => {
     expect(screen.getByTestId('page-header')).toHaveTextContent('系统总览')
     expect(screen.getByTestId('page-header')).toHaveTextContent('等待接收新的流量样本与任务上下文。')
     expect(screen.queryByText('迟到任务')).not.toBeInTheDocument()
+  })
+
+  it('aborts an in-flight upload when reset is clicked', async () => {
+    vi.mocked(client.getDemoSamples).mockResolvedValue([])
+    let uploadAborted = false
+    vi.mocked(client.uploadPcap).mockImplementation(
+      (_file: File, signal?: AbortSignal) => new Promise((_, reject) => {
+        signal?.addEventListener('abort', () => {
+          uploadAborted = true
+          reject(new DOMException('The operation was aborted.', 'AbortError'))
+        })
+      }),
+    )
+
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
+
+    const input = screen.getByLabelText('上传 Pcap 样本')
+    const file = new File(['pcap'], 'abort-me.pcap', { type: 'application/octet-stream' })
+
+    fireEvent.change(input, { target: { files: [file] } })
+    fireEvent.click(screen.getByRole('button', { name: '提交检测任务' }))
+    fireEvent.click(screen.getByRole('button', { name: '重置当前任务态' }))
+
+    await waitFor(() => {
+      expect(uploadAborted).toBe(true)
+    })
+
+    expect(screen.getByTestId('page-header')).toHaveTextContent('系统总览')
+    expect(client.getTaskStatus).not.toHaveBeenCalled()
   })
 
   it('surfaces failed workflow state after a task failure', async () => {

@@ -12,6 +12,8 @@ cmd=(
 
 if [ "$#" -eq 0 ]; then
   cmd+=(up)
+elif [[ "${1}" == -* ]]; then
+  cmd+=(up "$@")
 else
   cmd+=("$@")
 fi

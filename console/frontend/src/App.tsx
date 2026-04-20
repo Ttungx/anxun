@@ -37,6 +37,10 @@ import type {
   TaskStatus,
 } from './types/api'
 
+function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'AbortError'
+}
+
 const STAGE_COPY: Record<PipelineStage, { label: string; detail: string }> = {
   pending: {
     label: '待命队列',
@@ -212,6 +216,24 @@ export default function App() {
   const pollTimeoutRef = useRef<number | null>(null)
   const activeTaskRef = useRef<string | null>(null)
   const requestVersionRef = useRef(0)
+  const activeRequestControllersRef = useRef(new Set<AbortController>())
+
+  const createRequestController = useCallback(() => {
+    const controller = new AbortController()
+    activeRequestControllersRef.current.add(controller)
+    return controller
+  }, [])
+
+  const releaseRequestController = useCallback((controller: AbortController) => {
+    activeRequestControllersRef.current.delete(controller)
+  }, [])
+
+  const abortActiveRequests = useCallback(() => {
+    for (const controller of activeRequestControllersRef.current) {
+      controller.abort()
+    }
+    activeRequestControllersRef.current.clear()
+  }, [])
 
   const clearPolling = useCallback(() => {
     if (pollTimeoutRef.current !== null) {
@@ -224,8 +246,9 @@ export default function App() {
   const invalidateRequests = useCallback(() => {
     requestVersionRef.current += 1
     clearPolling()
+    abortActiveRequests()
     setDemoSamplesLoading(false)
-  }, [clearPolling])
+  }, [abortActiveRequests, clearPolling])
 
   const pollStatus = useCallback(
     async (nextTaskId: string, requestVersion: number) => {
@@ -238,7 +261,9 @@ export default function App() {
         }
 
         try {
-          const status: TaskStatus = await getTaskStatus(nextTaskId)
+          const statusController = createRequestController()
+          const status: TaskStatus = await getTaskStatus(nextTaskId, statusController.signal)
+          releaseRequestController(statusController)
           consecutiveErrors = 0
 
           if (activeTaskRef.current !== nextTaskId || requestVersionRef.current !== requestVersion) {
@@ -250,7 +275,9 @@ export default function App() {
           setMessage(status.message)
 
           if (status.stage === 'completed') {
-            const resultData = await getTaskResult(nextTaskId)
+            const resultController = createRequestController()
+            const resultData = await getTaskResult(nextTaskId, resultController.signal)
+            releaseRequestController(resultController)
 
             if (
               activeTaskRef.current !== nextTaskId ||
@@ -275,6 +302,9 @@ export default function App() {
 
           return false
         } catch (pollError) {
+          if (isAbortError(pollError)) {
+            return true
+          }
           if (activeTaskRef.current !== nextTaskId || requestVersionRef.current !== requestVersion) {
             return true
           }
@@ -318,8 +348,10 @@ export default function App() {
       setStage('pending')
       setMessage('样本已接收，正在创建检测任务。')
 
+      const uploadController = createRequestController()
       try {
-        const response = await uploadPcap(file)
+        const response = await uploadPcap(file, uploadController.signal)
+        releaseRequestController(uploadController)
         if (requestVersionRef.current !== requestVersion) return false
 
         setTaskId(response.task_id)
@@ -328,6 +360,10 @@ export default function App() {
         await pollStatus(response.task_id, requestVersion)
         return requestVersionRef.current === requestVersion
       } catch (uploadError) {
+        releaseRequestController(uploadController)
+        if (isAbortError(uploadError)) {
+          return false
+        }
         if (requestVersionRef.current !== requestVersion) return false
 
         setAppState('failed')
@@ -364,13 +400,16 @@ export default function App() {
       }
       const broadcastEdgeIds = broadcastEnabled ? edges.map((edge) => edge.edge_id) : []
 
+      const demoController = createRequestController()
       try {
         const response = await startDemoDetection(
           sampleId,
           targetEdgeId,
           broadcastEnabled,
           broadcastEdgeIds,
+          demoController.signal,
         )
+        releaseRequestController(demoController)
         if (requestVersionRef.current !== requestVersion) return false
 
         setTaskId(response.task_id)
@@ -378,6 +417,10 @@ export default function App() {
         await pollStatus(response.task_id, requestVersion)
         return requestVersionRef.current === requestVersion
       } catch (demoError) {
+        releaseRequestController(demoController)
+        if (isAbortError(demoError)) {
+          return false
+        }
         if (requestVersionRef.current !== requestVersion) return false
 
         setAppState('failed')
@@ -589,8 +632,10 @@ export default function App() {
     setDemoSamplesLoading(true)
     setDemoSamplesError(null)
 
-    void getDemoSamples()
+    const demoSamplesController = createRequestController()
+    void getDemoSamples(demoSamplesController.signal)
       .then((samples) => {
+        releaseRequestController(demoSamplesController)
         if (requestVersionRef.current !== requestVersion) return
 
         setDemoSamples(samples)
@@ -603,6 +648,10 @@ export default function App() {
         setDemoSamplesLoaded(true)
       })
       .catch((loadError) => {
+        releaseRequestController(demoSamplesController)
+        if (isAbortError(loadError)) {
+          return
+        }
         if (requestVersionRef.current !== requestVersion) return
 
         setDemoSamples([])
