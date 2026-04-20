@@ -34,6 +34,8 @@ type WorkspacePageProps = {
     stateLabel: string
     stageLabel: string
     stageDetail: string
+    filename: string | null
+    progress: number
     metrics: ReturnType<typeof buildConsoleViewModel>['heroMetrics']
   }
   pipeline: {
@@ -180,12 +182,12 @@ export function WorkspacePage({
                   <strong>{taskSummary.stageLabel}</strong>
                 </article>
                 <article className={styles.snapshotCard}>
-                  <span>输出目标</span>
-                  <strong>{taskSummary.metrics[2]?.value ?? '威胁档案'}</strong>
+                  <span>当前样本</span>
+                  <strong>{taskSummary.filename ?? '等待任务恢复或新提交'}</strong>
                 </article>
                 <article className={styles.snapshotCard}>
-                  <span>分析链路</span>
-                  <strong>{taskSummary.metrics[1]?.value ?? 'SVM + LLM'}</strong>
+                  <span>总体进度</span>
+                  <strong>{taskSummary.progress}%</strong>
                 </article>
               </div>
 

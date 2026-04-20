@@ -5,6 +5,7 @@ import type {
   CorrectionRecord,
   DemoSample,
   DetectionResponse,
+  ActiveTaskSummary,
   EdgeReportHistoryItem,
   DetectionResult,
   EdgeLatestReport,
@@ -41,6 +42,18 @@ export async function getTaskStatus(taskId: string, signal?: RequestSignal): Pro
 
   if (!response.ok) {
     throw new Error('Task not found')
+  }
+
+  return response.json()
+}
+
+export async function getActiveTasks(signal?: RequestSignal): Promise<ActiveTaskSummary[]> {
+  const response = signal
+    ? await fetch(`${API_BASE}/tasks/active`, { signal })
+    : await fetch(`${API_BASE}/tasks/active`)
+
+  if (!response.ok) {
+    throw new Error('Active task list unavailable')
   }
 
   return response.json()

@@ -8,6 +8,24 @@ export interface TaskStatus {
   stage_counters?: Record<string, number>
   message: string
   last_progress_at?: string | null
+  updated_at?: string | null
+  recoverable?: boolean
+  replay_cursor?: Record<string, number>
+  active_window_count?: number
+  queue_depth?: number
+  recent_stage_events?: Array<Record<string, unknown>>
+}
+
+export interface ActiveTaskSummary {
+  task_id: string
+  status: string
+  stage: PipelineStage
+  overall_progress: number
+  stage_progress?: number
+  filename: string
+  last_progress_at?: string | null
+  updated_at?: string | null
+  recoverable: boolean
 }
 
 export interface CentralReportingMeta {

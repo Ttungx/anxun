@@ -6,6 +6,7 @@ import {
   getDemoSamples,
   getEdges,
   getEdgeReports,
+  getActiveTasks,
   getLatestEdgeReport,
   getTaskResult,
   getTaskStatus,
@@ -21,8 +22,10 @@ import { SidebarNav, type AppSection } from './components/SidebarNav'
 import { ArchivePage } from './pages/ArchivePage'
 import { OverviewPage } from './pages/OverviewPage'
 import { WorkspacePage } from './pages/WorkspacePage'
+import { clearTaskSession, loadTaskSession, saveTaskSession } from './lib/taskSession'
 import { buildConsoleViewModel, buildOverviewViewModel, type AppState } from './lib/view-models'
 import type {
+  ActiveTaskSummary,
   CaseDetail,
   CaseSummary,
   CorrectionRecord,
@@ -39,6 +42,27 @@ import type {
 
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError'
+}
+
+const KNOWN_STAGES = new Set<PipelineStage>([
+  'pending',
+  'packet_intake',
+  'flow_sketch',
+  'svm_prefilter',
+  'windowed_reassembly',
+  'deep_analysis',
+  'archive_report',
+  'completed',
+  'failed',
+])
+
+function normalizeStage(stage: string | null | undefined): PipelineStage {
+  if (!stage) return 'pending'
+  return KNOWN_STAGES.has(stage as PipelineStage) ? (stage as PipelineStage) : 'pending'
+}
+
+function nowIso(): string {
+  return new Date().toISOString()
 }
 
 const STAGE_COPY: Record<PipelineStage, { label: string; detail: string }> = {
@@ -185,6 +209,7 @@ export default function App() {
   const [sampleSource, setSampleSource] = useState<SampleSource>('upload')
   const [appState, setAppState] = useState<AppState>('idle')
   const [taskId, setTaskId] = useState<string | null>(null)
+  const [taskFilename, setTaskFilename] = useState<string | null>(null)
   const [taskStatus, setTaskStatus] = useState<string>('pending')
   const [stage, setStage] = useState<PipelineStage>('pending')
   const [progress, setProgress] = useState(0)
@@ -228,6 +253,7 @@ export default function App() {
   const [corrections, setCorrections] = useState<CorrectionRecord[]>([])
   const [caseEdgeFilter, setCaseEdgeFilter] = useState<string>('all')
   const [networkScope, setNetworkScope] = useState<'all' | 'selected'>('all')
+  const [, setActiveTasks] = useState<ActiveTaskSummary[]>([])
   const pollTimeoutRef = useRef<number | null>(null)
   const activeTaskRef = useRef<string | null>(null)
   const requestVersionRef = useRef(0)
@@ -258,6 +284,26 @@ export default function App() {
     activeTaskRef.current = null
   }, [])
 
+  const rememberTaskSession = useCallback(
+    (nextTaskId: string, lastSeenStatus: string, isUserPinned: boolean = false) => {
+      saveTaskSession({
+        taskId: nextTaskId,
+        lastSeenStatus,
+        selectedAt: nowIso(),
+        isUserPinned,
+      })
+    },
+    [],
+  )
+
+  const syncActiveTask = useCallback((summary: ActiveTaskSummary) => {
+    setActiveTasks((currentTasks) => {
+      const nextTasks = currentTasks.filter((task) => task.task_id !== summary.task_id)
+      nextTasks.unshift(summary)
+      return nextTasks
+    })
+  }, [])
+
   const invalidateRequests = useCallback(() => {
     requestVersionRef.current += 1
     clearPolling()
@@ -286,11 +332,23 @@ export default function App() {
           }
 
           setTaskStatus(status.status)
-          setStage(status.stage)
+          setStage(normalizeStage(status.stage))
           setProgress(status.overall_progress ?? status.progress)
           setStageProgress(status.stage_progress ?? status.progress)
           setStageCounters(status.stage_counters ?? {})
           setMessage(status.message)
+          rememberTaskSession(nextTaskId, status.status, loadTaskSession()?.isUserPinned ?? false)
+          syncActiveTask({
+            task_id: nextTaskId,
+            status: status.status,
+            stage: normalizeStage(status.stage),
+            overall_progress: status.overall_progress ?? status.progress,
+            stage_progress: status.stage_progress ?? status.progress,
+            filename: taskFilename ?? '',
+            last_progress_at: status.last_progress_at ?? null,
+            updated_at: status.updated_at ?? nowIso(),
+            recoverable: status.recoverable ?? ['pending', 'active', 'stalled'].includes(status.status),
+          })
 
           if (status.status === 'completed' || status.stage === 'completed') {
             const resultController = createRequestController()
@@ -307,6 +365,7 @@ export default function App() {
             setResult(resultData)
             setSelectedEdgeReportId(resultData.meta.task_id)
             setAppState('completed')
+            rememberTaskSession(nextTaskId, 'completed', loadTaskSession()?.isUserPinned ?? false)
             clearPolling()
             return true
           }
@@ -314,6 +373,7 @@ export default function App() {
           if (status.status === 'failed' || status.stage === 'failed') {
             setAppState('failed')
             setError(status.message)
+            rememberTaskSession(nextTaskId, 'failed', loadTaskSession()?.isUserPinned ?? false)
             clearPolling()
             return true
           }
@@ -331,10 +391,10 @@ export default function App() {
 
           consecutiveErrors += 1
           if (consecutiveErrors >= 3) {
-            setAppState('failed')
-            setError(pollError instanceof Error ? pollError.message : '任务状态获取失败')
-            clearPolling()
-            return true
+            setAppState('stalled')
+            setError(null)
+            setMessage('状态同步中断，正在重连')
+            return false
           }
 
           return false
@@ -350,7 +410,7 @@ export default function App() {
 
       await loop()
     },
-    [clearPolling],
+    [clearPolling, rememberTaskSession, syncActiveTask, taskFilename],
   )
 
   const handleUpload = useCallback(
@@ -361,6 +421,7 @@ export default function App() {
       setSection('workspace')
       setAppState('uploading')
       setTaskId(null)
+      setTaskFilename(file.name)
       setTaskStatus('pending')
       setError(null)
       setResult(null)
@@ -378,6 +439,18 @@ export default function App() {
         if (requestVersionRef.current !== requestVersion) return false
 
         setTaskId(response.task_id)
+        rememberTaskSession(response.task_id, 'pending')
+        syncActiveTask({
+          task_id: response.task_id,
+          status: 'pending',
+          stage: 'pending',
+          overall_progress: 0,
+          stage_progress: 0,
+          filename: file.name,
+          last_progress_at: null,
+          updated_at: nowIso(),
+          recoverable: true,
+        })
         setAppState('processing')
         setMessage(response.message || '任务已创建，等待进入流水线。')
         await pollStatus(response.task_id, requestVersion)
@@ -395,7 +468,7 @@ export default function App() {
         return false
       }
     },
-    [invalidateRequests, pollStatus],
+    [invalidateRequests, pollStatus, rememberTaskSession, syncActiveTask],
   )
 
   const handleDemoStart = useCallback(
@@ -407,6 +480,8 @@ export default function App() {
       setSampleSource('demo')
       setAppState('processing')
       setTaskId(null)
+      const selectedSample = demoSamples.find((sample) => sample.id === sampleId) ?? null
+      setTaskFilename(selectedSample?.filename ?? sampleId)
       setTaskStatus('pending')
       setError(null)
       setResult(null)
@@ -439,6 +514,18 @@ export default function App() {
         if (requestVersionRef.current !== requestVersion) return false
 
         setTaskId(response.task_id)
+        rememberTaskSession(response.task_id, 'pending')
+        syncActiveTask({
+          task_id: response.task_id,
+          status: 'pending',
+          stage: 'pending',
+          overall_progress: 0,
+          stage_progress: 0,
+          filename: selectedSample?.filename ?? sampleId,
+          last_progress_at: null,
+          updated_at: nowIso(),
+          recoverable: true,
+        })
         setMessage(response.message || '演示任务已创建，等待进入流水线。')
         await pollStatus(response.task_id, requestVersion)
         return requestVersionRef.current === requestVersion
@@ -455,12 +542,13 @@ export default function App() {
         return false
       }
     },
-    [invalidateRequests, pollStatus, selectedEdgeId, broadcastEnabled, edges],
+    [broadcastEnabled, demoSamples, edges, invalidateRequests, pollStatus, rememberTaskSession, selectedEdgeId, syncActiveTask],
   )
 
   const handleReset = useCallback(() => {
     invalidateRequests()
     setTaskId(null)
+    setTaskFilename(null)
     setTaskStatus('pending')
     setSection('overview')
     setSampleSource('upload')
@@ -478,7 +566,59 @@ export default function App() {
     setDemoSamplesError(null)
     setSelectedDemoSampleId(null)
     setDemoSamplesRequestKey(0)
+    clearTaskSession()
+    setActiveTasks([])
   }, [invalidateRequests])
+
+  useEffect(() => {
+    const requestVersion = requestVersionRef.current
+    const recoveryController = createRequestController()
+
+    void getActiveTasks(recoveryController.signal)
+      .then((items) => {
+        releaseRequestController(recoveryController)
+        setActiveTasks(items)
+        const session = loadTaskSession()
+        const pinnedTask =
+          session?.isUserPinned
+            ? items.find((item) => item.task_id === session.taskId && item.recoverable)
+            : null
+        const lastSelectedTask = session
+          ? items.find((item) => item.task_id === session.taskId && item.recoverable)
+          : null
+        const selectedTask = pinnedTask ?? lastSelectedTask ?? items[0] ?? null
+
+        if (!selectedTask) {
+          return
+        }
+
+        setTaskId(selectedTask.task_id)
+        setTaskFilename(selectedTask.filename)
+        setTaskStatus(selectedTask.status)
+        setStage(normalizeStage(selectedTask.stage))
+        setProgress(selectedTask.overall_progress)
+        setStageProgress(selectedTask.stage_progress ?? selectedTask.overall_progress)
+        setMessage('正在恢复进行中的任务状态')
+        setSection('workspace')
+        setAppState(selectedTask.status === 'stalled' ? 'stalled' : 'processing')
+        rememberTaskSession(
+          selectedTask.task_id,
+          selectedTask.status,
+          session?.isUserPinned ?? false,
+        )
+        void pollStatus(selectedTask.task_id, requestVersion)
+      })
+      .catch((loadError) => {
+        releaseRequestController(recoveryController)
+        if (!isAbortError(loadError)) {
+          setActiveTasks([])
+        }
+      })
+
+    return () => {
+      recoveryController.abort()
+    }
+  }, [createRequestController, pollStatus, releaseRequestController, rememberTaskSession])
 
   useEffect(() => {
     void getEdges()
@@ -861,6 +1001,8 @@ export default function App() {
       stateLabel: consoleViewModel.stateLabel,
       stageLabel: currentStage.label,
       stageDetail: error || message || currentStage.detail,
+      filename: taskFilename,
+      progress,
       metrics: consoleViewModel.heroMetrics,
     },
     pipeline: {

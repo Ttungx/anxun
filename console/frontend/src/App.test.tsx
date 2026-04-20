@@ -5,6 +5,7 @@ import * as client from './api/client'
 
 vi.mock('./api/client', () => ({
   uploadPcap: vi.fn(),
+  getActiveTasks: vi.fn(),
   getTaskStatus: vi.fn(),
   getTaskResult: vi.fn(),
   getDemoSamples: vi.fn(),
@@ -60,6 +61,7 @@ afterEach(() => {
 })
 
 beforeEach(() => {
+  window.localStorage.clear()
   const latestEdgeReport = {
     edge_id: 'edge1',
     report_id: 'edge1-report-001',
@@ -186,6 +188,7 @@ beforeEach(() => {
   ])
   vi.mocked(client.getLatestEdgeReport).mockResolvedValue(latestEdgeReport)
   vi.mocked(client.getEdgeReports).mockResolvedValue([latestEdgeReport, previousEdgeReport])
+  vi.mocked(client.getActiveTasks).mockResolvedValue([])
   vi.mocked(client.startEdgeAnalysis).mockImplementation(async (edgeId) => ({
     edge_id: edgeId,
     report_id: `${edgeId}-report-refresh`,
@@ -260,6 +263,69 @@ beforeEach(() => {
 })
 
 describe('App', () => {
+  it('auto-recovers the most recent unfinished task on refresh', async () => {
+    window.localStorage.setItem(
+      'console.taskSession',
+      JSON.stringify({
+        taskId: 'task-recover',
+        lastSeenStatus: 'active',
+        selectedAt: '2026-04-20T15:00:00Z',
+        isUserPinned: false,
+      }),
+    )
+    vi.mocked(client.getActiveTasks).mockResolvedValue([
+      {
+        task_id: 'task-recover',
+        status: 'active',
+        stage: 'flow_sketch',
+        overall_progress: 18,
+        stage_progress: 40,
+        filename: 'recover.pcap',
+        recoverable: true,
+      },
+    ])
+    vi.mocked(client.getTaskStatus).mockResolvedValue({
+      task_id: 'task-recover',
+      status: 'active',
+      stage: 'flow_sketch',
+      progress: 18,
+      overall_progress: 18,
+      stage_progress: 40,
+      stage_counters: { packets_ingested: 640, total_packets: 4096 },
+      message: '正在构建流草图',
+    })
+
+    render(<App />)
+
+    expect(await screen.findByText(/recover\.pcap/)).toBeInTheDocument()
+    expect(await screen.findByText('18%')).toBeInTheDocument()
+  })
+
+  it('degrades to reconnecting instead of failing after repeated sync errors', async () => {
+    vi.mocked(client.getActiveTasks).mockResolvedValue([
+      {
+        task_id: 'task-reconnect',
+        status: 'active',
+        stage: 'flow_sketch',
+        overall_progress: 18,
+        stage_progress: 40,
+        filename: 'reconnect.pcap',
+        recoverable: true,
+      },
+    ])
+    vi.mocked(client.getTaskStatus).mockRejectedValue(new Error('sync down'))
+    vi.useFakeTimers()
+
+    render(<App />)
+
+    await vi.advanceTimersByTimeAsync(3100)
+
+    expect(screen.getByText('状态同步中断，正在重连')).toBeInTheDocument()
+    expect(screen.queryByText(/sync down/)).not.toBeInTheDocument()
+
+    vi.useRealTimers()
+  })
+
   it('falls back to the first valid edge when the current selection is no longer routable', () => {
     expect(
       getValidSelectedEdgeId('edge2', [
