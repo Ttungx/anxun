@@ -45,3 +45,15 @@ def test_window_closes_on_fin_or_rst():
 
     assert len(closed) == 1
     assert closed[0].close_reason == "flow_closed"
+
+
+def test_window_manager_exposes_snapshot_counts():
+    manager = SuspiciousWindowManager(packet_limit=32, time_limit_seconds=2, idle_timeout_seconds=1)
+    flow_key = ("10.0.0.5", 1111, "10.0.0.8", 80, "TCP")
+
+    manager.ingest(
+        flow_key=flow_key,
+        packet=PacketEnvelope(timestamp=0.0, tcp_flags=set(), payload_preview="hello"),
+    )
+
+    assert manager.snapshot_counts() == {"active_windows": 1}

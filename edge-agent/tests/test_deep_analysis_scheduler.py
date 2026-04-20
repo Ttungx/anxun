@@ -32,3 +32,16 @@ def test_scheduler_requires_promotion_for_low_confidence_window():
 
     assert scheduler.queued_count == 0
     assert scheduler.pending_promotion_count == 1
+
+
+def test_scheduler_exposes_snapshot_counts():
+    scheduler = DeepAnalysisScheduler(max_inflight=1, promotion_confidence=0.85)
+    scheduler.enqueue(ScheduledWindow(window_id="w1", flow_key=("a", 1, "b", 2, "TCP"), svm_confidence=0.95))
+    scheduler.enqueue(ScheduledWindow(window_id="w-low", flow_key=("a", 1, "b", 2, "TCP"), svm_confidence=0.40))
+    scheduler.start_available()
+
+    assert scheduler.snapshot_counts() == {
+        "queued": 0,
+        "inflight": 1,
+        "pending_promotion": 1,
+    }

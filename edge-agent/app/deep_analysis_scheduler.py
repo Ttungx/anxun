@@ -41,6 +41,13 @@ class DeepAnalysisScheduler:
     def pending_promotion_count(self) -> int:
         return len(self._pending_promotion)
 
+    def snapshot_counts(self) -> dict[str, int]:
+        return {
+            "queued": self.queued_count,
+            "inflight": self.inflight_count,
+            "pending_promotion": self.pending_promotion_count,
+        }
+
     def enqueue(self, window: ScheduledWindow) -> None:
         if window.svm_confidence < self.promotion_confidence:
             self._pending_promotion.append(window)

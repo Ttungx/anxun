@@ -39,6 +39,11 @@ class SuspiciousWindowManager:
     def active_window_count(self, flow_key: FlowKey) -> int:
         return 1 if flow_key in self._active else 0
 
+    def snapshot_counts(self) -> dict[str, int]:
+        return {
+            "active_windows": len(self._active),
+        }
+
     def ingest(
         self,
         *,
