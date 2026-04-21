@@ -8,13 +8,14 @@
 
 | 场景 | 必读文档 |
 |------|----------|
-| 任何跨服务任务 | `docs/design-docs/agent-operating-model.md` |
+| 任何跨服务任务 | `docs/references/agent-harness.md` |
 | 架构与边界判断 | `docs/design-docs/architecture.md` |
+| 架构红线与资源约束 | `docs/design-docs/core-beliefs.md` |
 | 处理流量重组/分词 | `docs/design-docs/traffic-tokenization.md` |
 | 调整 API 或提示词契约 | `docs/references/api_specs.md` |
 | 调整部署与容器 | `docs/references/deployment.md` |
-| 调整 harness / sub-agent | `docs/references/agent-harness.md` |
 | 查看当前执行重点 | `docs/exec-plans/active-plan.md` |
+| 查看已完成的工作 | `docs/exec-plans/completed/2026-04-21-archive-summary.md` |
 
 ## Core Constraints
 

@@ -7,24 +7,25 @@
 ```text
 docs/
 ├── design-docs/             # 架构、边界、核心原则
-│   ├── core-beliefs.md
-│   ├── architecture.md
-│   ├── traffic-tokenization.md
-│   └── agent-operating-model.md
+│   ├── core-beliefs.md      # 架构信仰、资源约束、技术栈红线
+│   ├── architecture.md      # 端云边界与服务拓扑
+│   ├── traffic-tokenization.md  # 流量分词与处理
+│   └── agent-operating-model.md # 协作模型索引（指向 agent-harness）
 ├── exec-plans/              # 当前计划、归档、技术债
-│   ├── active-plan.md
-│   ├── completed/           # 已归档计划（Phase 1、Phase 2 详细文档）
-│   │   ├── superpowers-plans/    # WP 实施计划归档
-│   │   └── superpowers-specs/   # 设计规格文档归档
-│   └── tech-debt.md
-├── questions/               # 技术选型调研与决策记录（面向人类，agent 默认不读取）
+│   ├── active-plan.md       # 当前执行计划
+│   ├── tech-debt.md         # 技术债务追踪
+│   └── completed/           # 已归档计划
+│       ├── 2026-04-21-archive-summary.md  # 所有已完成 workstream 汇总
+│       ├── 2026-04-edge-central-collab-phase1.md  # Phase 1 归档
+│       ├── 2026-04-15-dependency-slimming-plan.md
+│       └── superpowers-specs/  # 设计规格文档归档（精简版）
+├── questions/               # 技术选型调研与决策记录（面向人类）
 │   └── why-svm-for-traffic-filtering.md
 ├── references/              # 可直接给 agent 消费的参考手册
-│   ├── api_specs.md
-│   ├── deployment.md
-│   ├── dataset-feature-engineering.md
-│   ├── harness-engineering.md
-│   └── agent-harness.md
+│   ├── api_specs.md         # API 与契约
+│   ├── deployment.md        # 部署与运行依赖
+│   ├── dataset-feature-engineering.md  # 特征工程
+│   └── agent-harness.md     # Agent 路由、ownership、协作规则
 └── 比赛文档/                # 竞赛交付物（白皮书、答辩材料等）
     ├── README.md
     ├── 项目概览.md
@@ -33,18 +34,19 @@ docs/
     └── 演示与测试数据说明.md
 ```
 
-**注**：`docs/superpowers/` 目录已于 2026-04-21 清理，所有已完成的 superpowers 文档归档至 `docs/exec-plans/completed/superpowers-specs/` 和 `docs/exec-plans/completed/superpowers-plans/`。
+**已清理**: `docs/superpowers/` 目录已于 2026-04-21 彻底移除，所有内容归档至 `completed/`。
 
 ## Read Paths
 
 | 场景 | 推荐起点 |
 |------|----------|
-| 新 agent 或新成员了解仓库 | `CLAUDE.md` -> `design-docs/agent-operating-model.md` |
+| 新 agent 或新成员了解仓库 | `CLAUDE.md` -> `design-docs/core-beliefs.md` |
 | 改架构或跨服务任务 | `design-docs/architecture.md` |
+| 了解 agent 协作规则 | `references/agent-harness.md` |
 | 改流量处理和分词 | `design-docs/traffic-tokenization.md` |
 | 改训练、特征或评估 | `references/dataset-feature-engineering.md` |
 | 改部署和容器 | `references/deployment.md` |
-| 了解 agent 协作方式 | `references/agent-harness.md` |
+| 了解已完成的工作 | `exec-plans/completed/2026-04-21-archive-summary.md` |
 | 了解技术选型决策（人类阅读） | `questions/why-svm-for-traffic-filtering.md` |
 
 ## Documentation Rules
@@ -54,6 +56,7 @@ docs/
 3. 行为改变时，相关文档必须同步更新。
 4. 技术债应被记录，而不是隐藏在对话里。
 5. `questions/` 目录是技术选型调研报告，面向人类读者；agent 除非被明确指定否则不读取。
+6. 已完成的详细计划文档应归档至 `completed/2026-04-21-archive-summary.md`，而非保留冗长的分步指令。
 
 ## Maintenance Loop
 
