@@ -47,7 +47,7 @@ services:
       - sh
       - -lc
       - |
-        if [ ! -d node_modules ]; then
+        if [ ! -x node_modules/.bin/vite ]; then
           npm install --legacy-peer-deps
         fi
         npm run dev -- --host 0.0.0.0 --port 5173
