@@ -19,13 +19,21 @@ docs/
 │   └── tech-debt.md
 ├── questions/               # 技术选型调研与决策记录（面向人类，agent 默认不读取）
 │   └── why-svm-for-traffic-filtering.md
-└── references/              # 可直接给 agent 消费的参考手册
-    ├── api_specs.md
-    ├── deployment.md
-    ├── dataset-feature-engineering.md
-    ├── harness-engineering.md
-    └── agent-harness.md
+├── references/              # 可直接给 agent 消费的参考手册
+│   ├── api_specs.md
+│   ├── deployment.md
+│   ├── dataset-feature-engineering.md
+│   ├── harness-engineering.md
+│   └── agent-harness.md
+└── 比赛文档/                # 竞赛交付物（白皮书、答辩材料等）
+    ├── README.md
+    ├── 项目概览.md
+    ├── 系统架构与部署说明.md
+    ├── GPU运行环境与启动排障说明.md
+    └── 演示与测试数据说明.md
 ```
+
+**注**：`docs/superpowers/` 目录已于 2026-04-21 清理，所有已完成的 superpowers 文档归档至 `docs/exec-plans/completed/superpowers-specs/` 和 `docs/exec-plans/completed/superpowers-plans/`。
 
 ## Read Paths
 

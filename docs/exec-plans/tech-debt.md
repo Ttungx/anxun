@@ -12,13 +12,19 @@ type: project
 
 | ID | 模块 | 问题描述 | 发现日期 | 备注 |
 |----|------|----------|----------|------|
-| TD-020 | console | Single-Edge Workflow Reliability 修复推进中：代码已实现，前端测试已通过，后端测试需在容器内验证 | 2026-04-19 | Task 1-6 实现已完成，Task 7-8 验收待执行 |
+| TD-021 | docs | `docs/superpowers/` 中 4-20 设计/计划文档功能已实现但归档标记仍为 `active` | 2026-04-21 | 已归档至 completed/ |
+| TD-022 | docs | `active-plan.md` 引用已删除的 4-19 文档路径 | 2026-04-21 | 已更新引用，4-19 功能被 4-20 取代 |
+| TD-023 | docs | Workstream A/B/C 表格引用 `docs/superpowers/completed/` 路径，实际文档在 `docs/exec-plans/completed/superpowers-specs/` | 2026-04-21 | 已更新路径 |
 | TD-015 | docs | Workstream D (central/console presentation) 需最终验证 central/console 对同一 edge 的主风险结论一致性 | 2026-04-18 | incidents 渲染已实现，比赛文档已创建，待最终验收 |
 
 ## 已解决债务
 
 | ID | 模块 | 问题描述 | 解决日期 | 解决方案 |
 |----|------|----------|----------|----------|
+| TD-021 | docs | `docs/superpowers/` 中 4-20 设计/计划文档功能已实现但归档标记仍为 `active` | 2026-04-21 | 已归档至 `docs/exec-plans/completed/superpowers-specs/` 和 `superpowers-plans/` |
+| TD-022 | docs | `active-plan.md` 引用已删除的 4-19 文档路径 | 2026-04-21 | 已更新 `active-plan.md`，移除过期引用，添加 4-20 归档记录 |
+| TD-023 | docs | Workstream 表格路径过期 | 2026-04-21 | 已更正为 `docs/exec-plans/completed/` 下正确路径 |
+| TD-020 | console | Single-Edge Workflow Reliability 修复推进中：代码已实现，前端测试已通过，后端测试需在容器内验证 | 2026-04-21 | 代码已在 commit 9ac48aa 中完成，功能被 4-20 streaming workflow 取代并超出 |
 | TD-019 | runtime | Runtime Stability Hardening 计划已创建但实施步骤尚未全部完成 | 2026-04-18 | Task 1-4 全部完成，38 个测试通过 |
 | TD-017 | docs | `docs/比赛文档` 需与当前架构同步更新，确保共享 `central-edge-model-service` 与默认单 edge 定向检测等语义描述准确 | 2026-04-18 | 比赛文档已切换到 `central-edge-model-service + vLLM + HuggingFace weights` 现状 |
 | TD-018 | agents | `llm-service-engineer` agent 已退役但文件保留在 `.claude/agents/` | 2026-04-18 | 已标记 DEPRECATED 并包含迁移指南，保留作为历史参考 |

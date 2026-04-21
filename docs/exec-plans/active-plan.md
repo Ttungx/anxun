@@ -1,30 +1,40 @@
 ---
 name: active-plan
-description: 当前执行计划（Console Single-Edge Workflow Reliability Repair 推进中）
+description: 当前执行计划（所有已知 workstream 已完成，等待新任务）
 type: project
-status: active
+status: idle
+updated_at: 2026-04-21
 ---
 
 # 探微 (Tanwei) - 当前执行计划
 
-## 状态：Console Single-Edge Workflow Reliability Repair 推进中
+## 状态：所有已知 Workstream 已完成
 
-### 当前活跃执行
+### 最近完成
 
-**Console Single-Edge Workflow Reliability Repair**（2026-04-19 启动）
+**Streaming Windowed Workflow + Strict Streaming Runtime**（2026-04-20 完成，2026-04-21 归档）
 
-目标：修复 console 在单 edge 部署下的错误路由、mock 成功回退和标签漂移问题，恢复真实可验证的检测工作流。
+核心改动已实现：
+- `edge-agent` 六阶段执行模型：`packet_intake -> flow_sketch -> svm_prefilter -> windowed_reassembly -> deep_analysis -> archive_report`
+- Post-SVM 混合窗口重组（`windowing.py`）与有界深度分析调度器（`deep_analysis_scheduler.py`）
+- `console/backend` 生命周期感知：`stalled` 状态替代超时即失败、真实进度透传
+- `console/frontend` 任务恢复与重连语义：刷新后自动恢复最近未完成任务
+- 运行时驱动的进度展示：真实阶段进度与计数器取代固定映射值
+
+归档文档：
+- `docs/exec-plans/completed/superpowers-specs/2026-04-20-streaming-windowed-workflow-design.md`
+- `docs/exec-plans/completed/superpowers-specs/2026-04-20-strict-streaming-runtime-and-task-recovery-design.md`
+- `docs/exec-plans/completed/superpowers-plans/2026-04-20-streaming-windowed-workflow-plan.md`
+
+**Console Single-Edge Workflow Reliability Repair**（2026-04-19 完成）
 
 核心改动已实现：
 - `console/backend` 移除硬编码 `edge2/edge3` 默认地址，`EDGE_URL_MAP` 默认仅含 `edge1`
 - edge 不可达时任务明确失败，不再生成 mock result
 - `/api/edges` 过滤为仅返回当前可路由 edge
 - `edge-agent` 标签归一化：`Botnet -> Malware`、`C&C -> C2`、`Other -> Suspicious`
-- 前端测试已通过（29/29），后端与 edge-agent 测试需在容器内验证
 
-设计文档：`docs/superpowers/specs/2026-04-19-console-single-edge-workflow-reliability-repair-design.md`
-
-实施计划：`docs/superpowers/plans/2026-04-19-console-single-edge-workflow-reliability-repair-plan.md`
+（注：原始设计/计划文档已在 commit 9ac48aa 中被移除，因为其功能已被 4-20 的更全面设计包含并取代）
 
 ---
 
@@ -48,15 +58,19 @@ Console CPA-Inspired Mid Redesign 已于 `2026-04-18` 完成，console frontend 
 
 | Workstream | 状态 | 设计文档 | 实施计划 |
 |-----------|------|---------|----------|
-| A: Edge Classification Contract | 完成 | `docs/superpowers/completed/specs/2026-04-17-edge-classification-contract-design.md` | `docs/superpowers/completed/plans/2026-04-17-edge-classification-contract-plan.md` |
-| B: Edge Guardrail + Aggregation | 完成 | `docs/superpowers/completed/specs/2026-04-17-edge-guardrail-aggregation-design.md` | `docs/superpowers/completed/plans/2026-04-17-edge-guardrail-aggregation-plan.md` |
-| C: Multi-Edge Routing | 完成 | `docs/superpowers/completed/specs/2026-04-17-multi-edge-routing-design.md` | `docs/superpowers/completed/plans/2026-04-17-multi-edge-routing-plan.md` |
+| A: Edge Classification Contract | 完成 | `docs/exec-plans/completed/superpowers-specs/2026-04-17-edge-classification-contract-design.md` | `docs/exec-plans/completed/superpowers-plans/2026-04-17-edge-classification-contract-plan.md` |
+| B: Edge Guardrail + Aggregation | 完成 | `docs/exec-plans/completed/superpowers-specs/2026-04-17-edge-guardrail-aggregation-design.md` | `docs/exec-plans/completed/superpowers-plans/2026-04-17-edge-guardrail-aggregation-plan.md` |
+| C: Multi-Edge Routing | 完成 | `docs/exec-plans/completed/superpowers-specs/2026-04-17-multi-edge-routing-design.md` | `docs/exec-plans/completed/superpowers-plans/2026-04-17-multi-edge-routing-plan.md` |
 | D: Central/Console Presentation | 已归入比赛文档 | - | - |
-| E: Single-Edge Workflow Reliability Repair | 推进中 | `docs/superpowers/specs/2026-04-19-console-single-edge-workflow-reliability-repair-design.md` | `docs/superpowers/plans/2026-04-19-console-single-edge-workflow-reliability-repair-plan.md` |
+| E: Single-Edge Workflow Reliability Repair | 完成（4-20 取代） | - | - |
+| F: Streaming Windowed Workflow | 完成 | `docs/exec-plans/completed/superpowers-specs/2026-04-20-streaming-windowed-workflow-design.md` | `docs/exec-plans/completed/superpowers-plans/2026-04-20-streaming-windowed-workflow-plan.md` |
+| G: Strict Streaming Runtime + Task Recovery | 完成 | `docs/exec-plans/completed/superpowers-specs/2026-04-20-strict-streaming-runtime-and-task-recovery-design.md` | - |
 
 ### 已移出当前执行集合的工作流
 
 central / console presentation 旧文档已从 `docs/superpowers/` 当前执行集合移除。已实现的 central incident 支持、console incident-first 渲染保留为代码事实；比赛文档作为独立交付物维护。
+
+`docs/superpowers/` 目录已于 2026-04-21 清理，所有已完成文档归档至 `docs/exec-plans/completed/superpowers-specs/` 和 `docs/exec-plans/completed/superpowers-plans/`。
 
 ### Console CPA-Inspired Mid Redesign
 
@@ -97,7 +111,7 @@ central / console presentation 旧文档已从 `docs/superpowers/` 当前执行�
 
 ### Central Edge Model Service vLLM Migration
 
-归档文档：`docs/superpowers/completed/specs/2026-04-17-central-edge-model-service-vllm-design.md`
+归档文档：`docs/exec-plans/completed/superpowers-specs/2026-04-17-central-edge-model-service-vllm-design.md`
 
 达成结果：
 - 改用 vLLM 的 OpenAI-compatible 接口
@@ -107,7 +121,7 @@ central / console presentation 旧文档已从 `docs/superpowers/` 当前执行�
 
 ### Runtime Stability Hardening
 
-归档文档：`docs/superpowers/completed/specs/2026-04-18-runtime-stability-hardening-design.md`
+归档文档：`docs/exec-plans/completed/superpowers-specs/2026-04-18-runtime-stability-hardening-design.md`
 
 达成结果：
 - `edge-agent` 模型客户端失败路径测试完备（缺失内容、非字符串内容、连接错误、超时等）
