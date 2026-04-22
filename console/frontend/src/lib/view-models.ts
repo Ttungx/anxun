@@ -1,6 +1,13 @@
 import type { ActiveTaskSummary, DemoSample, DetectionResult, Incident, PipelineStage } from '../types/api'
 
-export type AppState = 'idle' | 'uploading' | 'processing' | 'stalled' | 'completed' | 'failed'
+export type AppState =
+  | 'idle'
+  | 'uploading'
+  | 'processing'
+  | 'stalled'
+  | 'completed'
+  | 'failed'
+  | 'unknown'
 
 interface MetricCard {
   label: string
@@ -60,9 +67,10 @@ const APP_STATE_LABEL: Record<AppState, string> = {
   idle: '待命',
   uploading: '上传中',
   processing: '分析中',
-  stalled: '阶段滞留',
+  stalled: '进度停滞',
   completed: '已完成',
   failed: '异常终止',
+  unknown: '状态未知',
 }
 
 const PIPELINE: PipelineItem[] = [

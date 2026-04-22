@@ -1,11 +1,9 @@
 import { ActiveTaskRail } from '../components/ActiveTaskRail'
-import { ProgressBoard } from '../components/ProgressBoard'
-import { StageDetailBoard } from '../components/StageDetailBoard'
 import { DemoSampleLibrary } from '../components/DemoSampleLibrary'
 import { UploadWorkspace } from '../components/UploadWorkspace'
-import { buildConsoleViewModel } from '../lib/view-models'
+import { WorkflowProgressPanel, type WorkflowProgressPanelProps } from '../components/workflow-progress/WorkflowProgressPanel'
 import { WorkspaceSnapshotSection } from '../sections/WorkspaceSnapshotSection'
-import type { ActiveTaskSummary, DemoSample, DetectionResult, PipelineStage, SampleSource } from '../types/api'
+import type { ActiveTaskSummary, DemoSample, DetectionResult, SampleSource } from '../types/api'
 import styles from './WorkspacePage.module.css'
 
 type WorkspacePageProps = {
@@ -32,34 +30,12 @@ type WorkspacePageProps = {
     edgeIds: string[]
     onToggle: () => void
   }
-  taskSummary: {
-    stateLabel: string
-    stageLabel: string
-    stageDetail: string
-    filename: string | null
-    progress: number
-    metrics: ReturnType<typeof buildConsoleViewModel>['heroMetrics']
-  }
-  pipeline: {
-    taskStatus: string
-    stage: PipelineStage
-    progress: number
-    stageProgress?: number
-    stageCounters?: Record<string, number>
-    message: string
-    lastProgressAt?: string | null
-  }
   workspaceRuntime: {
     activeTasks: ActiveTaskSummary[]
     activeTaskId: string | null
     onSelectTask: (taskId: string) => void
-    stageItems: Array<{
-      id: string
-      label: string
-      detail: string
-      state: 'done' | 'active' | 'queued' | 'stalled' | 'failed'
-    }>
   }
+  workflowProgress: WorkflowProgressPanelProps
   resultSnapshot: {
     result: DetectionResult | null
   }
@@ -72,9 +48,8 @@ export function WorkspacePage({
   upload,
   demo,
   broadcast,
-  taskSummary,
-  pipeline,
   workspaceRuntime,
+  workflowProgress,
   resultSnapshot,
 }: WorkspacePageProps) {
   const hasMultipleBroadcastTargets = broadcast.edgeIds.length > 1
@@ -187,46 +162,15 @@ export function WorkspacePage({
                 </p>
               </div>
 
-              <div className={styles.snapshotGrid}>
-                <article className={styles.snapshotCard}>
-                  <span>任务状态</span>
-                  <strong>{taskSummary.stateLabel}</strong>
-                </article>
-                <article className={styles.snapshotCard}>
-                  <span>当前阶段</span>
-                  <strong>{taskSummary.stageLabel}</strong>
-                </article>
-                <article className={styles.snapshotCard}>
-                  <span>当前样本</span>
-                  <strong>{taskSummary.filename ?? '等待任务恢复或新提交'}</strong>
-                </article>
-                <article className={styles.snapshotCard}>
-                  <span>总体进度</span>
-                  <strong>{taskSummary.progress}%</strong>
-                </article>
-              </div>
-
               <ActiveTaskRail
                 tasks={workspaceRuntime.activeTasks}
                 activeTaskId={workspaceRuntime.activeTaskId}
                 onSelectTask={workspaceRuntime.onSelectTask}
               />
 
-              <ProgressBoard
-                overallProgress={pipeline.progress}
-                stageProgress={pipeline.stageProgress ?? pipeline.progress}
-                stageLabel={taskSummary.stageLabel}
-                stageDetail={taskSummary.stageDetail}
-                stageCounters={pipeline.stageCounters ?? {}}
-                status={pipeline.taskStatus}
-                message={pipeline.message}
-                lastProgressAt={pipeline.lastProgressAt}
-              />
-
-              <StageDetailBoard
-                stages={workspaceRuntime.stageItems}
-                activeStage={pipeline.stage}
-              />
+              <div className={styles.workflowPanelWrap}>
+                <WorkflowProgressPanel {...workflowProgress} />
+              </div>
             </section>
           </div>
         </div>

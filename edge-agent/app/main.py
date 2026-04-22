@@ -50,6 +50,7 @@ from .report_mapper import build_event_package
 from .traffic_tokenizer import TrafficTokenizer
 from .windowing import PacketEnvelope, SuspiciousWindow, SuspiciousWindowManager
 from .deep_analysis_scheduler import DeepAnalysisScheduler, ScheduledWindow
+from .deep_analysis_progress import build_deep_analysis_snapshot
 from .flow_sketch_store import FlowSketchStore
 from .runtime_types import TaskRuntimeSnapshot
 from .streaming_replay import StreamingReplayDriver
@@ -1080,22 +1081,17 @@ async def run_detection_pipeline(task_id: str):
         )
 
         while scheduler.queued_count or scheduler.inflight_count:
+            progress_snapshot = build_deep_analysis_snapshot(
+                completed_count=len(threats),
+                total_windows=total_windows,
+                scheduler=scheduler,
+                replay_cursor=task.replay_cursor,
+                active_window_count=window_manager.snapshot_counts()["active_windows"],
+            )
             update_task_progress(
                 task,
                 stage=TaskStage.DEEP_ANALYSIS,
-                overall_progress=65 + int((len(threats) / total_windows) * 25),
-                stage_progress=int((len(threats) / total_windows) * 100),
-                counters={
-                    "completed": len(threats),
-                    "queued": scheduler.queued_count,
-                    "inflight": scheduler.inflight_count,
-                    "total_windows": total_windows,
-                    "pending_promotion": scheduler.pending_promotion_count,
-                },
-                message="深度分析处理中",
-                replay_cursor=task.replay_cursor,
-                active_window_count=window_manager.snapshot_counts()["active_windows"],
-                queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                **progress_snapshot,
             )
             for scheduled in scheduler.start_available():
                 flow_text = "\n".join(segment for segment in scheduled.payload_preview if segment)
@@ -1168,6 +1164,18 @@ async def run_detection_pipeline(task_id: str):
                 }
                 threats.append(threat)
                 scheduler.mark_done(scheduled.window_id)
+                progress_snapshot = build_deep_analysis_snapshot(
+                    completed_count=len(threats),
+                    total_windows=total_windows,
+                    scheduler=scheduler,
+                    replay_cursor=task.replay_cursor,
+                    active_window_count=window_manager.snapshot_counts()["active_windows"],
+                )
+                update_task_progress(
+                    task,
+                    stage=TaskStage.DEEP_ANALYSIS,
+                    **progress_snapshot,
+                )
 
         # ============================================================
         # 生成最终结果

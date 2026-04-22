@@ -19,6 +19,14 @@ import {
 import styles from './App.module.css'
 import { PageHeader } from './components/PageHeader'
 import { SidebarNav, type AppSection } from './components/SidebarNav'
+import type { WorkflowProgressPanelProps } from './components/workflow-progress/WorkflowProgressPanel'
+import {
+  buildCentralAgentState,
+  buildEdgeNodeCards,
+  deriveProgressHealth,
+  summarizeStageCounters,
+  type EdgeNodeStatus,
+} from './components/workflow-progress/workflowProgress'
 import { ArchivePage } from './pages/ArchivePage'
 import { OverviewPage } from './pages/OverviewPage'
 import { WorkspacePage } from './pages/WorkspacePage'
@@ -63,6 +71,85 @@ function normalizeStage(stage: string | null | undefined): PipelineStage {
 
 function nowIso(): string {
   return new Date().toISOString()
+}
+
+function deriveWorkspaceAppState(taskStatus: string, lastProgressAt: string | null): AppState {
+  if (taskStatus === 'failed') return 'failed'
+  if (taskStatus === 'completed') return 'completed'
+
+  if (
+    taskStatus === 'stalled' ||
+    (taskStatus === 'active' &&
+      deriveProgressHealth({
+        taskStatus,
+        lastProgressAt,
+        now: nowIso(),
+      }) === 'stalled')
+  ) {
+    return 'stalled'
+  }
+
+  if (taskStatus === 'pending' || taskStatus === 'active') {
+    return 'processing'
+  }
+
+  return 'unknown'
+}
+
+const TASK_TOPOLOGY_STORAGE_KEY = 'workspace-progress.task-topology'
+
+function loadTaskTopologyMap(): Record<string, { targetEdgeIds: string[]; liveEdgeId: string | null }> {
+  if (typeof window === 'undefined') {
+    return {}
+  }
+
+  try {
+    const raw = window.localStorage.getItem(TASK_TOPOLOGY_STORAGE_KEY)
+    if (!raw) {
+      return {}
+    }
+
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') {
+      return {}
+    }
+
+    return Object.fromEntries(
+      Object.entries(parsed).flatMap(([taskId, value]) => {
+        if (!value || typeof value !== 'object') {
+          return []
+        }
+
+        const candidate = value as { targetEdgeIds?: unknown; liveEdgeId?: unknown }
+        if (!Array.isArray(candidate.targetEdgeIds)) {
+          return []
+        }
+
+        const targetEdgeIds = candidate.targetEdgeIds.filter(
+          (edgeId): edgeId is string => typeof edgeId === 'string',
+        )
+        const liveEdgeId = typeof candidate.liveEdgeId === 'string' ? candidate.liveEdgeId : null
+
+        return [[taskId, { targetEdgeIds, liveEdgeId }]]
+      }),
+    )
+  } catch {
+    return {}
+  }
+}
+
+function saveTaskTopologyMap(
+  topologyById: Record<string, { targetEdgeIds: string[]; liveEdgeId: string | null }>,
+) {
+  if (typeof window === 'undefined') {
+    return
+  }
+
+  try {
+    window.localStorage.setItem(TASK_TOPOLOGY_STORAGE_KEY, JSON.stringify(topologyById))
+  } catch {
+    // Ignore storage failures and keep in-memory behavior.
+  }
 }
 
 function formatStageCounterPreview(stageCounters: Record<string, number>): string | null {
@@ -224,6 +311,9 @@ export function getValidSelectedEdgeId(
 }
 
 export default function App() {
+  const [taskTopologyById, setTaskTopologyById] = useState<
+    Record<string, { targetEdgeIds: string[]; liveEdgeId: string | null }>
+  >(() => loadTaskTopologyMap())
   const [section, setSection] = useState<AppSection>('overview')
   const [sampleSource, setSampleSource] = useState<SampleSource>('upload')
   const [appState, setAppState] = useState<AppState>('idle')
@@ -274,6 +364,7 @@ export default function App() {
   const [networkScope, setNetworkScope] = useState<'all' | 'selected'>('all')
   const [activeTasks, setActiveTasks] = useState<ActiveTaskSummary[]>([])
   const [lastProgressAt, setLastProgressAt] = useState<string | null>(null)
+  const [awaitingRecoveredHeartbeat, setAwaitingRecoveredHeartbeat] = useState(false)
   const pollTimeoutRef = useRef<number | null>(null)
   const activeTaskRef = useRef<string | null>(null)
   const requestVersionRef = useRef(0)
@@ -316,6 +407,35 @@ export default function App() {
     [],
   )
 
+  const rememberTaskTopology = useCallback(
+    (nextTaskId: string, topology: { targetEdgeIds: string[]; liveEdgeId: string | null }) => {
+      setTaskTopologyById((current) => ({
+        ...current,
+        [nextTaskId]: {
+          targetEdgeIds: Array.from(new Set(topology.targetEdgeIds)),
+          liveEdgeId: topology.liveEdgeId,
+        },
+      }))
+    },
+    [],
+  )
+
+  const clearTaskRuntimeView = useCallback(() => {
+    setTaskFilename(null)
+    setTaskStatus('pending')
+    setStage('pending')
+    setProgress(0)
+    setStageProgress(0)
+    setStageCounters({})
+    setLastProgressAt(null)
+    setMessage('')
+    setResult(null)
+    setSelectedEdgeReportId(null)
+    setArchiveManualSelectionId(null)
+    setError(null)
+    setAwaitingRecoveredHeartbeat(false)
+  }, [])
+
   const syncActiveTask = useCallback((summary: ActiveTaskSummary) => {
     setActiveTasks((currentTasks) => {
       const nextTasks = currentTasks.filter((task) => task.task_id !== summary.task_id)
@@ -344,40 +464,52 @@ export default function App() {
           return true
         }
 
+        const statusController = createRequestController()
         try {
-          const statusController = createRequestController()
           const status: TaskStatus = await getTaskStatus(nextTaskId, statusController.signal)
-          releaseRequestController(statusController)
           consecutiveErrors = 0
 
           if (activeTaskRef.current !== nextTaskId || requestVersionRef.current !== requestVersion) {
             return true
           }
 
+          const normalizedStage = normalizeStage(status.stage)
+          const nextLastProgressAt = status.last_progress_at ?? null
+
           setTaskStatus(status.status)
-          setStage(normalizeStage(status.stage))
+          setStage(normalizedStage)
           setProgress(status.overall_progress ?? status.progress)
           setStageProgress(status.stage_progress ?? status.progress)
           setStageCounters(status.stage_counters ?? {})
           setMessage(status.message)
-          setLastProgressAt(status.last_progress_at ?? null)
+          setLastProgressAt(nextLastProgressAt)
+          setAwaitingRecoveredHeartbeat((current) => (
+            current &&
+            !nextLastProgressAt &&
+            (status.status === 'active' || status.status === 'stalled')
+          ))
           rememberTaskSession(nextTaskId, status.status, loadTaskSession()?.isUserPinned ?? false)
           syncActiveTask({
             task_id: nextTaskId,
             status: status.status,
-            stage: normalizeStage(status.stage),
+            stage: normalizedStage,
             overall_progress: status.overall_progress ?? status.progress,
             stage_progress: status.stage_progress ?? status.progress,
             filename: filenameHint ?? '',
-            last_progress_at: status.last_progress_at ?? null,
+            last_progress_at: nextLastProgressAt,
             updated_at: status.updated_at ?? nowIso(),
             recoverable: status.recoverable ?? ['pending', 'active', 'stalled'].includes(status.status),
           })
 
           if (status.status === 'completed' || status.stage === 'completed') {
             const resultController = createRequestController()
-            const resultData = await getTaskResult(nextTaskId, resultController.signal)
-            releaseRequestController(resultController)
+            let resultData
+
+            try {
+              resultData = await getTaskResult(nextTaskId, resultController.signal)
+            } finally {
+              releaseRequestController(resultController)
+            }
 
             if (
               activeTaskRef.current !== nextTaskId ||
@@ -402,7 +534,7 @@ export default function App() {
             return true
           }
 
-          setAppState(status.status === 'stalled' ? 'stalled' : 'processing')
+          setAppState(deriveWorkspaceAppState(status.status, nextLastProgressAt))
 
           return false
         } catch (pollError) {
@@ -422,6 +554,8 @@ export default function App() {
           }
 
           return false
+        } finally {
+          releaseRequestController(statusController)
         }
       }
 
@@ -445,17 +579,10 @@ export default function App() {
       setSection('workspace')
       setAppState('uploading')
       setTaskId(null)
+      clearTaskRuntimeView()
       setTaskFilename(file.name)
-      setTaskStatus('pending')
-      setError(null)
-      setResult(null)
-      setArchiveManualSelectionId(null)
-      setProgress(0)
-      setStageProgress(0)
-      setStageCounters({})
-      setLastProgressAt(null)
-      setStage('pending')
       setMessage('样本已接收，正在创建检测任务。')
+      const uploadLiveEdgeId = getValidSelectedEdgeId(selectedEdgeId, edges)
 
       const uploadController = createRequestController()
       try {
@@ -464,6 +591,10 @@ export default function App() {
         if (requestVersionRef.current !== requestVersion) return false
 
         setTaskId(response.task_id)
+        rememberTaskTopology(response.task_id, {
+          targetEdgeIds: uploadLiveEdgeId ? [uploadLiveEdgeId] : [],
+          liveEdgeId: uploadLiveEdgeId,
+        })
         rememberTaskSession(response.task_id, 'pending')
         syncActiveTask({
           task_id: response.task_id,
@@ -493,7 +624,7 @@ export default function App() {
         return false
       }
     },
-    [invalidateRequests, pollStatus, rememberTaskSession, syncActiveTask],
+    [clearTaskRuntimeView, edges, invalidateRequests, pollStatus, rememberTaskSession, rememberTaskTopology, selectedEdgeId, syncActiveTask],
   )
 
   const handleDemoStart = useCallback(
@@ -505,17 +636,9 @@ export default function App() {
       setSampleSource('demo')
       setAppState('processing')
       setTaskId(null)
+      clearTaskRuntimeView()
       const selectedSample = demoSamples.find((sample) => sample.id === sampleId) ?? null
       setTaskFilename(selectedSample?.filename ?? sampleId)
-      setTaskStatus('pending')
-      setError(null)
-      setResult(null)
-      setArchiveManualSelectionId(null)
-      setProgress(0)
-      setStageProgress(0)
-      setStageCounters({})
-      setLastProgressAt(null)
-      setStage('pending')
       setMessage('演示样本已选择，正在创建检测任务。')
 
       const targetEdgeId = getValidSelectedEdgeId(selectedEdgeId, edges)
@@ -526,6 +649,7 @@ export default function App() {
         return false
       }
       const broadcastEdgeIds = broadcastEnabled ? edges.map((edge) => edge.edge_id) : []
+      const targetEdgeIds = broadcastEnabled ? broadcastEdgeIds : [targetEdgeId]
 
       const demoController = createRequestController()
       try {
@@ -540,6 +664,10 @@ export default function App() {
         if (requestVersionRef.current !== requestVersion) return false
 
         setTaskId(response.task_id)
+        rememberTaskTopology(response.task_id, {
+          targetEdgeIds,
+          liveEdgeId: targetEdgeId,
+        })
         rememberTaskSession(response.task_id, 'pending')
         syncActiveTask({
           task_id: response.task_id,
@@ -568,26 +696,16 @@ export default function App() {
         return false
       }
     },
-    [broadcastEnabled, demoSamples, edges, invalidateRequests, pollStatus, rememberTaskSession, selectedEdgeId, syncActiveTask],
+    [broadcastEnabled, clearTaskRuntimeView, demoSamples, edges, invalidateRequests, pollStatus, rememberTaskSession, rememberTaskTopology, selectedEdgeId, syncActiveTask],
   )
 
   const handleReset = useCallback(() => {
     invalidateRequests()
     setTaskId(null)
-    setTaskFilename(null)
-    setTaskStatus('pending')
     setSection('overview')
     setSampleSource('upload')
     setAppState('idle')
-    setStage('pending')
-    setProgress(0)
-    setStageProgress(0)
-    setStageCounters({})
-    setLastProgressAt(null)
-    setMessage('')
-    setResult(null)
-    setArchiveManualSelectionId(null)
-    setError(null)
+    clearTaskRuntimeView()
     setDemoSamples([])
     setDemoSamplesLoaded(false)
     setDemoSamplesError(null)
@@ -595,7 +713,7 @@ export default function App() {
     setDemoSamplesRequestKey(0)
     clearTaskSession()
     setActiveTasks([])
-  }, [invalidateRequests])
+  }, [clearTaskRuntimeView, invalidateRequests])
 
   useEffect(() => {
     const requestVersion = requestVersionRef.current
@@ -619,6 +737,7 @@ export default function App() {
           return
         }
 
+        clearTaskRuntimeView()
         setTaskId(selectedTask.task_id)
         setTaskFilename(selectedTask.filename)
         setTaskStatus(selectedTask.status)
@@ -626,9 +745,13 @@ export default function App() {
         setProgress(selectedTask.overall_progress)
         setStageProgress(selectedTask.stage_progress ?? selectedTask.overall_progress)
         setLastProgressAt(selectedTask.last_progress_at ?? null)
+        setAwaitingRecoveredHeartbeat(
+          !selectedTask.last_progress_at &&
+            (selectedTask.status === 'active' || selectedTask.status === 'stalled'),
+        )
         setMessage('正在恢复进行中的任务状态')
         setSection('workspace')
-        setAppState(selectedTask.status === 'stalled' ? 'stalled' : 'processing')
+        setAppState(deriveWorkspaceAppState(selectedTask.status, selectedTask.last_progress_at ?? null))
         rememberTaskSession(
           selectedTask.task_id,
           selectedTask.status,
@@ -646,7 +769,7 @@ export default function App() {
     return () => {
       recoveryController.abort()
     }
-  }, [createRequestController, pollStatus, releaseRequestController, rememberTaskSession])
+  }, [clearTaskRuntimeView, createRequestController, pollStatus, releaseRequestController, rememberTaskSession])
 
   const handleSelectActiveTask = useCallback(
     (nextTaskId: string) => {
@@ -658,6 +781,7 @@ export default function App() {
       invalidateRequests()
       const requestVersion = requestVersionRef.current
       setSection('workspace')
+      clearTaskRuntimeView()
       setTaskId(selectedTask.task_id)
       setTaskFilename(selectedTask.filename)
       setTaskStatus(selectedTask.status)
@@ -665,29 +789,46 @@ export default function App() {
       setProgress(selectedTask.overall_progress)
       setStageProgress(selectedTask.stage_progress ?? selectedTask.overall_progress)
       setLastProgressAt(selectedTask.last_progress_at ?? null)
+      setAwaitingRecoveredHeartbeat(
+        !selectedTask.last_progress_at &&
+          (selectedTask.status === 'active' || selectedTask.status === 'stalled'),
+      )
       setMessage('正在切换接管任务')
-      setAppState(selectedTask.status === 'stalled' ? 'stalled' : 'processing')
+      setAppState(deriveWorkspaceAppState(selectedTask.status, selectedTask.last_progress_at ?? null))
       rememberTaskSession(selectedTask.task_id, selectedTask.status, true)
       void pollStatus(selectedTask.task_id, requestVersion, selectedTask.filename)
     },
-    [activeTasks, invalidateRequests, pollStatus, rememberTaskSession],
+    [activeTasks, clearTaskRuntimeView, invalidateRequests, pollStatus, rememberTaskSession],
   )
 
   useEffect(() => {
+    saveTaskTopologyMap(taskTopologyById)
+  }, [taskTopologyById])
+
+  useEffect(() => {
+    let cancelled = false
+
     void getEdges()
       .then((edgeItems) => {
+        if (cancelled) return
         setEdges(edgeItems)
         setSelectedEdgeId((currentSelected) => getValidSelectedEdgeId(currentSelected, edgeItems))
         setEdgesError(null)
       })
       .catch((loadError) => {
+        if (cancelled) return
         setEdges([])
         setSelectedEdgeId(null)
         setEdgesError(loadError instanceof Error ? loadError.message : 'Edge 列表加载失败')
       })
       .finally(() => {
+        if (cancelled) return
         setEdgesLoading(false)
       })
+
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   useEffect(() => {
@@ -1033,6 +1174,151 @@ export default function App() {
         },
       ]
     : []
+  const uiTopologyFallback = {
+    targetEdgeIds:
+      broadcastEnabled && edges.length > 1
+        ? edges.map((edge) => edge.edge_id)
+        : selectedEdgeId
+          ? [selectedEdgeId]
+          : edges[0]
+            ? [edges[0].edge_id]
+            : [],
+    liveEdgeId: selectedEdgeId ?? edges[0]?.edge_id ?? null,
+  }
+  const taskTopology = taskId
+    ? (taskTopologyById[taskId] ?? uiTopologyFallback)
+    : uiTopologyFallback
+  const workflowTargetEdgeIds = taskTopology.targetEdgeIds
+  const liveEdgeId =
+    taskTopology.liveEdgeId ??
+    (uiTopologyFallback.liveEdgeId && workflowTargetEdgeIds.includes(uiTopologyFallback.liveEdgeId)
+      ? uiTopologyFallback.liveEdgeId
+      : workflowTargetEdgeIds[0] ?? null)
+  const progressHealth =
+    taskId && lastProgressAt
+      ? deriveProgressHealth({
+          taskStatus,
+          lastProgressAt,
+          now: nowIso(),
+        })
+      : null
+  const liveEdgeStatus: EdgeNodeStatus =
+    taskStatus === 'failed' || stage === 'failed'
+      ? 'failed'
+      : taskStatus === 'completed' || stage === 'completed'
+      ? 'done'
+      : !['pending', 'active', 'stalled'].includes(taskStatus)
+        ? 'unknown'
+      : awaitingRecoveredHeartbeat
+        ? 'waiting'
+      : !lastProgressAt
+        ? 'pending'
+      : progressHealth
+        ? progressHealth
+        : 'pending'
+  const stageCardActiveId =
+    stage === 'completed' || stage === 'failed'
+      ? 'archive_report'
+      : stage
+  const stageMetrics = summarizeStageCounters(stageCounters)
+  const activeStageLabel = stage === 'failed' ? currentStage.label : null
+  const activeStageStatus =
+    stage === 'failed' || taskStatus === 'failed'
+      ? 'failed'
+      : awaitingRecoveredHeartbeat
+        ? 'stalled'
+      : taskStatus === 'stalled' || progressHealth === 'stalled'
+        ? 'stalled'
+        : null
+  const activeStageDetail =
+    awaitingRecoveredHeartbeat
+      ? '等待心跳恢复，当前任务已恢复，但仍未收到新的运行心跳。'
+      : activeStageStatus === 'stalled'
+      ? '等待心跳恢复，当前阶段已超过阈值未刷新。'
+      : progressHealth === 'slow'
+        ? '处理中，等待当前批次完成。'
+        : currentStage.detail
+  const activeStageProgress = stage === 'failed' ? 0 : stageProgress
+  const activeStageMetrics = stage === 'failed' || stage === 'completed' ? [] : stageMetrics
+  const stageCards: WorkflowProgressPanelProps['stageCards'] = overviewViewModel.pipeline.map((item) => ({
+    id: item.id,
+    label: item.id === stageCardActiveId && activeStageLabel ? activeStageLabel : item.label,
+    status:
+      item.id === stageCardActiveId && activeStageStatus
+        ? activeStageStatus
+        : item.id === stageCardActiveId && stage === 'failed'
+          ? 'failed'
+          : item.state,
+    progress:
+      item.state === 'done'
+        ? 100
+        : item.id === stageCardActiveId
+          ? activeStageProgress
+          : 0,
+    metrics: item.id === stageCardActiveId ? activeStageMetrics : [],
+    detail: item.id === stageCardActiveId ? activeStageDetail : item.detail,
+  }))
+  const edgeTaskStatus =
+    taskStatus === 'active' && liveEdgeStatus === 'stalled'
+      ? 'stalled'
+      : taskStatus
+  const nodeCardsBase = buildEdgeNodeCards({
+    targetEdgeIds: workflowTargetEdgeIds,
+    liveEdgeId,
+    overallProgress: progress,
+    stageProgress,
+    stageLabel: currentStage.label,
+    taskStatus: edgeTaskStatus,
+  })
+  const centralNodeState = buildCentralAgentState({
+    stage,
+    centralReporting: result?.meta.central_reporting ?? null,
+  })
+  const hasPartialEdgeFailure =
+    (taskStatus === 'completed' || stage === 'completed') && message.includes('部分 edge 失败')
+  const nodeCards: WorkflowProgressPanelProps['nodeCards'] = [
+    ...nodeCardsBase.map((card) => {
+      if (card.kind !== 'edge') {
+        return card
+      }
+
+      const nextStatus: EdgeNodeStatus =
+        card.label === liveEdgeId
+          ? liveEdgeStatus
+          : hasPartialEdgeFailure && card.status === 'done'
+            ? 'partial'
+            : card.status
+
+      return {
+        ...card,
+        status: nextStatus,
+        progressMode:
+          card.label === liveEdgeId && awaitingRecoveredHeartbeat
+            ? 'status-only'
+            : card.progressMode,
+        progress:
+          card.label === liveEdgeId && awaitingRecoveredHeartbeat
+            ? null
+            : card.progress,
+      }
+    }),
+    {
+      kind: 'central',
+      label: 'central-agent',
+      statusLabel: centralNodeState.label,
+      tone: centralNodeState.tone,
+    },
+  ]
+  const workflowProgress: WorkflowProgressPanelProps = {
+    summaryCards: [
+      { label: '任务状态', value: consoleViewModel.stateLabel },
+      { label: '当前阶段', value: currentStage.label },
+      { label: '当前样本', value: taskFilename ?? '等待任务恢复或新提交' },
+      { label: '总体进度', value: `${progress}%` },
+    ],
+    stageCards,
+    nodeCards,
+  }
   const busy = appState === 'uploading' || appState === 'processing' || appState === 'stalled'
   const controlPlaneStatus = edgesLoading
     ? '控制面加载中'
@@ -1080,29 +1366,12 @@ export default function App() {
         setBroadcastEnabled(!broadcastEnabled)
       },
     },
-    taskSummary: {
-      stateLabel: consoleViewModel.stateLabel,
-      stageLabel: currentStage.label,
-      stageDetail: currentStage.detail,
-      filename: taskFilename,
-      progress,
-      metrics: consoleViewModel.heroMetrics,
-    },
-    pipeline: {
-      taskStatus,
-      stage,
-      progress,
-      stageProgress,
-      stageCounters,
-      message: error || message,
-      lastProgressAt,
-    },
     workspaceRuntime: {
       activeTasks,
       activeTaskId: taskId,
       onSelectTask: handleSelectActiveTask,
-      stageItems: overviewViewModel.pipeline,
     },
+    workflowProgress,
     resultSnapshot: {
       result,
     },
