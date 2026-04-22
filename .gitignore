@@ -5,6 +5,8 @@
 # docs
 .zread
 .superpowers
+docs/比赛文档
+docs/exec-plans/completed
 
 # env
 .env
