@@ -3,14 +3,14 @@ name: active-plan
 description: 当前执行计划（所有已知 workstream 已完成，等待新任务）
 type: project
 status: idle
-updated_at: 2026-04-21
+updated_at: 2026-04-22
 ---
 
 # 探微 (Tanwei) - 当前执行计划
 
 ## 状态：空闲
 
-所有已知 workstream 已完成。详见 `docs/exec-plans/completed/2026-04-21-archive-summary.md`。
+所有已知 workstream 已完成。归档详情见本地 `completed/` 目录（不纳入版本控制）。
 
 ## 最近完成
 

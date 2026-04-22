@@ -12,7 +12,8 @@ type: project
 
 | ID | 模块 | 问题描述 | 发现日期 | 备注 |
 |----|------|----------|----------|------|
-| TD-024 | docs | `docs/superpowers/` 目录已移除，归档汇总位于 `completed/2026-04-21-archive-summary.md` | 2026-04-21 | 文档瘦身完成 |
+| TD-026 | docs | `completed/` 目录移至 .gitignore 后，多个文档仍引用 `2026-04-21-archive-summary.md` | 2026-04-22 | 已修复：CLAUDE.md、docs/README.md、active-plan.md、agents.md |
+| TD-024 | docs | `docs/superpowers/` 目录已移除，归档移至本地 `completed/`（不纳入版本控制） | 2026-04-21 | 文档瘦身完成 |
 | TD-025 | docs | `agent-operating-model.md` 已精简为索引文件，指向 `agent-harness.md` | 2026-04-21 | 合并重叠内容 |
 | TD-015 | docs | Workstream D (central/console presentation) 需最终验证 central/console 对同一 edge 的主风险结论一致性 | 2026-04-18 | incidents 渲染已实现，比赛文档已创建，待最终验收 |
 

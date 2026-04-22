@@ -13,12 +13,7 @@ docs/
 │   └── agent-operating-model.md # 协作模型索引（指向 agent-harness）
 ├── exec-plans/              # 当前计划、归档、技术债
 │   ├── active-plan.md       # 当前执行计划
-│   ├── tech-debt.md         # 技术债务追踪
-│   └── completed/           # 已归档计划
-│       ├── 2026-04-21-archive-summary.md  # 所有已完成 workstream 汇总
-│       ├── 2026-04-edge-central-collab-phase1.md  # Phase 1 归档
-│       ├── 2026-04-15-dependency-slimming-plan.md
-│       └── superpowers-specs/  # 设计规格文档归档（精简版）
+│   └── tech-debt.md         # 技术债务追踪
 ├── questions/               # 技术选型调研与决策记录（面向人类）
 │   └── why-svm-for-traffic-filtering.md
 ├── references/              # 可直接给 agent 消费的参考手册
@@ -26,7 +21,7 @@ docs/
 │   ├── deployment.md        # 部署与运行依赖
 │   ├── dataset-feature-engineering.md  # 特征工程
 │   └── agent-harness.md     # Agent 路由、ownership、协作规则
-└── 比赛文档/                # 竞赛交付物（白皮书、答辩材料等）
+└── 比赛文档/                # 竞赛交付物（白皮书、答辩材料等，Agent无需查看，面向人类，除非人类指明）
     ├── README.md
     ├── 项目概览.md
     ├── 系统架构与部署说明.md
@@ -46,7 +41,7 @@ docs/
 | 改流量处理和分词 | `design-docs/traffic-tokenization.md` |
 | 改训练、特征或评估 | `references/dataset-feature-engineering.md` |
 | 改部署和容器 | `references/deployment.md` |
-| 了解已完成的工作 | `exec-plans/completed/2026-04-21-archive-summary.md` |
+| 了解已完成的工作 | `docs/exec-plans/active-plan.md` (最近完成表格) |
 | 了解技术选型决策（人类阅读） | `questions/why-svm-for-traffic-filtering.md` |
 
 ## Documentation Rules
@@ -56,7 +51,7 @@ docs/
 3. 行为改变时，相关文档必须同步更新。
 4. 技术债应被记录，而不是隐藏在对话里。
 5. `questions/` 目录是技术选型调研报告，面向人类读者；agent 除非被明确指定否则不读取。
-6. 已完成的详细计划文档应归档至 `completed/2026-04-21-archive-summary.md`，而非保留冗长的分步指令。
+6. 已完成的详细计划文档归档至本地 `completed/` 目录（不纳入版本控制），`active-plan.md` 保留最近完成摘要。
 
 ## Maintenance Loop
 
