@@ -256,6 +256,81 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(task.stage, main.TaskStage.COMPLETED)
         self.assertGreaterEqual(task.overall_progress, 0)
 
+    async def test_pipeline_refreshes_deep_analysis_progress_after_each_completed_window(self):
+        task = main.Task(task_id="task-deep-analysis-heartbeat", pcap_path="/tmp/fake.pcap", pcap_size=512)
+        main.tasks[task.task_id] = task
+
+        flow_one = SimpleNamespace(
+            src="10.0.0.1",
+            sport=1111,
+            dst="10.0.0.2",
+            dport=443,
+            proto="TCP",
+            five_tuple=SimpleNamespace(
+                to_dict=lambda: {
+                    "src_ip": "10.0.0.1",
+                    "src_port": 1111,
+                    "dst_ip": "10.0.0.2",
+                    "dst_port": 443,
+                    "protocol": "TCP",
+                }
+            ),
+            packet_count=5,
+            total_bytes=2500,
+            start_time=1.0,
+            end_time=1.5,
+        )
+        flow_two = SimpleNamespace(
+            src="10.0.0.3",
+            sport=2222,
+            dst="10.0.0.4",
+            dport=8443,
+            proto="TCP",
+            five_tuple=SimpleNamespace(
+                to_dict=lambda: {
+                    "src_ip": "10.0.0.3",
+                    "src_port": 2222,
+                    "dst_ip": "10.0.0.4",
+                    "dst_port": 8443,
+                    "protocol": "TCP",
+                }
+            ),
+            packet_count=6,
+            total_bytes=3600,
+            start_time=2.0,
+            end_time=2.5,
+        )
+        flow_processor = SimpleNamespace(
+            process_pcap=lambda _: ([flow_one, flow_two], {"total_packets": 11}),
+            extract_statistical_features=lambda _: {"feature": 1},
+            flow_to_text=lambda flow: f"flow text {flow.sport}",
+        )
+        tokenizer = SimpleNamespace(
+            tokenize_flow=lambda **_: ("prompt", 12, False),
+            parse_llm_response=lambda _: {"final_label": "Botnet", "secondary_label": "C2", "llm_confidence": 0.93},
+        )
+        model_client = SimpleNamespace(classify=AsyncMock(side_effect=["Botnet", "Botnet"]))
+
+        deep_updates = []
+        real_update = main.update_task_progress
+
+        def spying_update(task_obj, **kwargs):
+            if kwargs["stage"] == main.TaskStage.DEEP_ANALYSIS:
+                deep_updates.append(dict(kwargs["counters"]))
+            return real_update(task_obj, **kwargs)
+
+        with patch.object(main, "FlowProcessor", return_value=flow_processor), patch.object(
+            main, "TrafficTokenizer", return_value=tokenizer
+        ), patch.object(main, "call_svm_service", AsyncMock(return_value={"prediction": 1, "confidence": 0.91})), patch.object(
+            main, "build_classification_model_client", return_value=model_client
+        ), patch.object(main, "update_task_progress", side_effect=spying_update):
+            await main.run_detection_pipeline(task.task_id)
+
+        self.assertGreaterEqual(len(deep_updates), 3)
+        self.assertEqual(deep_updates[0]["completed"], 0)
+        self.assertIn(1, [update["completed"] for update in deep_updates])
+        self.assertEqual(deep_updates[-1]["completed"], 2)
+
     async def test_pipeline_marks_task_failed_without_reraising_service_http_exception(self):
         task = main.Task(task_id="task-http-failure", pcap_path="/tmp/fake.pcap", pcap_size=512)
         main.tasks[task.task_id] = task

@@ -58,6 +58,7 @@ function buildCorrelationSummary(caseId: string, edgeIds: string[] = [], signalV
 
 afterEach(() => {
   vi.clearAllMocks()
+  vi.useRealTimers()
 })
 
 beforeEach(() => {
@@ -302,6 +303,181 @@ describe('App', () => {
     expect(within(screen.getByLabelText('active-task-rail')).getByText('recover.pcap')).toBeInTheDocument()
   })
 
+  it('shows waiting-heartbeat recovery state for recovered active tasks without a fresh heartbeat', async () => {
+    window.localStorage.setItem(
+      'console.taskSession',
+      JSON.stringify({
+        taskId: 'task-recover-heartbeat',
+        lastSeenStatus: 'active',
+        selectedAt: '2026-04-21T10:00:00Z',
+        isUserPinned: false,
+      }),
+    )
+    window.localStorage.setItem(
+      'workspace-progress.task-topology',
+      JSON.stringify({
+        'task-recover-heartbeat': {
+          targetEdgeIds: ['edge1'],
+          liveEdgeId: 'edge1',
+        },
+      }),
+    )
+    vi.mocked(client.getActiveTasks).mockResolvedValue([
+      {
+        task_id: 'task-recover-heartbeat',
+        status: 'active',
+        stage: 'deep_analysis',
+        overall_progress: 76,
+        stage_progress: 45,
+        filename: 'recover-heartbeat.pcap',
+        last_progress_at: null,
+        recoverable: true,
+      },
+    ])
+    vi.mocked(client.getTaskStatus).mockResolvedValue({
+      task_id: 'task-recover-heartbeat',
+      status: 'active',
+      stage: 'deep_analysis',
+      progress: 76,
+      overall_progress: 76,
+      stage_progress: 45,
+      stage_counters: { completed: 124, total_windows: 270, queued: 146, inflight: 0 },
+      message: '正在恢复进行中的任务状态',
+      last_progress_at: null,
+    })
+
+    render(<App />)
+
+    expect((await screen.findAllByText(/recover-heartbeat\.pcap/)).length).toBeGreaterThan(0)
+    const stageColumn = screen.getByLabelText('stage-progress-column')
+    const stalledStageCard = stageColumn.querySelector('article[data-status="stalled"]')
+    expect(stalledStageCard).not.toBeNull()
+    expect(stalledStageCard).toHaveTextContent('等待心跳恢复')
+    expect(stalledStageCard).toHaveTextContent('仍未收到新的运行心跳')
+
+    const nodeLane = screen.getByLabelText('node-progress-lane')
+    const liveEdgeCard = within(nodeLane).getByText('edge1').closest('article')
+    expect(liveEdgeCard).not.toBeNull()
+    expect(liveEdgeCard).toHaveTextContent('等待同步')
+    expect(liveEdgeCard?.querySelector('[aria-hidden="true"]')).toBeNull()
+  })
+
+  it('falls back to current edge inventory when a recovered task has no persisted topology', async () => {
+    window.localStorage.setItem(
+      'console.taskSession',
+      JSON.stringify({
+        taskId: 'task-recover-fallback',
+        lastSeenStatus: 'active',
+        selectedAt: '2026-04-21T10:00:00Z',
+        isUserPinned: false,
+      }),
+    )
+    vi.mocked(client.getActiveTasks).mockResolvedValue([
+      {
+        task_id: 'task-recover-fallback',
+        status: 'active',
+        stage: 'flow_sketch',
+        overall_progress: 18,
+        stage_progress: 40,
+        filename: 'recover-fallback.pcap',
+        recoverable: true,
+      },
+    ])
+    vi.mocked(client.getTaskStatus).mockResolvedValue({
+      task_id: 'task-recover-fallback',
+      status: 'active',
+      stage: 'flow_sketch',
+      progress: 18,
+      overall_progress: 18,
+      stage_progress: 40,
+      stage_counters: { packets_ingested: 640, total_packets: 4096 },
+      message: '正在构建流草图',
+      last_progress_at: new Date().toISOString(),
+    })
+
+    render(<App />)
+
+    expect((await screen.findAllByText(/recover-fallback\.pcap/)).length).toBeGreaterThan(0)
+    const nodeLane = screen.getByLabelText('node-progress-lane')
+    expect(within(nodeLane).getByText('edge1')).toBeInTheDocument()
+    expect(within(nodeLane).queryByText('0 total')).not.toBeInTheDocument()
+  })
+
+  it('clears previous task counters before taking over another active task', async () => {
+    window.localStorage.setItem(
+      'console.taskSession',
+      JSON.stringify({
+        taskId: 'task-alpha',
+        lastSeenStatus: 'active',
+        selectedAt: '2026-04-21T10:00:00Z',
+        isUserPinned: false,
+      }),
+    )
+    vi.mocked(client.getActiveTasks).mockResolvedValue([
+      {
+        task_id: 'task-alpha',
+        status: 'active',
+        stage: 'flow_sketch',
+        overall_progress: 18,
+        stage_progress: 40,
+        filename: 'alpha.pcap',
+        recoverable: true,
+      },
+      {
+        task_id: 'task-beta',
+        status: 'active',
+        stage: 'deep_analysis',
+        overall_progress: 76,
+        stage_progress: 45,
+        filename: 'beta.pcap',
+        recoverable: true,
+      },
+    ])
+
+    const takeoverDeferred = createDeferred<Awaited<ReturnType<typeof client.getTaskStatus>>>()
+    vi.mocked(client.getTaskStatus).mockImplementation((taskId: string) => {
+      if (taskId === 'task-alpha') {
+        return Promise.resolve({
+          task_id: 'task-alpha',
+          status: 'active',
+          stage: 'flow_sketch',
+          progress: 18,
+          overall_progress: 18,
+          stage_progress: 40,
+          stage_counters: { packets_ingested: 640, total_packets: 4096 },
+          message: '正在构建流草图',
+          last_progress_at: '2026-04-21T10:00:20Z',
+        })
+      }
+
+      if (taskId === 'task-beta') {
+        return takeoverDeferred.promise
+      }
+
+      throw new Error(`unexpected task ${taskId}`)
+    })
+
+    render(<App />)
+
+    expect(await screen.findByText('640 / 4096')).toBeInTheDocument()
+    fireEvent.click(within(screen.getByLabelText('active-task-rail')).getByRole('button', { name: /beta\.pcap/i }))
+    expect(screen.queryByText('640 / 4096')).not.toBeInTheDocument()
+
+    takeoverDeferred.resolve({
+      task_id: 'task-beta',
+      status: 'active',
+      stage: 'deep_analysis',
+      progress: 76,
+      overall_progress: 76,
+      stage_progress: 45,
+      stage_counters: { completed: 21, total: 50, queued: 29, inflight: 2 },
+      message: '深度分析处理中',
+      last_progress_at: '2026-04-21T10:00:25Z',
+    })
+
+    expect(await screen.findByText('21 / 50')).toBeInTheDocument()
+  })
+
   it('degrades to reconnecting instead of failing after repeated sync errors', async () => {
     vi.mocked(client.getActiveTasks).mockResolvedValue([
       {
@@ -321,7 +497,7 @@ describe('App', () => {
 
     await vi.advanceTimersByTimeAsync(3100)
 
-    expect(screen.getByText('状态同步中断，正在重连')).toBeInTheDocument()
+    expect(screen.getByText(/状态同步中断，正在重连/)).toBeInTheDocument()
     expect(screen.queryByText(/sync down/)).not.toBeInTheDocument()
 
     vi.useRealTimers()
@@ -749,7 +925,7 @@ describe('App', () => {
       expect(client.getTaskResult).toHaveBeenCalledWith('demo-task-100', expect.any(AbortSignal))
     })
 
-    expect(screen.getAllByText('演示检测完成').length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/演示检测完成/).length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
 
@@ -819,7 +995,6 @@ describe('App', () => {
         bandwidth_saved_percent: 90.6,
       },
     })
-
     render(<App />)
 
     fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
@@ -1225,6 +1400,56 @@ describe('App', () => {
     expect(screen.queryByText('迟到任务')).not.toBeInTheDocument()
   })
 
+  it('uses the current edge inventory for uploaded task topology instead of hardcoding edge1', async () => {
+    vi.mocked(client.getEdges).mockResolvedValue([
+      {
+        edge_id: 'gateway-a',
+        display_name: 'Gateway A',
+        status: 'online',
+        location: 'Lab',
+        last_reported_at: '2026-04-21T10:00:00Z',
+        threat_count: 0,
+        risk_level: 'low',
+      },
+    ])
+    vi.mocked(client.getDemoSamples).mockResolvedValue([])
+    vi.mocked(client.uploadPcap).mockResolvedValue({
+      status: 'accepted',
+      task_id: 'task-upload-topology',
+      message: '任务已创建',
+    })
+    vi.mocked(client.getTaskStatus).mockResolvedValue({
+      task_id: 'task-upload-topology',
+      status: 'active',
+      stage: 'flow_sketch',
+      progress: 18,
+      overall_progress: 18,
+      stage_progress: 40,
+      stage_counters: { packets_ingested: 640, total_packets: 4096 },
+      message: '正在构建流草图',
+      last_progress_at: new Date().toISOString(),
+    })
+
+    render(<App />)
+    await waitFor(() => {
+      expect(screen.getByText('1 个 edge 在线视图')).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
+    const input = screen.getByLabelText('上传 Pcap 样本')
+    const file = new File(['pcap'], 'gateway-a.pcap', { type: 'application/octet-stream' })
+    fireEvent.change(input, { target: { files: [file] } })
+    fireEvent.click(screen.getByRole('button', { name: '提交检测任务' }))
+
+    await waitFor(() => {
+      expect(client.getTaskStatus).toHaveBeenCalledWith('task-upload-topology', expect.any(AbortSignal))
+    })
+
+    const nodeLane = screen.getByLabelText('node-progress-lane')
+    expect(within(nodeLane).getByText('gateway-a')).toBeInTheDocument()
+    expect(within(nodeLane).queryByText('edge1')).not.toBeInTheDocument()
+  })
+
   it('aborts an in-flight upload when reset is clicked', async () => {
     vi.mocked(client.getDemoSamples).mockResolvedValue([])
     let uploadAborted = false
@@ -1285,7 +1510,7 @@ describe('App', () => {
       expect(screen.getAllByText('检测链路中断').length).toBeGreaterThan(0)
     })
 
-    expect(screen.getByText('任务失败')).toBeInTheDocument()
+    expect(screen.getAllByText('异常终止').length).toBeGreaterThan(0)
     expect(screen.getAllByText('流程中断').length).toBeGreaterThan(0)
     expect(screen.getByText('本次任务未能完成，需要重新提交样本。')).toBeInTheDocument()
     expect(within(screen.getByLabelText('active-task-rail')).queryByRole('button')).not.toBeInTheDocument()
@@ -1389,10 +1614,116 @@ describe('App', () => {
     fireEvent.change(input, { target: { files: [file] } })
     fireEvent.click(screen.getByRole('button', { name: '提交检测任务' }))
 
-    expect(await screen.findByText('当前阶段耗时偏长')).toBeInTheDocument()
+    expect(await screen.findByText(/当前阶段耗时偏长/)).toBeInTheDocument()
     expect(screen.getAllByText('深度分析').length).toBeGreaterThan(0)
     expect(screen.getByText('21 / 50')).toBeInTheDocument()
-    expect(screen.queryByText('任务失败')).not.toBeInTheDocument()
+    expect(screen.queryByText('异常终止')).not.toBeInTheDocument()
+  })
+
+  it('shows a cluster card plus status-only cards for non-live broadcast edges', async () => {
+    const freshHeartbeat = new Date().toISOString()
+    vi.mocked(client.getEdges).mockResolvedValue([
+      {
+        edge_id: 'edge1',
+        display_name: 'Edge 1',
+        status: 'online',
+        location: 'A',
+        last_reported_at: '2026-04-21T10:00:00Z',
+        threat_count: 0,
+        risk_level: 'low',
+      },
+      {
+        edge_id: 'edge2',
+        display_name: 'Edge 2',
+        status: 'online',
+        location: 'B',
+        last_reported_at: '2026-04-21T10:00:00Z',
+        threat_count: 0,
+        risk_level: 'low',
+      },
+      {
+        edge_id: 'edge3',
+        display_name: 'Edge 3',
+        status: 'online',
+        location: 'C',
+        last_reported_at: '2026-04-21T10:00:00Z',
+        threat_count: 0,
+        risk_level: 'low',
+      },
+    ])
+    vi.mocked(client.getDemoSamples).mockResolvedValue([
+      {
+        id: 'tinba',
+        filename: 'tinba.pcap',
+        display_name: 'Tinba',
+        size_bytes: 524_288,
+      },
+    ])
+    vi.mocked(client.startDemoDetection).mockResolvedValue({
+      status: 'accepted',
+      task_id: 'task-broadcast',
+      message: '演示任务已创建',
+    })
+    vi.mocked(client.getTaskStatus).mockResolvedValue({
+      task_id: 'task-broadcast',
+      status: 'active',
+      stage: 'deep_analysis',
+      progress: 76,
+      overall_progress: 76,
+      stage_progress: 45,
+      stage_counters: { completed: 124, total_windows: 270, queued: 146, inflight: 0 },
+      message: '深度分析处理中',
+      last_progress_at: freshHeartbeat,
+    })
+
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
+    fireEvent.click(screen.getByRole('button', { name: '演示样本' }))
+    await waitFor(() => {
+      expect(client.getDemoSamples).toHaveBeenCalledTimes(1)
+    })
+    fireEvent.click(screen.getByRole('checkbox', { name: /广播对比模式/i }))
+    fireEvent.click(screen.getByRole('button', { name: /tinba/i }))
+    fireEvent.click(screen.getByRole('button', { name: /启动演示检测/ }))
+
+    expect(await screen.findByText('edge cluster')).toBeInTheDocument()
+    expect(screen.getByText('edge2')).toBeInTheDocument()
+    expect(screen.getAllByText('等待同步').length).toBeGreaterThan(0)
+  })
+
+  it('renders a stalled state when the heartbeat is older than the grace window', async () => {
+    vi.mocked(client.uploadPcap).mockResolvedValue({
+      status: 'accepted',
+      task_id: 'task-stale-heartbeat',
+      message: '任务已创建',
+    })
+    vi.mocked(client.getTaskStatus).mockResolvedValue({
+      task_id: 'task-stale-heartbeat',
+      status: 'active',
+      stage: 'deep_analysis',
+      progress: 76,
+      overall_progress: 76,
+      stage_progress: 45,
+      stage_counters: { completed: 124, total_windows: 270, queued: 146, inflight: 0 },
+      message: '深度分析处理中',
+      last_progress_at: '2026-04-20T10:00:00Z',
+    })
+
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
+    const input = screen.getByLabelText('上传 Pcap 样本')
+    const file = new File(['pcap'], 'stale-heartbeat.pcap', { type: 'application/octet-stream' })
+    fireEvent.change(input, { target: { files: [file] } })
+    fireEvent.click(screen.getByRole('button', { name: '提交检测任务' }))
+
+    expect((await screen.findAllByText('进度停滞')).length).toBeGreaterThan(0)
+    await waitFor(() => {
+      const stageColumn = screen.getByLabelText('stage-progress-column')
+      const stalledStageCard = stageColumn.querySelector('article[data-status="stalled"]')
+      expect(stalledStageCard).not.toBeNull()
+      expect(stalledStageCard).toHaveTextContent('等待心跳恢复')
+      expect(stalledStageCard).toHaveTextContent('超过阈值未刷新')
+    })
   })
 
   it('renders real per-stage progress instead of fixed 50 or 75 percent', async () => {
