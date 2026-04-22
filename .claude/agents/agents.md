@@ -8,7 +8,7 @@
 - Phase 1/2 Edge/Central 协作已完成。
 - `central-edge-model-service + vLLM + HuggingFace weights` 已上线，取代旧 llama.cpp + GGUF 运行时。
 - Streaming Windowed Workflow + Strict Streaming Runtime 已完成（2026-04-20）。
-- 所有已完成 workstream 详见 `docs/exec-plans/completed/2026-04-21-archive-summary.md`。
+- 所有已完成 workstream 归档见本地 `completed/` 目录（不纳入版本控制），摘要见 `docs/exec-plans/active-plan.md`。
 
 ## 2. 默认协作闭环
 

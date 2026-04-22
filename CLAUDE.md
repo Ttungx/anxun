@@ -15,7 +15,7 @@
 | 调整 API 或提示词契约 | `docs/references/api_specs.md` |
 | 调整部署与容器 | `docs/references/deployment.md` |
 | 查看当前执行重点 | `docs/exec-plans/active-plan.md` |
-| 查看已完成的工作 | `docs/exec-plans/completed/2026-04-21-archive-summary.md` |
+| 查看已完成的工作 | `docs/exec-plans/active-plan.md` (最近完成表格) |
 
 ## Core Constraints
 

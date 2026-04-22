@@ -12,4 +12,4 @@ memory: project
 >
 > **Use agent**: `central-edge-model-service-engineer`
 >
-> **Migration reference**: `docs/exec-plans/completed/superpowers-specs/2026-04-17-central-edge-model-service-vllm-design.md`
+> **Migration reference**: See `docs/exec-plans/active-plan.md` (Central Edge Model Service vLLM Migration entry).
