@@ -31,7 +31,12 @@ from .models import (
     ReportEnvelope,
     ReportStoredResponse,
 )
-from .review_loop import ReviewLoop
+from .review_runtime import (
+    build_langgraph_runtime,
+    build_legacy_runtime,
+    resolve_review_runtime_name,
+    validate_review_runtime_name,
+)
 from .storage import ReportStore
 
 
@@ -83,11 +88,24 @@ store = ReportStore(os.getenv("CENTRAL_AGENT_DB_PATH", "/app/data/central-agent.
 llm_client = ExternalLLMClient()
 edge_client = EdgeClient()
 
-def get_review_loop() -> ReviewLoop:
-    return ReviewLoop(store=store, llm_client=llm_client, edge_client=edge_client)
+def get_review_runtime():
+    runtime_name = resolve_review_runtime_name()
+    if runtime_name == "legacy":
+        return build_legacy_runtime(store=store, llm_client=llm_client, edge_client=edge_client)
+    if runtime_name == "langgraph":
+        return build_langgraph_runtime(store=store, llm_client=llm_client, edge_client=edge_client)
+    raise HTTPException(
+        status_code=500,
+        detail={
+            "error_code": "REVIEW_RUNTIME_UNSUPPORTED",
+            "message": f"Unsupported CENTRAL_AGENT_REVIEW_RUNTIME: {runtime_name!r}",
+            "runtime": runtime_name,
+        },
+    )
 
 
 async def startup_event() -> None:
+    validate_review_runtime_name(resolve_review_runtime_name())
     store.initialize()
     logger.info("central-agent store initialized")
 
@@ -213,7 +231,7 @@ async def get_case(case_id: str) -> CaseDetailResponse:
 
 @app.post("/api/v1/cases/{case_id}/review", response_model=CaseReviewResponse)
 async def review_case(case_id: str) -> CaseReviewResponse:
-    result = await get_review_loop().review_case(case_id)
+    result = await get_review_runtime().review_case(case_id)
     return CaseReviewResponse(**result)
 
 
