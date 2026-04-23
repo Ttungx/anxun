@@ -25,42 +25,16 @@
    - `edge-agent -> central-agent`（仅结构化情报）
    - `central-agent -> edge-agent`（按需回拉 context + 下发 `increase_observation` / `track_entity` 动作）
 2. 禁止 `console` 绕过 `edge-agent` 直接调用 `svm-filter-service` / `central-edge-model-service`
-3. `edge-agent -> central-agent` 绝对禁止上送原始 pcap、原始 payload、完整十六进制包内容
-4. 边缘红线：时间窗口 `<= 60s`，包数量 `<= 10`
-5. `central-agent` 不能本地加载巨型模型；仅允许通过环境变量配置外部 LLM
-6. `central-agent` 不可用时，不得阻断 `edge-agent` 本地检测闭环
-
-## Agent Roster
-
-| Agent | Ownership |
-|------|-----------|
-| `lead-agent` | 跨服务拆解、路由、harness 控制面治理 |
-| `edge-agent-engineer` | `edge-agent/` 与 edge-side contracts |
-| `central-agent-engineer` | `central-agent/` 接收归档 + 分析编排 + central-to-edge action dispatch |
-| `console-developer` | `console/` 管理员流与展示层 |
-| `svm-filter-engineer` / `central-edge-model-service-engineer` | 边缘下游运行时服务（`llm-service-engineer` 已退役） |
-| `detection-ml-engineer` / `data-scientist` | 离线训练与分析评估 |
-| `traffic-security-analyst` | 安全语义判断与工程映射 |
-| `docker-expert` | 容器编排与部署边界 |
-| `evaluator-agent` | 独立验收 |
-| `doc-gardener` | 文档/计划/harness 收口 |
-| `brainstorm-architect` | 实施前方案探索 |
-| `competition-doc-generator` | 竞赛文档生成（白皮书、申报书、答辩讲稿） |
-
-## Agent Workflow
-
-1. 默认入口：`lead-agent`
-2. 派发给一个或多个 specialist（典型：`edge-agent-engineer`、`central-agent-engineer`、`console-developer`）
-3. 实施后必须进入 `evaluator-agent`
-4. 验收通过后交 `doc-gardener` 同步文档/计划/harness
-5. 当问题边界不清或需要方案对比时，先走 `brainstorm-architect`
+3. `central-agent` 不能本地加载巨型模型；仅允许通过环境变量配置外部 LLM
+4. `central-agent` 不可用时，不得阻断 `edge-agent` 本地检测闭环
 
 ## Documentation System
 
 - `docs/design-docs/`: 架构、边界、核心原则
 - `docs/exec-plans/`: 当前计划、归档计划、技术债
 - `docs/references/`: 给 agent 直接消费的手册
-- `.claude/agents/`: sub-agent 角色、边界、触发条件
+- `docs/references/项目约束.md`: 执行前必读的项目文档
+- `docs/superpowers`: superpowers相关文档
 
 ## Feedback Loops
 
