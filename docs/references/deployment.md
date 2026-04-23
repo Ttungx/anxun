@@ -101,6 +101,8 @@ central-agent -> edge-agent   (central-to-edge context retrieval / actions)
 | 变量 | 默认值 | 说明 |
 |------|------|------|
 | `CENTRAL_AGENT_DB_PATH` | `/app/data/central-agent.db` | central SQLite 路径，包含 reports、cases、corrections |
+| `CENTRAL_AGENT_REVIEW_RUNTIME` | `legacy` | `legacy` or `langgraph` |
+| `CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH` | `/app/data/central-agent-review-checkpoints.db` | LangGraph checkpoint SQLite path |
 | `EDGE_CLIENT_TIMEOUT_SECONDS` | `10` | central-to-edge context retrieval 超时 |
 | `EDGE_CONTEXT_URL_MAP` | `{}` | `edge_id -> base_url` JSON 映射，供 central 回拉 `/api/v1/events/{event_id}/context` |
 | `EXTERNAL_LLM_BASE_URL` | 空 | 开发阶段外部 LLM Base URL |
@@ -114,6 +116,11 @@ central-agent -> edge-agent   (central-to-edge context retrieval / actions)
 - 当前代码路径使用 `EXTERNAL_LLM_*` 访问外部 API。
 - 这只是算力受限下的开发替代；部署策略仍应按“central 本地 LLM”做网络与隐私边界设计。
 - 多 edge 联动前，必须补齐 `EDGE_CONTEXT_URL_MAP`，否则 central 无法对指定 edge 发起补证。
+- Central review runtime rollout note:
+  - default stays `legacy`, enable `langgraph` only intentionally。
+  - Phase 1 only affects `POST /api/v1/cases/{case_id}/review`。
+  - rollback is `CENTRAL_AGENT_REVIEW_RUNTIME=legacy`。
+  - business truth is `cases` / `case_timeline` / `corrections`; checkpoint DB is separate/local execution state, not business truth。
 
 ## 5. 部署模式
 

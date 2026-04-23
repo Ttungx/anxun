@@ -82,6 +82,8 @@ Not owned:
 Owned:
 
 - 接收 `event package` 并建立案件
+- `central-agent` review runtime may be implemented by `legacy` imperative logic or a LangGraph workflow.
+- This runtime choice is internal to central cognition plane and does not alter the edge/cloud contract.
 - 执行 `ingest -> triage -> investigation -> resolution` loop
 - 复核 edge 标签、补充置信度、写入 correction record
 - 做跨 edge 关联与案件时间线维护

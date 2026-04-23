@@ -553,6 +553,8 @@ edge 接收 central 的调查动作。当前由 central 的 review / investigati
 - `POST /api/v1/cases/{case_id}/review`
 - `GET /api/v1/corrections`
 
+`POST /api/v1/cases/{case_id}/review` keeps the same response contract regardless of the internal review runtime.
+
 ### 5.3 Training Readiness Rule
 
 当前 correction record 已作为事实库落地，但训练执行仍 deferred：
