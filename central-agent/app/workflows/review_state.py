@@ -17,4 +17,3 @@ class ReviewGraphState(TypedDict, total=False):
     llm_result: dict[str, Any]
     final_review: dict[str, Any]
     pending_edge_action: dict[str, Any]
-
