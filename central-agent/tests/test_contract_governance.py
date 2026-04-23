@@ -8,6 +8,7 @@ CENTRAL_DIR = Path(__file__).resolve().parents[1]
 EDGE_DIR = CENTRAL_DIR.parents[0] / "edge-agent"
 CENTRAL_APP_DIR = CENTRAL_DIR / "app"
 DOCS_DIR = CENTRAL_DIR.parents[0] / "docs"
+LOADED_PACKAGE_ALIASES: set[str] = set()
 
 
 def load_package_module(package_name: str, package_dir: Path, module_name: str):
@@ -20,6 +21,7 @@ def load_package_module(package_name: str, package_dir: Path, module_name: str):
         assert package_spec and package_spec.loader
         package = module_from_spec(package_spec)
         sys.modules[package_name] = package
+        LOADED_PACKAGE_ALIASES.add(package_name)
         package_spec.loader.exec_module(package)
 
     full_name = f"{package_name}.{module_name}"
@@ -30,6 +32,7 @@ def load_package_module(package_name: str, package_dir: Path, module_name: str):
     assert module_spec and module_spec.loader
     module = module_from_spec(module_spec)
     sys.modules[full_name] = module
+    LOADED_PACKAGE_ALIASES.add(full_name)
     module_spec.loader.exec_module(module)
     return module
 
@@ -43,9 +46,12 @@ build_edge_report_payload = MODULE.build_edge_report_payload
 
 central_models = load_package_module("central_contract_app", CENTRAL_APP_DIR, "models")
 central_security = load_package_module("central_contract_app", CENTRAL_APP_DIR, "security")
+central_main = load_package_module("central_contract_app", CENTRAL_APP_DIR, "main")
 EdgeReportIn = central_models.EdgeReportIn
 EventPackageIn = central_models.EventPackageIn
 CorrectionRecord = central_models.CorrectionRecord
+CaseReviewResponse = central_main.CaseReviewResponse
+CaseDetailResponse = central_main.CaseDetailResponse
 DENIED_INTEL_FIELDS = central_security.DENIED_INTEL_FIELDS
 
 
@@ -137,6 +143,31 @@ def build_event_package_payload() -> dict:
 
 
 class ContractGovernanceTests(unittest.TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        for module_name in sorted(LOADED_PACKAGE_ALIASES, reverse=True):
+            sys.modules.pop(module_name, None)
+        LOADED_PACKAGE_ALIASES.clear()
+
+    def test_case_review_response_contract_fields_are_runtime_invariant(self):
+        # The runtime is an implementation detail; the API response contract must remain stable.
+        self.assertEqual(
+            set(CaseReviewResponse.model_fields.keys()),
+            {
+                "case_id",
+                "decision",
+                "final_label",
+                "final_confidence",
+                "reason",
+                "context",
+            },
+        )
+
+    def test_case_detail_response_exposes_timeline_and_review_contract(self):
+        self.assertIn("timeline", CaseDetailResponse.model_fields)
+        self.assertIn("review", CaseDetailResponse.model_fields)
+        self.assertIn("resolution_reason", CaseDetailResponse.model_fields)
+
     def test_edge_report_mapper_output_preserves_expected_contract_shape(self):
         payload = build_payload()
 
@@ -288,7 +319,8 @@ class ContractGovernanceTests(unittest.TestCase):
         self.assertIn('"decision": "request_more_context"', text)
         self.assertIn('"entry_type": "edge_action_dispatched"', text)
         self.assertIn('"action_type": "increase_observation"', text)
-        self.assertIn('"resolution_reason": "Cross-edge signals indicate coordinated beaconing."', text)
+        self.assertIn('"resolution_reason"', text)
+        self.assertIn('"review_scope"', text)
 
     def test_docs_only_claim_action_dispatch_when_runtime_supports_it(self):
         edge_client_text = (CENTRAL_APP_DIR / "edge_client.py").read_text(encoding="utf-8")

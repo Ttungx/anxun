@@ -157,6 +157,9 @@ class ReviewLoopTests(unittest.IsolatedAsyncioTestCase):
         llm_client.analyze.assert_not_awaited()
         self.assertEqual(store.timeline[-1]["entry_type"], "edge_action_dispatched")
         self.assertEqual(store.timeline[-1]["payload"]["action_type"], "increase_observation")
+        self.assertIn("edge_id", store.timeline[-1]["payload"])
+        self.assertIn("event_id", store.timeline[-1]["payload"])
+        self.assertIn("response", store.timeline[-1]["payload"])
         self.assertEqual(store.resolve_calls, [])
 
     async def test_review_requests_more_context_when_evidence_is_thin(self):
@@ -219,6 +222,10 @@ class ReviewLoopTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result["decision"], "correct")
         self.assertEqual(result["final_label"], "C2")
+        self.assertEqual(store.timeline[-1]["entry_type"], "case_reviewed")
+        self.assertEqual(store.timeline[-1]["payload"]["decision"], "correct")
+        self.assertEqual(store.timeline[-1]["payload"]["final_label"], "C2")
+        self.assertEqual(store.timeline[-1]["payload"]["resolution_reason"], result["reason"])
         self.assertEqual(store.resolve_calls[-1]["final_label"], "C2")
         self.assertEqual(store.corrections[-1]["central_label"], "C2")
 
@@ -427,7 +434,10 @@ class ReviewLoopCrossEdgeContextTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["context"]["review_scope"], "cross_edge")
         self.assertEqual(result["context"]["signal_count"], 1)
         self.assertEqual(result["context"]["correlated_edge_ids"], ["edge-a", "edge-b"])
+        self.assertEqual(store.timeline[-1]["entry_type"], "case_reviewed")
+        self.assertEqual(store.timeline[-1]["payload"]["decision"], "confirm")
         self.assertEqual(store.timeline[-1]["payload"]["review_scope"], "cross_edge")
+        self.assertEqual(store.timeline[-1]["payload"]["resolution_reason"], result["reason"])
 
 
 class EdgeClientTests(unittest.IsolatedAsyncioTestCase):

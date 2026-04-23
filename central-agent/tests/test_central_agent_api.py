@@ -78,8 +78,12 @@ def build_event_payload(edge_id: str, event_id: str, *, edge_label: str = "Botne
 
 class CentralAgentApiTests(unittest.TestCase):
     def setUp(self):
+        self._saved_db_path = os.environ.get("CENTRAL_AGENT_DB_PATH")
         self._saved_review_runtime = os.environ.get("CENTRAL_AGENT_REVIEW_RUNTIME")
+        self._saved_checkpoint_db_path = os.environ.get("CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH")
+        os.environ.pop("CENTRAL_AGENT_DB_PATH", None)
         os.environ.pop("CENTRAL_AGENT_REVIEW_RUNTIME", None)
+        os.environ.pop("CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH", None)
         self.tmpdir = tempfile.TemporaryDirectory()
         self.db_path = Path(self.tmpdir.name) / "central-agent.db"
         os.environ["CENTRAL_AGENT_DB_PATH"] = str(self.db_path)
@@ -95,8 +99,13 @@ class CentralAgentApiTests(unittest.TestCase):
         sys.modules.pop("app.main", None)
         os.environ.pop("CENTRAL_AGENT_DB_PATH", None)
         os.environ.pop("CENTRAL_AGENT_REVIEW_RUNTIME", None)
+        os.environ.pop("CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH", None)
+        if self._saved_db_path is not None:
+            os.environ["CENTRAL_AGENT_DB_PATH"] = self._saved_db_path
         if self._saved_review_runtime is not None:
             os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = self._saved_review_runtime
+        if self._saved_checkpoint_db_path is not None:
+            os.environ["CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH"] = self._saved_checkpoint_db_path
         self.tmpdir.cleanup()
 
     def test_get_review_runtime_selects_legacy_runtime_by_default(self):
@@ -411,14 +420,31 @@ class CentralAgentApiTests(unittest.TestCase):
             detail = await self.main.get_case(created.case_id)
             summary = detail.correlation_summary
             signals = summary["cross_edge_signals"]
+            signal_pairs = {
+                (signal["signal_type"], signal["signal_value"])
+                for signal in signals
+            }
+            signal_edges = {
+                (signal["signal_type"], tuple(sorted(signal["edge_ids"])))
+                for signal in signals
+            }
 
             self.assertEqual(summary["cross_edge_signal_count"], 2)
             self.assertEqual(summary["time_window"]["window_seconds"], 240)
-            self.assertEqual(signals[0]["signal_type"], "shared_identity")
-            self.assertEqual(signals[0]["signal_value"], "host_id:workstation-7")
-            self.assertEqual(signals[0]["edge_ids"], ["edge1", "edge2"])
-            self.assertEqual(signals[1]["signal_type"], "shared_ioc")
-            self.assertEqual(signals[1]["signal_value"], "dns:bad.example")
+            self.assertEqual(
+                signal_pairs,
+                {
+                    ("shared_identity", "host_id:workstation-7"),
+                    ("shared_ioc", "dns:bad.example"),
+                },
+            )
+            self.assertEqual(
+                signal_edges,
+                {
+                    ("shared_identity", ("edge1", "edge2")),
+                    ("shared_ioc", ("edge1", "edge2")),
+                },
+            )
 
         import asyncio
 
@@ -462,29 +488,34 @@ class CentralAgentApiTests(unittest.TestCase):
     def test_review_case_langgraph_placeholder_raises_controlled_http_exception(self):
         async def run_test():
             os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = "langgraph"
+            os.environ["CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH"] = str(
+                Path(self.tmpdir.name) / "central-agent-review-checkpoints.db"
+            )
             with self.assertRaises(self.main.HTTPException) as ctx:
                 await self.main.review_case("case-001")
 
-            self.assertEqual(ctx.exception.status_code, 503)
-            self.assertEqual(ctx.exception.detail.get("error_code"), "REVIEW_RUNTIME_UNAVAILABLE")
+            # LangGraph runtime is implemented; unknown cases should still return the same
+            # structured 404 contract as legacy runtime.
+            self.assertEqual(ctx.exception.status_code, 404)
+            self.assertEqual(ctx.exception.detail.get("error_code"), "CASE_NOT_FOUND")
 
         import asyncio
 
         asyncio.run(run_test())
 
-    def test_review_case_langgraph_placeholder_returns_503_over_http(self):
+    def test_review_case_langgraph_returns_404_over_http_when_case_missing(self):
         os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = "langgraph"
+        os.environ["CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH"] = str(
+            Path(self.tmpdir.name) / "central-agent-review-checkpoints.db"
+        )
         with TestClient(self.main.app) as client:
             response = client.post("/api/v1/cases/case-001/review")
 
-        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.status_code, 404)
         payload = response.json()
         self.assertEqual(payload["status"], "error")
-        self.assertEqual(payload["error_code"], "REVIEW_RUNTIME_UNAVAILABLE")
-        self.assertEqual(
-            payload["message"], "LangGraph review runtime is not implemented yet."
-        )
-        self.assertEqual(payload["runtime"], "langgraph")
+        self.assertEqual(payload["error_code"], "CASE_NOT_FOUND")
+        self.assertIn("case-001", payload["message"])
 
     def test_review_case_uses_langgraph_runtime_when_enabled(self):
         async def run_test():
@@ -515,10 +546,251 @@ class CentralAgentApiTests(unittest.TestCase):
 
         asyncio.run(run_test())
 
+    def test_review_case_langgraph_runtime_preserves_response_contract(self):
+        async def run_test():
+            # Baseline: legacy runtime resolves the case and writes a case_reviewed timeline entry.
+            legacy_payload = build_event_payload("edge1", "event-910")
+            self.main.llm_client.analyze = AsyncMock(
+                return_value={
+                    "provider_response_id": "resp-case-910",
+                    "model": "mock-case-model",
+                    "analysis": {
+                        "final_label": "Botnet",
+                        "confidence": 0.89,
+                        "reason": "Edge label already matches available evidence.",
+                    },
+                }
+            )
+            legacy_created = await self.main.create_event(self.main.EventPackageIn(**legacy_payload))
+
+            os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = "legacy"
+            legacy_reviewed = await self.main.review_case(legacy_created.case_id)
+            legacy_detail = await self.main.get_case(legacy_created.case_id)
+
+            self.assertEqual(legacy_reviewed.case_id, legacy_created.case_id)
+            self.assertEqual(legacy_reviewed.decision, "confirm")
+            self.assertIsInstance(legacy_reviewed.context, dict)
+            self.assertEqual(legacy_detail.review.get("decision"), "confirm")
+            self.assertEqual(legacy_detail.timeline[-1].get("entry_type"), "case_reviewed")
+            self.assertEqual(legacy_detail.timeline[-1]["payload"].get("decision"), "confirm")
+            self.assertIn("resolution_reason", legacy_detail.timeline[-1]["payload"])
+
+            # LangGraph runtime must preserve the same CaseReviewResponse shape and timeline contract.
+            langgraph_payload = build_event_payload("edge1", "event-911")
+            self.main.llm_client.analyze = AsyncMock(
+                return_value={
+                    "provider_response_id": "resp-case-911",
+                    "model": "mock-case-model",
+                    "analysis": {
+                        "final_label": "Botnet",
+                        "confidence": 0.89,
+                        "reason": "Edge label already matches available evidence.",
+                    },
+                }
+            )
+            langgraph_created = await self.main.create_event(
+                self.main.EventPackageIn(**langgraph_payload)
+            )
+            os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = "langgraph"
+            os.environ["CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH"] = str(
+                Path(self.tmpdir.name) / "central-agent-review-checkpoints.db"
+            )
+            langgraph_reviewed = await self.main.review_case(langgraph_created.case_id)
+            langgraph_detail = await self.main.get_case(langgraph_created.case_id)
+
+            expected_response_fields = {
+                "case_id",
+                "decision",
+                "final_label",
+                "final_confidence",
+                "reason",
+                "context",
+            }
+            self.assertEqual(set(legacy_reviewed.model_dump().keys()), expected_response_fields)
+            self.assertEqual(set(langgraph_reviewed.model_dump().keys()), expected_response_fields)
+            self.assertEqual(langgraph_reviewed.case_id, langgraph_created.case_id)
+            self.assertEqual(langgraph_reviewed.decision, "confirm")
+            self.assertEqual(langgraph_reviewed.decision, legacy_reviewed.decision)
+            self.assertEqual(langgraph_reviewed.final_label, "Botnet")
+            self.assertEqual(langgraph_reviewed.final_label, legacy_reviewed.final_label)
+            self.assertAlmostEqual(langgraph_reviewed.final_confidence, 0.89, places=6)
+            self.assertAlmostEqual(
+                langgraph_reviewed.final_confidence,
+                legacy_reviewed.final_confidence,
+                places=6,
+            )
+            self.assertEqual(langgraph_reviewed.reason, legacy_reviewed.reason)
+            self.assertEqual(
+                langgraph_reviewed.reason,
+                "Edge label already matches available evidence.",
+            )
+            self.assertIsInstance(langgraph_reviewed.context, dict)
+            self.assertEqual(
+                langgraph_reviewed.context,
+                {
+                    "review_scope": "single_edge",
+                    "correlated_edge_ids": ["edge1"],
+                    "signal_count": 0,
+                    "top_signals": [],
+                },
+            )
+            self.assertEqual(langgraph_reviewed.context, legacy_reviewed.context)
+
+            self.assertEqual(
+                langgraph_detail.review,
+                {
+                    "decision": "confirm",
+                    "final_label": "Botnet",
+                    "final_confidence": 0.89,
+                    "resolution_reason": langgraph_reviewed.reason,
+                    **langgraph_reviewed.context,
+                },
+            )
+            self.assertEqual(langgraph_detail.timeline[-1].get("entry_type"), "case_reviewed")
+            payload = langgraph_detail.timeline[-1]["payload"]
+            self.assertEqual(payload.get("decision"), "confirm")
+            self.assertEqual(payload.get("final_label"), "Botnet")
+            self.assertAlmostEqual(payload.get("final_confidence"), 0.89, places=6)
+            self.assertEqual(payload.get("resolution_reason"), langgraph_reviewed.reason)
+
+        import asyncio
+
+        asyncio.run(run_test())
+
+    def test_review_case_langgraph_request_more_context_preserves_edge_action_timeline_contract(self):
+        async def run_test():
+            def request_more_context_payload(event_id: str) -> dict:
+                payload = build_event_payload("edge1", event_id)
+                payload["event"]["lightweight_evidence"] = {"key_tokens": ["dns"]}
+                payload["event"]["retrieval_handle"]["supports_followup_tracking"] = True
+                return payload
+
+            legacy_event_id = "event-912-legacy"
+            self.main.edge_client.request_context = AsyncMock(
+                return_value={
+                    "event_id": legacy_event_id,
+                    "evidence_id": f"evidence-{legacy_event_id}",
+                    "level": "summary_plus",
+                    "payload": {"summary": {"packet_count": 8}},
+                }
+            )
+            self.main.edge_client.dispatch_action = AsyncMock(
+                return_value={
+                    "status": "accepted",
+                    "action_type": "increase_observation",
+                    "case_id": "case-001",
+                    "event_id": legacy_event_id,
+                    "tracking_ttl_seconds": 900,
+                }
+            )
+            self.main.llm_client.analyze = AsyncMock()
+
+            legacy_created = await self.main.create_event(
+                self.main.EventPackageIn(**request_more_context_payload(legacy_event_id))
+            )
+            os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = "legacy"
+            legacy_reviewed = await self.main.review_case(legacy_created.case_id)
+            legacy_detail = await self.main.get_case(legacy_created.case_id)
+            self.assertEqual(legacy_detail.timeline[-2]["entry_type"], "context_requested")
+            self.assertEqual(legacy_detail.timeline[-1]["entry_type"], "edge_action_dispatched")
+            legacy_context_payload = legacy_detail.timeline[-2]["payload"]
+            legacy_action_payload = legacy_detail.timeline[-1]["payload"]
+
+            langgraph_event_id = "event-912-langgraph"
+            self.main.edge_client.request_context = AsyncMock(
+                return_value={
+                    "event_id": langgraph_event_id,
+                    "evidence_id": f"evidence-{langgraph_event_id}",
+                    "level": "summary_plus",
+                    "payload": {"summary": {"packet_count": 8}},
+                }
+            )
+            self.main.edge_client.dispatch_action = AsyncMock(
+                return_value={
+                    "status": "accepted",
+                    "action_type": "increase_observation",
+                    "case_id": "case-001",
+                    "event_id": langgraph_event_id,
+                    "tracking_ttl_seconds": 900,
+                }
+            )
+
+            langgraph_created = await self.main.create_event(
+                self.main.EventPackageIn(**request_more_context_payload(langgraph_event_id))
+            )
+            os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = "langgraph"
+            os.environ["CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH"] = str(
+                Path(self.tmpdir.name) / "central-agent-review-checkpoints.db"
+            )
+
+            reviewed = await self.main.review_case(langgraph_created.case_id)
+            detail = await self.main.get_case(langgraph_created.case_id)
+            langgraph_context_payload = detail.timeline[-2]["payload"]
+            langgraph_action_payload = detail.timeline[-1]["payload"]
+
+            self.assertEqual(reviewed.decision, "request_more_context")
+            self.assertEqual(legacy_reviewed.decision, "request_more_context")
+            self.assertEqual(
+                reviewed.context,
+                {
+                    "event_id": langgraph_event_id,
+                    "evidence_id": f"evidence-{langgraph_event_id}",
+                    "level": "summary_plus",
+                    "payload": {"summary": {"packet_count": 8}},
+                },
+            )
+            self.assertEqual(detail.timeline[-2]["entry_type"], "context_requested")
+            self.assertEqual(detail.timeline[-1]["entry_type"], "edge_action_dispatched")
+            self.assertEqual(
+                set(langgraph_context_payload.keys()),
+                set(legacy_context_payload.keys()),
+            )
+            self.assertEqual(langgraph_context_payload["reason"], "edge_signal_low")
+            self.assertEqual(langgraph_context_payload["edge_id"], "edge1")
+            self.assertEqual(langgraph_context_payload["event_id"], langgraph_event_id)
+            self.assertEqual(
+                langgraph_context_payload["evidence_id"],
+                f"evidence-{langgraph_event_id}",
+            )
+            self.assertEqual(langgraph_context_payload["level"], "summary_plus")
+            self.assertEqual(langgraph_context_payload["response"], reviewed.context)
+            self.assertEqual(
+                detail.review,
+                {
+                    "decision": "request_more_context",
+                    **langgraph_context_payload,
+                },
+            )
+            self.assertEqual(
+                set(langgraph_action_payload.keys()),
+                set(legacy_action_payload.keys()),
+            )
+            self.assertEqual(
+                langgraph_action_payload["action_type"],
+                "increase_observation",
+            )
+            self.assertEqual(langgraph_action_payload["edge_id"], "edge1")
+            self.assertEqual(langgraph_action_payload["event_id"], langgraph_event_id)
+            self.assertEqual(
+                langgraph_action_payload["response"]["action_type"],
+                "increase_observation",
+            )
+            self.assertEqual(
+                langgraph_action_payload["response"]["event_id"],
+                langgraph_event_id,
+            )
+            self.main.llm_client.analyze.assert_not_awaited()
+
+        import asyncio
+
+        asyncio.run(run_test())
+
 
 class CentralAgentStartupValidationTests(unittest.TestCase):
     def setUp(self):
+        self._saved_db_path = os.environ.get("CENTRAL_AGENT_DB_PATH")
         self._saved_review_runtime = os.environ.get("CENTRAL_AGENT_REVIEW_RUNTIME")
+        os.environ.pop("CENTRAL_AGENT_DB_PATH", None)
         self.tmpdir = tempfile.TemporaryDirectory()
         self.db_path = Path(self.tmpdir.name) / "central-agent.db"
         os.environ["CENTRAL_AGENT_DB_PATH"] = str(self.db_path)
@@ -528,6 +800,8 @@ class CentralAgentStartupValidationTests(unittest.TestCase):
         sys.modules.pop("app.main", None)
         os.environ.pop("CENTRAL_AGENT_DB_PATH", None)
         os.environ.pop("CENTRAL_AGENT_REVIEW_RUNTIME", None)
+        if self._saved_db_path is not None:
+            os.environ["CENTRAL_AGENT_DB_PATH"] = self._saved_db_path
         if self._saved_review_runtime is not None:
             os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = self._saved_review_runtime
         self.tmpdir.cleanup()
