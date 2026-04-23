@@ -75,6 +75,7 @@ central-agent -> edge-agent   (central-to-edge context retrieval / actions)
 
 - 未显式设置 `EDGE_URL_MAP` 时，默认仅注册 `edge1`（`http://edge-agent:8002`）。
 - 只有通过环境变量显式配置多个 edge 后，才会追加额外路由条目。
+- 在 docker 开发模式下，如果 `multi-edge` profile 已启动且 `edge-agent-edge2` / `edge-agent-edge3` 健康可达，`console` 会自动发现这些默认服务地址并把它们加入当前运行时 edge 集合，即使未显式设置 `EDGE_URL_MAP`。
 - `/api/edges` 仅返回当前可路由的 edge，不可路由的 edge 不作为检测目标暴露。
 
 ### 4.2 edge-agent

@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 import sys
 import importlib
 
@@ -250,6 +250,50 @@ class DemoSamplesApiTests(unittest.TestCase):
             self.assertEqual(main.tasks[payload.task_id]["target_edge_ids"], ["edge1", "edge2", "edge3"])
 
         import asyncio
+        asyncio.run(run_test())
+
+    def test_detect_demo_uses_runtime_edge_map_for_discovered_selected_edge(self):
+        async def run_test():
+            sample_file = self.demo_dir / "demo_case.pcap"
+            sample_file.write_bytes(b"demo payload")
+            queued_calls = {"value": False}
+
+            async def fake_process_detection(task_id, file_path, original_size, edge_url):
+                queued_calls["value"] = True
+                self.assertEqual(edge_url, "http://edge-agent-edge2:8002")
+
+            with patch.object(main, "DEMO_SAMPLES_DIR", self.demo_dir), patch.object(
+                main, "UPLOAD_DIR", self.upload_dir
+            ), patch.object(main, "process_detection", fake_process_detection), patch.object(
+                main,
+                "resolve_runtime_edge_url_map",
+                AsyncMock(
+                    return_value={
+                        "edge1": "http://edge-agent:8002",
+                        "edge2": "http://edge-agent-edge2:8002",
+                    }
+                ),
+            ), patch.dict(
+                main.EDGE_URL_MAP,
+                {
+                    "edge1": "http://edge-agent:8002",
+                },
+                clear=True,
+            ):
+                background_tasks = BackgroundTasks()
+                payload = await main.detect_demo_sample(
+                    main.DemoDetectRequest(sample_id="demo_case.pcap", edge_id="edge2"),
+                    background_tasks,
+                )
+
+            self.assertEqual(payload.status, "success")
+            queued = background_tasks.tasks[0]
+            self.assertIs(queued.func, fake_process_detection)
+            await queued()
+            self.assertTrue(queued_calls["value"])
+
+        import asyncio
+
         asyncio.run(run_test())
 
     def test_detect_demo_rejects_missing_sample(self):

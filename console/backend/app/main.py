@@ -85,6 +85,10 @@ def _build_edge_url_map() -> Dict[str, str]:
 
 
 EDGE_URL_MAP = _build_edge_url_map()
+DISCOVERABLE_MULTI_EDGE_URLS: Dict[str, str] = {
+    "edge2": "http://edge-agent-edge2:8002",
+    "edge3": "http://edge-agent-edge3:8002",
+}
 EDGE_AGENT_POLL_SOFT_LIMIT = int(os.getenv("EDGE_AGENT_POLL_SOFT_LIMIT", "120"))
 EDGE_AGENT_POLL_HARD_LIMIT = int(
     os.getenv(
@@ -171,6 +175,55 @@ class NetworkAnalyzeBody(BaseModel):
 def build_display_name(filename: str) -> str:
     stem = Path(filename).stem
     return stem.replace("_", " ").replace("-", " ").strip().title()
+
+
+async def _is_edge_healthy(
+    edge_url: str,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> bool:
+    owns_client = client is None
+    http_client = client or httpx.AsyncClient(timeout=2.0)
+    try:
+        response = await http_client.get(f"{edge_url.rstrip('/')}/health")
+        return response.status_code < 400
+    except httpx.HTTPError:
+        return False
+    finally:
+        if owns_client:
+            await http_client.aclose()
+
+
+async def resolve_runtime_edge_url_map() -> Dict[str, str]:
+    runtime_map = dict(EDGE_URL_MAP)
+    async with httpx.AsyncClient(timeout=2.0) as client:
+        for edge_id, edge_url in DISCOVERABLE_MULTI_EDGE_URLS.items():
+            if edge_id in runtime_map:
+                continue
+            if await _is_edge_healthy(edge_url, client=client):
+                runtime_map[edge_id] = edge_url
+    return runtime_map
+
+
+def _build_edge_inventory_row(
+    edge_id: str,
+    archived_edge: Dict[str, Any] | None = None,
+) -> Dict[str, Any]:
+    if archived_edge:
+        return {
+            **archived_edge,
+            "edge_id": edge_id,
+        }
+
+    return {
+        "edge_id": edge_id,
+        "display_name": build_display_name(edge_id),
+        "status": "online",
+        "location": "Live Edge",
+        "last_reported_at": None,
+        "threat_count": 0,
+        "risk_level": "unknown",
+    }
 
 
 def get_demo_sample_files() -> List[Path]:
@@ -645,11 +698,16 @@ async def health_check() -> Dict[str, str]:
 
 @app.get("/api/edges")
 async def get_edges() -> List[Dict[str, Any]]:
-    routable_edge_ids = set(get_routable_edge_ids(EDGE_URL_MAP))
-    return [
-        edge
+    runtime_edge_url_map = await resolve_runtime_edge_url_map()
+    routable_edge_ids = get_routable_edge_ids(runtime_edge_url_map)
+    archived_inventory = {
+        str(edge.get("edge_id", "")).strip(): edge
         for edge in central_agent_client.list_edges()
         if str(edge.get("edge_id", "")).strip() in routable_edge_ids
+    }
+    return [
+        _build_edge_inventory_row(edge_id, archived_inventory.get(edge_id))
+        for edge_id in routable_edge_ids
     ]
 
 
@@ -760,12 +818,13 @@ async def detect_demo_sample(
     task_id = str(uuid.uuid4())
     file_path = UPLOAD_DIR / f"{task_id}_{sample_path.name}"
     original_size = sample_path.stat().st_size
+    runtime_edge_url_map = await resolve_runtime_edge_url_map()
     try:
         edge_targets = resolve_edge_targets(
             selected_edge_id=payload.edge_id,
             broadcast_enabled=payload.broadcast_enabled,
             broadcast_edge_ids=payload.broadcast_edge_ids,
-            edge_url_map=EDGE_URL_MAP,
+            edge_url_map=runtime_edge_url_map,
         )
     except ValueError as exc:
         raise HTTPException(

@@ -136,7 +136,12 @@ central-agent -> edge-agent
 
 #### GET `/api/edges`
 
-返回控制面 Edge 列表。结果已按当前 console 可路由 edge 集合过滤：仅返回 `EDGE_URL_MAP` 中同时存在于 central inventory 的 edge 条目。单 edge 默认部署下仅返回 `edge1`。
+返回控制面 Edge 列表。结果已按当前 console 可路由 edge 集合过滤：
+
+- 已存在 central archive 的 edge：返回最近上报概览
+- 仅在当前运行时可达、但尚无 central archive 的 edge：仍返回在线条目，`threat_count=0`、`risk_level=unknown`
+
+单 edge 默认部署下仅返回 `edge1`。在 docker 开发模式下，如果 `multi-edge` profile 已启动且 `edge-agent-edge2` / `edge-agent-edge3` 健康可达，console 可在未显式配置 `EDGE_URL_MAP` 时自动发现它们。
 
 #### GET `/api/edges/{edge_id}/reports/latest`
 

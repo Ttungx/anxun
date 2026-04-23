@@ -3,7 +3,7 @@ import logging
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 
@@ -59,6 +59,44 @@ class ControlPlaneApiTests(unittest.TestCase):
                 response = await main.get_edges()
 
             self.assertEqual(response, [{"edge_id": "edge1", "display_name": "Edge 1"}])
+
+        import asyncio
+
+        asyncio.run(run_test())
+
+    def test_get_edges_includes_runtime_discovered_edges_without_archive_rows(self):
+        async def run_test():
+            payload = [
+                {
+                    "edge_id": "edge1",
+                    "display_name": "Edge 1",
+                    "status": "online",
+                    "location": "Central Archive",
+                    "last_reported_at": "2026-04-07T08:00:00Z",
+                    "threat_count": 2,
+                    "risk_level": "high",
+                }
+            ]
+
+            with patch.object(main.central_agent_client, "list_edges", return_value=payload), patch.object(
+                main,
+                "resolve_runtime_edge_url_map",
+                AsyncMock(
+                    return_value={
+                        "edge1": "http://edge-agent:8002",
+                        "edge2": "http://edge-agent-edge2:8002",
+                        "edge3": "http://edge-agent-edge3:8002",
+                    }
+                ),
+            ):
+                response = await main.get_edges()
+
+            self.assertEqual([item["edge_id"] for item in response], ["edge1", "edge2", "edge3"])
+            self.assertEqual(response[0]["threat_count"], 2)
+            self.assertEqual(response[1]["status"], "online")
+            self.assertEqual(response[1]["threat_count"], 0)
+            self.assertEqual(response[1]["risk_level"], "unknown")
+            self.assertEqual(response[2]["display_name"], "Edge3")
 
         import asyncio
 
