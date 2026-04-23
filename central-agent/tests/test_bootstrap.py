@@ -15,7 +15,13 @@ class CentralAgentBootstrapTests(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.TemporaryDirectory()
         self.previous_db_path = os.environ.get("CENTRAL_AGENT_DB_PATH")
+        self.previous_review_runtime = os.environ.get("CENTRAL_AGENT_REVIEW_RUNTIME")
+        self.previous_review_checkpoint_db_path = os.environ.get(
+            "CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH"
+        )
         os.environ["CENTRAL_AGENT_DB_PATH"] = str(Path(self.tmpdir.name) / "central-agent.db")
+        os.environ.pop("CENTRAL_AGENT_REVIEW_RUNTIME", None)
+        os.environ.pop("CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH", None)
         sys.modules.pop("app.main", None)
 
     def tearDown(self):
@@ -24,9 +30,29 @@ class CentralAgentBootstrapTests(unittest.TestCase):
             os.environ.pop("CENTRAL_AGENT_DB_PATH", None)
         else:
             os.environ["CENTRAL_AGENT_DB_PATH"] = self.previous_db_path
+        if self.previous_review_runtime is None:
+            os.environ.pop("CENTRAL_AGENT_REVIEW_RUNTIME", None)
+        else:
+            os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = self.previous_review_runtime
+        if self.previous_review_checkpoint_db_path is None:
+            os.environ.pop("CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH", None)
+        else:
+            os.environ["CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH"] = (
+                self.previous_review_checkpoint_db_path
+            )
         self.tmpdir.cleanup()
 
     def test_module_imports(self):
+        self.assertNotIn("CENTRAL_AGENT_REVIEW_RUNTIME", os.environ)
+        self.assertNotIn("CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH", os.environ)
+        module = importlib.import_module("app.main")
+        self.assertTrue(hasattr(module, "app"))
+
+    def test_module_imports_with_langgraph_runtime_env(self):
+        os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = "langgraph"
+        os.environ["CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH"] = str(
+            Path(self.tmpdir.name) / "central-agent-review-checkpoints.db"
+        )
         module = importlib.import_module("app.main")
         self.assertTrue(hasattr(module, "app"))
 
