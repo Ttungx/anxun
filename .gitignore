@@ -18,6 +18,7 @@ docs/exec-plans/completed
 .claude/settings.local.json
 .claude/agent-memory/
 .codex
+.serena/
 .worktrees/
 
 # LLM model files (large binary files)
