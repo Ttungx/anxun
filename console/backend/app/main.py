@@ -470,19 +470,12 @@ async def _process_single_edge_detection(
                         "error": status_data.get("error", "Unknown error"),
                     }
 
-                if attempt >= EDGE_AGENT_POLL_SOFT_LIMIT and edge_status == "active":
+                exceeded_soft_limit = attempt >= EDGE_AGENT_POLL_SOFT_LIMIT and edge_status == "active"
+                if exceeded_soft_limit:
                     tasks[task_id]["status"] = "stalled"
                     tasks[task_id]["message"] = message or "当前阶段耗时偏长，但任务仍在运行"
-                    mark_task_updated(tasks[task_id])
-                    return {
-                        "edge_id": edge_id,
-                        "edge_url": edge_url,
-                        "edge_agent_task_id": edge_agent_task_id,
-                        "status": "stalled",
-                        "message": tasks[task_id]["message"],
-                    }
-
-                tasks[task_id]["status"] = live_status
+                else:
+                    tasks[task_id]["status"] = live_status
                 mark_task_updated(tasks[task_id])
                 await asyncio.sleep(1)
             else:

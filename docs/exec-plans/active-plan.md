@@ -10,7 +10,7 @@ updated_at: 2026-04-22
 
 ## 状态：空闲
 
-所有已知 workstream 已完成。归档详情见本地 `completed/` 目录（不纳入版本控制）。
+所有已知常规 workstream 已完成。当前如有按 spec/plan 执行的临时任务，优先查看 `docs/superpowers/`；长期沉淀内容仍以 `exec-plans/` 和常规参考文档为准。
 
 ## 最近完成
 

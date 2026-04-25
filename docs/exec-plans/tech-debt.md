@@ -13,7 +13,6 @@ type: project
 | ID | 模块 | 问题描述 | 发现日期 | 备注 |
 |----|------|----------|----------|------|
 | TD-026 | docs | `completed/` 目录移至 .gitignore 后，多个文档仍引用 `2026-04-21-archive-summary.md` | 2026-04-22 | 已修复：CLAUDE.md、docs/README.md、active-plan.md、agents.md |
-| TD-024 | docs | `docs/superpowers/` 目录已移除，归档移至本地 `completed/`（不纳入版本控制） | 2026-04-21 | 文档瘦身完成 |
 | TD-025 | docs | `agent-operating-model.md` 已精简为索引文件，指向 `agent-harness.md` | 2026-04-21 | 合并重叠内容 |
 | TD-015 | docs | Workstream D (central/console presentation) 需最终验证 central/console 对同一 edge 的主风险结论一致性 | 2026-04-18 | incidents 渲染已实现，比赛文档已创建，待最终验收 |
 
@@ -21,9 +20,10 @@ type: project
 
 | ID | 模块 | 问题描述 | 解决日期 | 解决方案 |
 |----|------|----------|----------|----------|
-| TD-021 | docs | `docs/superpowers/` 中 4-20 设计/计划文档功能已实现但归档标记仍为 `active` | 2026-04-21 | 已归档至 `docs/exec-plans/completed/` |
+| TD-024 | docs | 文档错误宣称 `docs/superpowers/` 已移除并归档到 `completed/`，与当前仓库现状不符 | 2026-04-23 | 已修复：README、active-plan、tech-debt 同步回当前结构 |
+| TD-021 | docs | `docs/superpowers/` 中旧设计/计划文档状态说明与后续目录治理曾发生漂移 | 2026-04-21 | 已收敛为“执行资料保留在 docs/superpowers，后续按需要再沉淀/归档” |
 | TD-022 | docs | `active-plan.md` 引用已删除的 4-19 文档路径 | 2026-04-21 | 已更新 `active-plan.md`，移除过期引用 |
-| TD-023 | docs | Workstream 表格路径过期 | 2026-04-21 | 已更正为 `docs/exec-plans/completed/` 下正确路径 |
+| TD-023 | docs | Workstream 表格路径过期 | 2026-04-21 | 已更正为当前有效入口，避免继续引用失效归档路径 |
 | TD-020 | console | Single-Edge Workflow Reliability 修复 | 2026-04-21 | 代码已在 commit 9ac48aa 中完成，功能被 4-20 streaming workflow 取代 |
 | TD-019 | runtime | Runtime Stability Hardening 计划实施 | 2026-04-18 | Task 1-4 全部完成，38 个测试通过 |
 | TD-017 | docs | `docs/比赛文档` 需与当前架构同步更新 | 2026-04-18 | 已切换到 vLLM 现状 |

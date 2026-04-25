@@ -309,7 +309,7 @@ class DemoSamplesApiTests(unittest.TestCase):
         import asyncio
         asyncio.run(run_test())
 
-    def test_process_detection_marks_long_running_edge_as_stalled_not_failed(self):
+    def test_process_detection_continues_polling_after_soft_limit_and_completes(self):
         async def run_test():
             task_id = "task-stalled"
             file_path = self.upload_dir / "demo_case.pcap"
@@ -351,6 +351,26 @@ class DemoSamplesApiTests(unittest.TestCase):
                     "last_progress_at": "2026-04-20T14:20:00Z",
                 }
             )
+            completed = FakeResponse(
+                {
+                    "status": "completed",
+                    "stage": "completed",
+                    "progress": 100,
+                    "overall_progress": 100,
+                    "stage_progress": 100,
+                    "stage_counters": {"completed": 50, "total": 50, "queued": 0, "inflight": 0},
+                    "message": "检测完成",
+                    "last_progress_at": "2026-04-20T14:21:00Z",
+                }
+            )
+            final_result = FakeResponse(
+                {
+                    "meta": {"task_id": task_id},
+                    "statistics": {},
+                    "threats": [{"id": "threat-001"}],
+                    "metrics": {},
+                }
+            )
 
             with patch.object(
                 main,
@@ -364,7 +384,7 @@ class DemoSamplesApiTests(unittest.TestCase):
             ), patch.object(
                 main.httpx,
                 "get",
-                side_effect=[running, running, running],
+                side_effect=[running, running, running, completed, final_result],
             ), patch.object(
                 main.asyncio,
                 "sleep",
@@ -381,12 +401,12 @@ class DemoSamplesApiTests(unittest.TestCase):
                     "http://edge-agent:8002",
                 )
 
-            self.assertEqual(main.tasks[task_id]["status"], "stalled")
-            self.assertEqual(main.tasks[task_id]["stage"], "deep_analysis")
-            self.assertEqual(main.tasks[task_id]["progress"], 68)
-            self.assertEqual(main.tasks[task_id]["stage_progress"], 42)
-            self.assertEqual(main.tasks[task_id]["stage_counters"]["queued"], 29)
-            self.assertNotEqual(main.tasks[task_id]["stage"], "failed")
+            self.assertEqual(main.tasks[task_id]["status"], "completed")
+            self.assertEqual(main.tasks[task_id]["stage"], "completed")
+            self.assertEqual(main.tasks[task_id]["progress"], 100)
+            self.assertEqual(main.tasks[task_id]["stage_progress"], 100)
+            self.assertEqual(main.tasks[task_id]["message"], "检测完成")
+            self.assertEqual(main.tasks[task_id]["result"]["threats"][0]["id"], "threat-001")
 
         import asyncio
         asyncio.run(run_test())
