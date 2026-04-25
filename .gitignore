@@ -15,22 +15,17 @@ docs/exec-plans/completed
 
 # Claude Code workspace %% codex
 .claude/*
-!.claude/agents
-.claude/settings.local.json
-.claude/agent-memory/
-.codex
+.codex/*
 .serena/
 .worktrees/
 
 # LLM model files (large binary files)
 *.gguf
 *.bin
-model/adapter
-model/qwen3.5-0.8b
-model/train/qwen3.5-0.8B-traffic_adapter
+model/*
 
 # TrafficLLM source (external dependency)
-TrafficLLM-master/
+TrafficLLM/
 data/tran_data
 
 # Uploaded files and test data

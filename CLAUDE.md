@@ -1,6 +1,6 @@
 # 探微 (Tanwei) - Console + Edge-Agent + Central-Agent
 
-> `CLAUDE.md` 是导航图，不是巨型说明书。详细知识在 `docs/`，agent 角色在 `.claude/agents/`。
+> `CLAUDE.md` 是导航图，不是巨型说明书。详细知识在 `docs/`。
 
 ## Start Here
 
@@ -30,10 +30,10 @@
 
 ## Documentation System
 
+- `docs/项目约束.md`: 执行前必读的项目文档
 - `docs/design-docs/`: 架构、边界、核心原则
 - `docs/exec-plans/`: 当前计划、归档计划、技术债
 - `docs/references/`: 给 agent 直接消费的手册
-- `docs/references/项目约束.md`: 执行前必读的项目文档
 - `docs/superpowers`: superpowers相关文档
 
 ## Feedback Loops
