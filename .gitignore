@@ -15,8 +15,6 @@ docs/exec-plans/completed
 
 # Claude Code workspace %% codex
 .claude/*
-!.claude/agents/
-!.claude/agents/**
 .claude/settings.local.json
 .claude/agent-memory/
 .codex
