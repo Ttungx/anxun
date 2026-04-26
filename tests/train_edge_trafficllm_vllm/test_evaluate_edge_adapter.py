@@ -98,9 +98,20 @@ def test_main_uses_runtime_contract_prompt_and_runtime_client(tmp_path: Path, mo
             }
             return '{"label":"Malware","confidence":0.98,"rationale":"ok","evidence_signals":["dst_port_445"]}'
 
+    class FakeGuardrailPolicy:
+        @classmethod
+        def from_env(cls):
+            calls["guardrail_policy_from_env"] = True
+            return cls()
+
+    def fake_apply_guardrails(*, flow, classification, svm_confidence=None, policy=None):
+        raise AssertionError("guardrails should not run when no guardrail metadata is present")
+
     monkeypatch.setattr(module.httpx, "Client", RawHttpxClient)
     monkeypatch.setattr(module, "TrafficTokenizer", FakeTokenizer, raising=False)
     monkeypatch.setattr(module, "OpenAICompatibleModelClient", FakeModelClient, raising=False)
+    monkeypatch.setattr(module, "GuardrailPolicy", FakeGuardrailPolicy, raising=False)
+    monkeypatch.setattr(module, "apply_guardrails", fake_apply_guardrails, raising=False)
     monkeypatch.setattr(
         sys,
         "argv",
@@ -128,6 +139,7 @@ def test_main_uses_runtime_contract_prompt_and_runtime_client(tmp_path: Path, mo
     assert report["parse_status_counts"] == {"ok": 1}
     assert report["prompt_mode_counts"] == {"runtime_contract": 1}
     assert report["guardrail_adjusted_count"] == 0
+    assert calls["guardrail_policy_from_env"] is True
     assert calls["tokenizer_init"] == 777
     assert calls["tokenize_flow"] == (
         "<pck>deadbeef",
@@ -352,6 +364,12 @@ def test_main_uses_flow_metadata_when_guardrail_flow_is_missing(tmp_path: Path, 
             calls["user_prompt"] = user_prompt
             return "needs-flow-fallback-guardrail"
 
+    class FakeGuardrailPolicy:
+        @classmethod
+        def from_env(cls):
+            calls["guardrail_policy_from_env"] = True
+            return cls()
+
     def fake_apply_guardrails(*, flow, classification, svm_confidence=None, policy=None):
         calls["guardrail_calls"].append(
             {
@@ -370,6 +388,7 @@ def test_main_uses_flow_metadata_when_guardrail_flow_is_missing(tmp_path: Path, 
     monkeypatch.setattr(module.httpx, "Client", RawHttpxClient)
     monkeypatch.setattr(module, "TrafficTokenizer", FakeTokenizer, raising=False)
     monkeypatch.setattr(module, "OpenAICompatibleModelClient", FakeModelClient, raising=False)
+    monkeypatch.setattr(module, "GuardrailPolicy", FakeGuardrailPolicy, raising=False)
     monkeypatch.setattr(module, "apply_guardrails", fake_apply_guardrails, raising=False)
     monkeypatch.setattr(
         sys,
@@ -395,6 +414,7 @@ def test_main_uses_flow_metadata_when_guardrail_flow_is_missing(tmp_path: Path, 
     assert report["contract_ok_rate"] == 1.0
     assert report["prompt_mode_counts"] == {"training_record": 1}
     assert report["guardrail_adjusted_count"] == 1
+    assert calls["guardrail_policy_from_env"] is True
     assert calls["user_prompt"] == "Classify the traffic\n\nContext:\nFlow summary C"
     assert calls["guardrail_calls"] == [
         {
@@ -412,6 +432,6 @@ def test_main_uses_flow_metadata_when_guardrail_flow_is_missing(tmp_path: Path, 
                 "evidence_signals": [],
             },
             "svm_confidence": 0.91,
-            "policy_type": "GuardrailPolicy",
+            "policy_type": "FakeGuardrailPolicy",
         }
     ]
