@@ -276,3 +276,119 @@ def test_main_falls_back_to_training_prompt_and_applies_guardrails(tmp_path: Pat
             "policy_type": "GuardrailPolicy",
         }
     ]
+
+
+def test_main_uses_flow_metadata_when_guardrail_flow_is_missing(tmp_path: Path, monkeypatch):
+    module = _reload_module()
+    eval_file = _write_eval_file(
+        tmp_path,
+        [
+            {
+                "instruction": "Classify the traffic",
+                "input": "Flow summary C",
+                "flow": {
+                    "five_tuple": {"dst_port": 443},
+                    "flow_metadata": {"packet_count": 5},
+                },
+                "svm_confidence": 0.91,
+                "output": json.dumps({"label": "Suspicious"}),
+            }
+        ],
+    )
+    report_file = tmp_path / "report.json"
+    calls: dict[str, object] = {"guardrail_calls": []}
+
+    class RawHttpxClient:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("raw httpx client path should not be used")
+
+    class FakeTokenizer:
+        def tokenize_flow(self, flow_text, five_tuple):
+            raise AssertionError("training-record fallback should not call tokenize_flow")
+
+        def parse_llm_response(self, response):
+            assert response == "needs-flow-fallback-guardrail"
+            return {
+                "final_label": "Normal",
+                "parse_status": "ok",
+                "guardrail_candidate": True,
+                "llm_raw_label": "Normal",
+                "llm_confidence": 0.4,
+                "final_reason": "guardrail me",
+                "evidence_signals": [],
+            }
+
+    class FakeModelClient:
+        def __init__(self, *, base_url, model_name, api_key=None, timeout_seconds=30.0, http_client=None):
+            calls["client_init"] = {
+                "base_url": base_url,
+                "model_name": model_name,
+            }
+
+        async def classify(self, *, system_prompt, user_prompt, adapter_name, max_tokens):
+            calls["user_prompt"] = user_prompt
+            return "needs-flow-fallback-guardrail"
+
+    def fake_apply_guardrails(*, flow, classification, svm_confidence=None, policy=None):
+        calls["guardrail_calls"].append(
+            {
+                "flow": flow,
+                "classification": classification,
+                "svm_confidence": svm_confidence,
+                "policy_type": type(policy).__name__ if policy is not None else None,
+            }
+        )
+        adjusted = dict(classification)
+        adjusted["final_label"] = "Suspicious"
+        adjusted["guardrail_adjusted"] = True
+        adjusted["final_reason"] = "overruled_by_guardrail: svm_llm_conflict"
+        return adjusted
+
+    monkeypatch.setattr(module.httpx, "Client", RawHttpxClient)
+    monkeypatch.setattr(module, "TrafficTokenizer", FakeTokenizer, raising=False)
+    monkeypatch.setattr(module, "OpenAICompatibleModelClient", FakeModelClient, raising=False)
+    monkeypatch.setattr(module, "apply_guardrails", fake_apply_guardrails, raising=False)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "evaluate_edge_adapter.py",
+            "--eval-file",
+            str(eval_file),
+            "--base-url",
+            "http://127.0.0.1:8090",
+            "--model",
+            "edge-traffic-v1",
+            "--report-file",
+            str(report_file),
+        ],
+    )
+
+    module.main()
+
+    report = json.loads(report_file.read_text(encoding="utf-8"))
+    assert report["total"] == 1
+    assert report["accuracy"] == 1.0
+    assert report["contract_ok_rate"] == 1.0
+    assert report["prompt_mode_counts"] == {"training_record": 1}
+    assert report["guardrail_adjusted_count"] == 1
+    assert calls["user_prompt"] == "Classify the traffic\n\nContext:\nFlow summary C"
+    assert calls["guardrail_calls"] == [
+        {
+            "flow": {
+                "five_tuple": {"dst_port": 443},
+                "flow_metadata": {"packet_count": 5},
+            },
+            "classification": {
+                "final_label": "Normal",
+                "parse_status": "ok",
+                "guardrail_candidate": True,
+                "llm_raw_label": "Normal",
+                "llm_confidence": 0.4,
+                "final_reason": "guardrail me",
+                "evidence_signals": [],
+            },
+            "svm_confidence": 0.91,
+            "policy_type": "GuardrailPolicy",
+        }
+    ]
