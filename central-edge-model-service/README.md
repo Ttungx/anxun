@@ -10,20 +10,25 @@
 - External edge entrypoint: `/v1/chat/completions`
 - Internal vLLM upstream base URL: `VLLM_BASE_URL` (default `http://127.0.0.1:8000`)
 - Optional inbound API key: `API_KEY`
-- Container startup launches a co-located vLLM OpenAI server, then exposes the proxy on `:8090`
+- Container startup launches a co-located vLLM server and starts the proxy on `:8090`; `/health` stays `starting` until upstream is ready.
 
-## v1 scope
+## Adapter runtime
 
-- v1 serves only the base model.
-- v1 does not load adapters.
-- Adapter config switches are reserved for future versions:
-  - `ENABLE_ADAPTERS=false`
-  - `DEFAULT_ADAPTER=`
-- v1 forwards OpenAI-compatible chat requests to the co-located vLLM server.
+- `ENABLE_ADAPTERS=false` keeps the service on the base model only.
+- `DEFAULT_ADAPTER` names the adapter that should be forwarded by default.
+- `DEFAULT_ADAPTER_PATH` points vLLM at the mounted adapter path.
+- `VLLM_MAX_LORA_RANK=32` controls the LoRA rank budget passed to `vllm serve`.
+- When adapters are enabled, requests without a `model` or with the base `MODEL_NAME` are forwarded as `DEFAULT_ADAPTER`.
+
+## Proxy scope
+
+- The proxy supports the non-streaming `POST /v1/chat/completions` path used by `edge-agent` today.
+- Success responses are returned as JSON after buffering the upstream body.
+- This is OpenAI-like for the current caller contract, not a full streaming-preserving compatibility layer.
 
 ## Local run example
 
 ```bash
-docker build -f central-edge-model-service/Dockerfile ./central-edge-model-service
+docker build -t central-edge-model-service:latest -f central-edge-model-service/Dockerfile ./central-edge-model-service
 docker run --rm -p 8090:8090 -v ./model:/models:ro central-edge-model-service:latest
 ```

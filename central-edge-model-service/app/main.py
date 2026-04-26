@@ -51,6 +51,23 @@ async def _is_vllm_ready() -> bool:
     return True
 
 
+def _prepare_payload_for_upstream(payload: Any) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Request body must be a JSON object")
+    forwarded = dict(payload)
+    model = str(forwarded.get("model") or "").strip()
+    if (
+        settings.enable_adapters
+        and settings.default_adapter
+        and settings.default_adapter_path
+        and (not model or model == settings.model_name)
+    ):
+        forwarded["model"] = settings.default_adapter
+    elif not model:
+        forwarded["model"] = settings.model_name
+    return forwarded
+
+
 @app.post("/v1/chat/completions")
 async def chat_completions(
     request: Request,
@@ -58,7 +75,7 @@ async def chat_completions(
 ) -> JSONResponse:
     _verify_api_key(settings, authorization)
     try:
-        payload = await request.json()
+        payload = _prepare_payload_for_upstream(await request.json())
     except (JSONDecodeError, UnicodeDecodeError) as exc:
         raise HTTPException(status_code=400, detail="Invalid JSON request body") from exc
 

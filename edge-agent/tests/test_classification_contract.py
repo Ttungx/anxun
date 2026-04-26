@@ -185,6 +185,23 @@ class TestBuildClassificationPrompt:
         for label in ALLOWED_LABELS:
             assert label in prompt
 
+    def test_prefers_suspicious_when_not_confident_enough_for_normal(self):
+        prompt = build_classification_prompt(
+            flow_text="test",
+            five_tuple={"src_ip": "a", "dst_ip": "b", "src_port": 1, "dst_port": 2, "protocol": "TCP"},
+        )
+
+        assert 'If you are not confident enough to return "Normal", prefer "Suspicious".' in prompt
+
+    def test_requires_evidence_signals_in_output_schema(self):
+        prompt = build_classification_prompt(
+            flow_text="test",
+            five_tuple={"src_ip": "a", "dst_ip": "b", "src_port": 1, "dst_port": 2, "protocol": "TCP"},
+        )
+
+        assert '"evidence_signals"' in prompt
+        assert "Always include evidence_signals as a JSON array" in prompt
+
 
 # ------------------------------------------------------------------
 # ClassificationParseResult dataclass

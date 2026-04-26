@@ -103,7 +103,9 @@ def build_classification_prompt(*, flow_text: str, five_tuple: dict) -> str:
     return (
         "You are a network traffic classifier. Return JSON only. "
         'Use one label from ["Malware","Exploit","C2","Scan","DDoS","Suspicious","Normal"].\n'
+        'If you are not confident enough to return "Normal", prefer "Suspicious".\n'
         'Output schema: {"label":"...","confidence":0.0,"rationale":"...","evidence_signals":["..."]}\n'
+        'Always include evidence_signals as a JSON array, even when it is empty.\n'
         f"Five-tuple: {json.dumps(five_tuple, ensure_ascii=False)}\n"
         f"Flow text: {flow_text}"
     )

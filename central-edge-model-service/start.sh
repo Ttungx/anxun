@@ -12,11 +12,21 @@ PORT="${PORT:-8090}"
 
 export VLLM_BASE_URL
 
-vllm serve "${MODEL_PATH}" \
+set -- \
+  vllm serve "${MODEL_PATH}" \
   --host "${VLLM_HOST}" \
   --port "${VLLM_PORT}" \
   --gpu-memory-utilization "${VLLM_GPU_MEMORY_UTILIZATION}" \
-  --served-model-name "${MODEL_NAME}" &
+  --served-model-name "${MODEL_NAME}"
+
+if [ "${ENABLE_ADAPTERS:-false}" = "true" ]; then
+  set -- "$@" --enable-lora --max-lora-rank "${VLLM_MAX_LORA_RANK:-32}"
+  if [ -n "${DEFAULT_ADAPTER:-}" ] && [ -n "${DEFAULT_ADAPTER_PATH:-}" ]; then
+    set -- "$@" --lora-modules "${DEFAULT_ADAPTER}=${DEFAULT_ADAPTER_PATH}"
+  fi
+fi
+
+"$@" &
 
 VLLM_PID=$!
 

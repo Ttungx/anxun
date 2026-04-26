@@ -23,6 +23,29 @@ docs/exec-plans/completed
 *.gguf
 *.bin
 model/*
+!model/train/
+model/train/*
+!model/train/README.md
+!model/train/docs/
+!model/train/docs/**
+!model/train/edge_trafficllm_vllm/
+model/train/edge_trafficllm_vllm/*
+!model/train/edge_trafficllm_vllm/README.md
+!model/train/edge_trafficllm_vllm/__init__.py
+!model/train/edge_trafficllm_vllm/*.py
+!model/train/edge_trafficllm_vllm/configs/
+!model/train/edge_trafficllm_vllm/configs/**
+!model/train/edge_trafficllm_vllm/scripts/
+!model/train/edge_trafficllm_vllm/scripts/**
+!model/train/edge_trafficllm_vllm/data/
+model/train/edge_trafficllm_vllm/data/*
+!model/train/edge_trafficllm_vllm/data/.gitkeep
+!model/train/edge_trafficllm_vllm/artifacts/
+model/train/edge_trafficllm_vllm/artifacts/*
+!model/train/edge_trafficllm_vllm/artifacts/.gitkeep
+!model/train/edge_trafficllm_vllm/reports/
+model/train/edge_trafficllm_vllm/reports/*
+!model/train/edge_trafficllm_vllm/reports/.gitkeep
 
 # TrafficLLM source (external dependency)
 TrafficLLM/
