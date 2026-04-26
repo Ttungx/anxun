@@ -15,3 +15,21 @@ def test_workspace_readme_mentions_local_workflow_and_matrix() -> None:
         "opt-2",
     ]:
         assert required in text
+
+    for required in [
+        "## Local gate",
+        "Malware",
+        "Exploit",
+        "C2",
+        "Suspicious",
+        "Normal",
+        "Scan",
+        "DDoS",
+        "adapter",
+        "offline report",
+        "contract JSON",
+        "TrafficTokenizer.parse_llm_response",
+        "GuardrailPolicy.from_env()",
+        "max_tokens=96",
+    ]:
+        assert required in text

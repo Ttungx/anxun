@@ -11,13 +11,19 @@ This workspace holds the repo-tracked wrappers for the first local dual-optimiza
 - The example commands below assume the current local asset mirror at `/root/anxun/model/train/` and a local model service listening on `http://127.0.0.1:8090`.
 - `configs/dataset_plan.json` resolves dataset files relative to itself, so make sure the expected dataset mirror exists before running step 1.
 
+## Local gate
+
+- First local pass stays focused on 5 labels: `Malware`, `Exploit`, `C2`, `Suspicious`, and `Normal`.
+- `Scan` and `DDoS` are not yet part of the first local pass line, so do not treat them as local go/no-go blockers here.
+- Local success means all three are true: an adapter artifact is produced, an offline report is produced, and the rendered service-side contract JSON is verified before moving on.
+
 ## Local workflow
 
 1. Build train/eval JSONL:
    `rtk proxy python3 model/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py --plan model/train/edge_trafficllm_vllm/configs/dataset_plan.json --profile model/train/edge_trafficllm_vllm/configs/local_smoke.json --output-dir model/train/edge_trafficllm_vllm/data/local_smoke`
 2. Train adapter:
    `rtk proxy python3 model/train/edge_trafficllm_vllm/scripts/train_edge_adapter.py --model-path /root/anxun/model/train/qwen3.5-0.8b --train-file model/train/edge_trafficllm_vllm/data/local_smoke/train.jsonl --validation-file model/train/edge_trafficllm_vllm/data/local_smoke/eval.jsonl --stage1-adapter /root/anxun/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke --output-dir model/train/edge_trafficllm_vllm/artifacts/edge-traffic-v1`
-3. Evaluate offline:
+3. Evaluate offline. The evaluator now reuses runtime parsing and guardrail semantics through `TrafficTokenizer.parse_llm_response`, `GuardrailPolicy.from_env()`, and the runtime-aligned `max_tokens=96` limit:
    `rtk proxy python3 model/train/edge_trafficllm_vllm/scripts/evaluate_edge_adapter.py --eval-file model/train/edge_trafficllm_vllm/data/local_smoke/eval.jsonl --base-url http://127.0.0.1:8090 --model edge-traffic-v1 --report-file model/train/edge_trafficllm_vllm/reports/local_smoke_edge-traffic-v1.json`
 4. Render service env:
    `rtk proxy python3 model/train/edge_trafficllm_vllm/scripts/render_service_env.py --adapter-name edge-traffic-v1 --adapter-path /models/adapter/edge-traffic-v1`
