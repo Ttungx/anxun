@@ -79,15 +79,6 @@ async def chat_completions(
     except (JSONDecodeError, UnicodeDecodeError) as exc:
         raise HTTPException(status_code=400, detail="Invalid JSON request body") from exc
 
-    if not isinstance(payload, dict):
-        raise HTTPException(status_code=400, detail="Request body must be a JSON object")
-
-    if settings.enable_adapters and settings.default_adapter:
-        if "model" not in payload or payload["model"] == settings.model_name:
-            payload["model"] = settings.default_adapter
-    elif "model" not in payload:
-        payload["model"] = settings.model_name
-
     try:
         body = await _post_to_vllm(payload)
     except httpx.HTTPStatusError as exc:
