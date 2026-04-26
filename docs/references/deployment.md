@@ -104,7 +104,32 @@ central-agent -> edge-agent   (central-to-edge context retrieval / actions)
 | `MAX_PACKET_COUNT` | `10` | 包数截断 |
 | `MAX_TOKEN_LENGTH` | `690` | token 长度上限 |
 | `EVIDENCE_CACHE_TTL_SECONDS` | `900` | edge 侧证据缓存 TTL，同时回写到 `retrieval_handle.cache_ttl_seconds` |
+| `GUARDRAIL_LOW_CONFIDENCE_NORMAL_THRESHOLD` | `0.8` | LLM `Normal` 低置信阈值；低于该值时允许 guardrail 提升为 `Suspicious` |
+| `GUARDRAIL_SCAN_CONFLICT_THRESHOLD` | `0.7` | scan 信号与 `Normal` 冲突时所需的 SVM 阈值 |
+| `GUARDRAIL_SVM_CONFLICT_THRESHOLD` | `0.9` | 纯 SVM/LLM `Normal` 冲突时的强覆盖阈值 |
+| `GUARDRAIL_SMB_CONFLICT_THRESHOLD` | `0.7` | SMB exploit-like 模式与 `Normal` 冲突时所需的 SVM 阈值 |
 | `LOG_LEVEL` | `INFO` | 日志级别 |
+
+### 4.2.1 central-edge-model-service
+
+| 变量 | 默认值 | 说明 |
+|------|------|------|
+| `MODEL_PATH` | `/models/qwen3.5-0.8b` | vLLM base model path |
+| `MODEL_NAME` | `qwen3.5-0.8b` | base model name used by proxy fallback |
+| `VLLM_GPU_MEMORY_UTILIZATION` | `0.8` | vLLM GPU memory ratio |
+| `API_KEY` | 空 | 共享分类服务可选 Bearer 鉴权；compose 默认透传 `${CLASSIFICATION_API_KEY:-}` |
+| `ENABLE_ADAPTERS` | `false` | 是否启用 LoRA adapter runtime |
+| `DEFAULT_ADAPTER` | 空 | 默认转发 adapter 名称 |
+| `DEFAULT_ADAPTER_PATH` | 空 | 默认 adapter 挂载路径 |
+| `VLLM_MAX_LORA_RANK` | `32` | `vllm serve --max-lora-rank` |
+
+说明：
+
+- 当 `ENABLE_ADAPTERS=true` 时，`start.sh` 会为 `vllm serve` 注入 `--enable-lora --max-lora-rank`。
+- 当 `DEFAULT_ADAPTER` 与 `DEFAULT_ADAPTER_PATH` 同时设置时，还会追加 `--lora-modules <name>=<path>`。
+- compose 默认把 `CLASSIFICATION_API_KEY` 透传到该服务的 `API_KEY`，这样 edge-agent 的 Bearer header 与服务端校验能够对齐。
+- 代理层会把缺失 `model` 或显式请求基础 `MODEL_NAME` 的调用改写为 `DEFAULT_ADAPTER`，这样 edge-agent 无需感知服务侧 adapter mount 细节。
+- 当前代理面向 edge-agent 的非流式 `chat.completions` 调用；若后续需要 `stream=true` 或完整 OpenAI 兼容语义，应单独扩展。
 
 ### 4.3 central-agent
 

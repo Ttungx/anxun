@@ -10,16 +10,22 @@
 - External edge entrypoint: `/v1/chat/completions`
 - Internal vLLM upstream base URL: `VLLM_BASE_URL` (default `http://127.0.0.1:8000`)
 - Optional inbound API key: `API_KEY`
-- Container startup launches a co-located vLLM OpenAI server, then exposes the proxy on `:8090`
+- Container startup launches a co-located vLLM server and starts the proxy on `:8090`; `/health` stays `starting` until upstream is ready.
 
 ## Adapter runtime
 
-- `ENABLE_ADAPTERS=true` enables vLLM LoRA support at startup.
-- `DEFAULT_ADAPTER` sets the adapter name the proxy forwards by default.
-- `DEFAULT_ADAPTER_PATH` points to the mounted adapter directory for `--lora-modules`.
-- `VLLM_MAX_LORA_RANK` controls the vLLM `--max-lora-rank` flag and defaults to `32`.
-- When adapters are enabled and a request omits `model` or uses the base `MODEL_NAME`, the proxy forwards `DEFAULT_ADAPTER` instead.
+- `ENABLE_ADAPTERS=false` keeps the service on the base model only.
+- `DEFAULT_ADAPTER` names the adapter that should be forwarded by default.
+- `DEFAULT_ADAPTER_PATH` points vLLM at the mounted adapter path.
+- `VLLM_MAX_LORA_RANK=32` controls the LoRA rank budget passed to `vllm serve`.
+- When adapters are enabled, requests without a `model` or with the base `MODEL_NAME` are forwarded as `DEFAULT_ADAPTER`.
 - When adapters are disabled and a request omits `model`, the proxy forwards `MODEL_NAME`.
+
+## Proxy scope
+
+- The proxy supports the non-streaming `POST /v1/chat/completions` path used by `edge-agent` today.
+- Success responses are returned as JSON after buffering the upstream body.
+- This is OpenAI-like for the current caller contract, not a full streaming-preserving compatibility layer.
 
 ## Local run example
 

@@ -53,3 +53,17 @@ def test_settings_proxy_runtime_defaults_contract_exact(monkeypatch):
     assert settings.enable_adapters is False
     assert settings.default_adapter == ""
     assert settings.default_adapter_path == ""
+
+
+def test_settings_support_default_adapter_path(monkeypatch):
+    monkeypatch.setenv("ENABLE_ADAPTERS", "true")
+    monkeypatch.setenv("DEFAULT_ADAPTER", "edge-traffic-v1")
+    monkeypatch.setenv("DEFAULT_ADAPTER_PATH", "/models/adapter/edge-traffic-v1")
+    monkeypatch.setenv("VLLM_MAX_LORA_RANK", "32")
+
+    settings = Settings()
+
+    assert settings.enable_adapters is True
+    assert settings.default_adapter == "edge-traffic-v1"
+    assert settings.default_adapter_path == "/models/adapter/edge-traffic-v1"
+    assert settings.vllm_max_lora_rank == 32

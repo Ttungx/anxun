@@ -1,0 +1,6 @@
+{
+  "profile": "modelscope_full",
+  "train_per_label": -1,
+  "eval_per_label": -1,
+  "datasets": ["ustc-tfc-2016", "iscx-botnet-2014", "dohbrw-2020", "csic-2010", "dapt-2020", "app53-2023"]
+}

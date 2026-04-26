@@ -143,6 +143,79 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["detail"], "Request body must be a JSON object")
 
+    def test_chat_completions_injects_default_adapter_when_enabled(self):
+        forwarded = {"choices": [{"message": {"content": "{}"}}]}
+
+        with (
+            patch.object(main.settings, "enable_adapters", True),
+            patch.object(main.settings, "default_adapter", "edge-traffic-v1"),
+            patch.object(main.settings, "default_adapter_path", "/models/adapter/edge-traffic-v1"),
+            patch.object(main.settings, "model_name", "qwen3.5-0.8b"),
+            patch.object(main, "_post_to_vllm", AsyncMock(return_value=forwarded)) as mocked,
+        ):
+            response = self._post(
+                "/v1/chat/completions",
+                json={"messages": [{"role": "user", "content": "hello"}]},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        await_args = mocked.await_args
+        if await_args is None:
+            self.fail("_post_to_vllm was not awaited")
+        forwarded_payload = await_args.args[0]
+        self.assertEqual(forwarded_payload["model"], "edge-traffic-v1")
+
+    def test_chat_completions_defaults_to_base_model_when_adapter_path_missing(self):
+        forwarded = {"choices": [{"message": {"content": "{}"}}]}
+
+        with (
+            patch.object(main.settings, "enable_adapters", True),
+            patch.object(main.settings, "default_adapter", "edge-traffic-v1"),
+            patch.object(main.settings, "default_adapter_path", ""),
+            patch.object(main.settings, "model_name", "qwen3.5-0.8b"),
+            patch.object(main, "_post_to_vllm", AsyncMock(return_value=forwarded)) as mocked,
+        ):
+            response = self._post(
+                "/v1/chat/completions",
+                json={"messages": [{"role": "user", "content": "hello"}]},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        await_args = mocked.await_args
+        if await_args is None:
+            self.fail("_post_to_vllm was not awaited")
+        forwarded_payload = await_args.args[0]
+        self.assertEqual(forwarded_payload["model"], "qwen3.5-0.8b")
+
+    def test_chat_completions_defaults_to_base_model_when_model_missing(self):
+        forwarded = {"choices": [{"message": {"content": "{}"}}]}
+
+        with (
+            patch.object(main.settings, "enable_adapters", False),
+            patch.object(main.settings, "model_name", "qwen3.5-0.8b"),
+            patch.object(main, "_post_to_vllm", AsyncMock(return_value=forwarded)) as mocked,
+        ):
+            response = self._post(
+                "/v1/chat/completions",
+                json={"messages": [{"role": "user", "content": "hello"}]},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        await_args = mocked.await_args
+        if await_args is None:
+            self.fail("_post_to_vllm was not awaited")
+        forwarded_payload = await_args.args[0]
+        self.assertEqual(forwarded_payload["model"], "qwen3.5-0.8b")
+
+    def test_chat_completions_rejects_non_object_json_body(self):
+        response = self._post(
+            "/v1/chat/completions",
+            json=[{"role": "user", "content": "hello"}],
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["detail"], "Request body must be a JSON object")
+
     def test_chat_completions_rejects_wrong_bearer_when_api_key_configured(self):
         with patch.object(main.settings, "api_key", "secret-key"):
             response = self._post(

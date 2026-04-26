@@ -35,6 +35,7 @@ from .classification_model_client import (
     ModelServiceError,
     OpenAICompatibleModelClient,
 )
+from .classification_guardrail_policy import GuardrailPolicy
 from .classification_guardrails import apply_guardrails
 from .evidence_cache import EvidenceCache
 try:
@@ -129,6 +130,7 @@ CENTRAL_AGENT_URL = os.environ.get("CENTRAL_AGENT_URL", "").strip()
 CENTRAL_AGENT_TIMEOUT_SECONDS = float(os.environ.get("CENTRAL_AGENT_TIMEOUT_SECONDS", "5"))
 EDGE_ID = os.environ.get("EDGE_ID", "edge1").strip() or "edge1"
 EVIDENCE_CACHE_TTL_SECONDS = int(os.environ.get("EVIDENCE_CACHE_TTL_SECONDS", "900"))
+GUARDRAIL_POLICY = GuardrailPolicy.from_env()
 
 # 版本信息
 AGENT_VERSION = "1.0.0"
@@ -1125,6 +1127,7 @@ async def run_detection_pipeline(task_id: str):
                     },
                     classification=classification,
                     svm_confidence=scheduled.svm_confidence,
+                    policy=GUARDRAIL_POLICY,
                 )
 
                 threat = {

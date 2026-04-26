@@ -6,6 +6,8 @@ if str(SERVICE_DIR) not in sys.path:
     sys.path.insert(0, str(SERVICE_DIR))
 
 import unittest
+
+from app.classification_guardrail_policy import GuardrailPolicy
 from app.classification_guardrails import apply_guardrails
 
 
@@ -167,6 +169,35 @@ class ApplyGuardrailsTests(unittest.TestCase):
         self.assertEqual(result["final_label"], "Suspicious")
         self.assertTrue(result["guardrail_adjusted"])
         self.assertIn("svm_llm_conflict", result["final_reason"])
+
+    def test_custom_policy_can_preserve_normal_for_scan_signal(self):
+        classification = {
+            "llm_raw_label": "Normal",
+            "llm_confidence": 0.95,
+            "final_label": "Normal",
+            "final_reason": "nothing unusual",
+            "guardrail_candidate": True,
+            "evidence_signals": ["port_scan_pattern"],
+        }
+        flow = {
+            "five_tuple": {"dst_port": 80, "protocol": "TCP"},
+            "flow_metadata": {"packet_count": 5},
+        }
+
+        default_result = apply_guardrails(
+            flow=flow, classification=classification, svm_confidence=0.75
+        )
+        custom_result = apply_guardrails(
+            flow=flow,
+            classification=classification,
+            svm_confidence=0.75,
+            policy=GuardrailPolicy(scan_conflict_threshold=0.8),
+        )
+
+        self.assertEqual(default_result["final_label"], "Suspicious")
+        self.assertTrue(default_result["guardrail_adjusted"])
+        self.assertEqual(custom_result["final_label"], "Normal")
+        self.assertFalse(custom_result["guardrail_adjusted"])
 
     # ---- Original classification never mutated ----
 

@@ -1,0 +1,196 @@
+import json
+import subprocess
+from pathlib import Path
+
+
+def _write_dataset_file(path: Path, rows: list[dict[str, str]]) -> None:
+    path.write_text(
+        "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n",
+        encoding="utf-8",
+    )
+
+
+def test_prepare_edge_dataset_writes_balanced_manifest(tmp_path):
+    train_source = tmp_path / "train.jsonl"
+    eval_source = tmp_path / "eval.jsonl"
+    _write_dataset_file(
+        train_source,
+        [
+            {"instruction": "Inspect one", "input": "flow=1", "output": "benign"},
+            {"instruction": "Inspect two", "input": "flow=2", "output": "malicious"},
+        ],
+    )
+    _write_dataset_file(
+        eval_source,
+        [
+            {"instruction": "Inspect three", "input": "flow=3", "output": "benign"},
+        ],
+    )
+    plan_path = tmp_path / "dataset_plan.json"
+    profile_path = tmp_path / "profile.json"
+    plan_path.write_text(
+        json.dumps(
+            {
+                "datasets": {
+                    "demo": {
+                        "train_file": "train.jsonl",
+                        "test_file": "eval.jsonl",
+                        "label_map": {"benign": "Normal", "malicious": "Exploit"},
+                    }
+                }
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    profile_path.write_text(
+        json.dumps(
+            {
+                "profile": "local_smoke",
+                "train_per_label": 4,
+                "eval_per_label": 2,
+                "datasets": ["demo"],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    output_dir = tmp_path / "prepared"
+    result = subprocess.run(
+        [
+            "python3",
+            "model/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
+            "--plan",
+            str(plan_path),
+            "--profile",
+            str(profile_path),
+            "--output-dir",
+            str(output_dir),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    manifest = json.loads((output_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["profile"] == "local_smoke"
+    assert (output_dir / "train.jsonl").exists()
+    assert (output_dir / "eval.jsonl").exists()
+    assert manifest["train_count"] == 2
+    assert manifest["eval_count"] == 1
+
+
+def test_prepare_edge_dataset_fails_for_empty_source_file(tmp_path):
+    train_source = tmp_path / "empty-train.jsonl"
+    eval_source = tmp_path / "eval.jsonl"
+    train_source.write_text("", encoding="utf-8")
+    _write_dataset_file(
+        eval_source,
+        [
+            {"instruction": "Inspect three", "input": "flow=3", "output": "benign"},
+        ],
+    )
+    plan_path = tmp_path / "dataset_plan.json"
+    profile_path = tmp_path / "profile.json"
+    plan_path.write_text(
+        json.dumps(
+            {
+                "datasets": {
+                    "demo": {
+                        "train_file": "empty-train.jsonl",
+                        "test_file": "eval.jsonl",
+                        "label_map": {"benign": "Normal"},
+                    }
+                }
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    profile_path.write_text(
+        json.dumps(
+            {
+                "profile": "local_smoke",
+                "train_per_label": 1,
+                "eval_per_label": 1,
+                "datasets": ["demo"],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            "python3",
+            "model/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
+            "--plan",
+            str(plan_path),
+            "--profile",
+            str(profile_path),
+            "--output-dir",
+            str(tmp_path / "prepared"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert "Empty dataset source file" in result.stderr
+    assert "empty-train.jsonl" in result.stderr
+
+
+
+def test_prepare_edge_dataset_fails_for_missing_source_file(tmp_path):
+    plan_path = tmp_path / "dataset_plan.json"
+    profile_path = tmp_path / "profile.json"
+    plan_path.write_text(
+        json.dumps(
+            {
+                "datasets": {
+                    "demo": {
+                        "train_file": "missing-train.jsonl",
+                        "test_file": "missing-eval.jsonl",
+                        "label_map": {"benign": "Normal"},
+                    }
+                }
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    profile_path.write_text(
+        json.dumps(
+            {
+                "profile": "local_smoke",
+                "train_per_label": 1,
+                "eval_per_label": 1,
+                "datasets": ["demo"],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            "python3",
+            "model/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
+            "--plan",
+            str(plan_path),
+            "--profile",
+            str(profile_path),
+            "--output-dir",
+            str(tmp_path / "prepared"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert "Missing dataset source file" in result.stderr
+    assert "missing-train.jsonl" in result.stderr

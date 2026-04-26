@@ -17,6 +17,7 @@ PORT="${PORT:-8090}"
 export VLLM_BASE_URL
 
 set -- \
+  vllm serve "${MODEL_PATH}" \
   --host "${VLLM_HOST}" \
   --port "${VLLM_PORT}" \
   --gpu-memory-utilization "${VLLM_GPU_MEMORY_UTILIZATION}" \
@@ -29,7 +30,7 @@ if [ "${ENABLE_ADAPTERS}" = "true" ]; then
   fi
 fi
 
-vllm serve "${MODEL_PATH}" "$@" &
+"$@" &
 
 VLLM_PID=$!
 
