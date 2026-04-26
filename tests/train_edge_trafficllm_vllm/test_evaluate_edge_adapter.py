@@ -33,6 +33,7 @@ def _write_eval_file(tmp_path: Path, rows: list[dict]) -> Path:
 
 def test_main_uses_runtime_contract_prompt_and_runtime_client(tmp_path: Path, monkeypatch):
     module = _reload_module()
+    monkeypatch.setenv("MAX_TOKEN_LENGTH", "777")
     eval_file = _write_eval_file(
         tmp_path,
         [
@@ -59,6 +60,9 @@ def test_main_uses_runtime_contract_prompt_and_runtime_client(tmp_path: Path, mo
             raise AssertionError("raw httpx client path should not be used")
 
     class FakeTokenizer:
+        def __init__(self, max_token_length):
+            calls["tokenizer_init"] = max_token_length
+
         def tokenize_flow(self, flow_text, five_tuple):
             calls["tokenize_flow"] = (flow_text, five_tuple)
             return "runtime-contract-prompt", 42, False
@@ -124,6 +128,7 @@ def test_main_uses_runtime_contract_prompt_and_runtime_client(tmp_path: Path, mo
     assert report["parse_status_counts"] == {"ok": 1}
     assert report["prompt_mode_counts"] == {"runtime_contract": 1}
     assert report["guardrail_adjusted_count"] == 0
+    assert calls["tokenizer_init"] == 777
     assert calls["tokenize_flow"] == (
         "<pck>deadbeef",
         {
@@ -136,6 +141,7 @@ def test_main_uses_runtime_contract_prompt_and_runtime_client(tmp_path: Path, mo
     )
     assert calls["classify"]["adapter_name"] == "edge-traffic-v1"
     assert calls["classify"]["user_prompt"] == "runtime-contract-prompt"
+    assert calls["classify"]["max_tokens"] == 96
     assert calls["classify"]["system_prompt"]
     assert calls["parse_input"] == '{"label":"Malware","confidence":0.98,"rationale":"ok","evidence_signals":["dst_port_445"]}'
 
@@ -170,6 +176,9 @@ def test_main_falls_back_to_training_prompt_and_applies_guardrails(tmp_path: Pat
             raise AssertionError("raw httpx client path should not be used")
 
     class FakeTokenizer:
+        def __init__(self, max_token_length):
+            calls["tokenizer_init"] = max_token_length
+
         def tokenize_flow(self, flow_text, five_tuple):
             raise AssertionError("training-record fallback should not call tokenize_flow")
 
@@ -206,7 +215,14 @@ def test_main_falls_back_to_training_prompt_and_applies_guardrails(tmp_path: Pat
 
         async def classify(self, *, system_prompt, user_prompt, adapter_name, max_tokens):
             calls["user_prompts"].append(user_prompt)
+            calls.setdefault("max_tokens", []).append(max_tokens)
             return next(self._responses)
+
+    class FakeGuardrailPolicy:
+        @classmethod
+        def from_env(cls):
+            calls["guardrail_policy_from_env"] = True
+            return cls()
 
     def fake_apply_guardrails(*, flow, classification, svm_confidence=None, policy=None):
         calls["guardrail_calls"].append(
@@ -226,6 +242,7 @@ def test_main_falls_back_to_training_prompt_and_applies_guardrails(tmp_path: Pat
     monkeypatch.setattr(module.httpx, "Client", RawHttpxClient)
     monkeypatch.setattr(module, "TrafficTokenizer", FakeTokenizer, raising=False)
     monkeypatch.setattr(module, "OpenAICompatibleModelClient", FakeModelClient, raising=False)
+    monkeypatch.setattr(module, "GuardrailPolicy", FakeGuardrailPolicy, raising=False)
     monkeypatch.setattr(module, "apply_guardrails", fake_apply_guardrails, raising=False)
     monkeypatch.setattr(
         sys,
@@ -253,6 +270,9 @@ def test_main_falls_back_to_training_prompt_and_applies_guardrails(tmp_path: Pat
     assert report["parse_status_counts"] == {"ok": 1, "invalid_label": 1}
     assert report["prompt_mode_counts"] == {"training_record": 2}
     assert report["guardrail_adjusted_count"] == 1
+    assert calls["tokenizer_init"] == 690
+    assert calls["guardrail_policy_from_env"] is True
+    assert calls["max_tokens"] == [96, 96]
     assert calls["user_prompts"] == [
         "Classify the traffic\n\nContext:\nFlow summary A",
         "Classify the traffic\n\nContext:\nFlow summary B",
@@ -273,7 +293,7 @@ def test_main_falls_back_to_training_prompt_and_applies_guardrails(tmp_path: Pat
                 "evidence_signals": ["port_scan"],
             },
             "svm_confidence": 0.95,
-            "policy_type": "GuardrailPolicy",
+            "policy_type": "FakeGuardrailPolicy",
         }
     ]
 
@@ -303,6 +323,9 @@ def test_main_uses_flow_metadata_when_guardrail_flow_is_missing(tmp_path: Path, 
             raise AssertionError("raw httpx client path should not be used")
 
     class FakeTokenizer:
+        def __init__(self, max_token_length):
+            calls["tokenizer_init"] = max_token_length
+
         def tokenize_flow(self, flow_text, five_tuple):
             raise AssertionError("training-record fallback should not call tokenize_flow")
 

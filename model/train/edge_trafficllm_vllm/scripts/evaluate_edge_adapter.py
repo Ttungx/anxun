@@ -4,6 +4,7 @@ import argparse
 import asyncio
 from collections import Counter
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -18,6 +19,8 @@ for path in (REPO_ROOT, EDGE_AGENT_ROOT):
 from model.train.edge_trafficllm_vllm.evaluation_utils import score_predictions
 
 SYSTEM_PROMPT = "You are a network traffic classifier. Return JSON only."
+DEFAULT_MAX_TOKEN_LENGTH = 690
+RUNTIME_MAX_OUTPUT_TOKENS = 96
 GuardrailPolicy = None
 OpenAICompatibleModelClient = None
 TrafficTokenizer = None
@@ -95,8 +98,10 @@ async def _evaluate_rows(*, rows: list[dict], base_url: str, model: str) -> dict
     guardrail_adjusted_count = 0
 
     guardrail_policy_cls, model_client_cls, guardrail_func, tokenizer_cls = _resolve_runtime_components()
-    tokenizer = tokenizer_cls()
-    guardrail_policy = guardrail_policy_cls()
+    tokenizer = tokenizer_cls(
+        max_token_length=int(os.environ.get("MAX_TOKEN_LENGTH", str(DEFAULT_MAX_TOKEN_LENGTH)))
+    )
+    guardrail_policy = guardrail_policy_cls.from_env()
     model_client = model_client_cls(
         base_url=base_url,
         model_name=model,
@@ -113,7 +118,7 @@ async def _evaluate_rows(*, rows: list[dict], base_url: str, model: str) -> dict
             system_prompt=SYSTEM_PROMPT,
             user_prompt=user_prompt,
             adapter_name=model,
-            max_tokens=256,
+            max_tokens=RUNTIME_MAX_OUTPUT_TOKENS,
         )
 
         classification = tokenizer.parse_llm_response(content)
