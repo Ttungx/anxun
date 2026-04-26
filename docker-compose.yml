@@ -21,8 +21,10 @@ services:
       - MODEL_PATH=/models/qwen3.5-0.8b
       - MODEL_NAME=qwen3.5-0.8b
       - VLLM_GPU_MEMORY_UTILIZATION=0.8
-      - ENABLE_ADAPTERS=false
-      - DEFAULT_ADAPTER=
+      - ENABLE_ADAPTERS=${ENABLE_ADAPTERS:-false}
+      - DEFAULT_ADAPTER=${DEFAULT_ADAPTER:-}
+      - DEFAULT_ADAPTER_PATH=${DEFAULT_ADAPTER_PATH:-}
+      - VLLM_MAX_LORA_RANK=${VLLM_MAX_LORA_RANK:-32}
     deploy:
       resources:
         limits:

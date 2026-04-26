@@ -7,16 +7,29 @@ MODEL_PATH="${MODEL_PATH:-/models/qwen3.5-0.8b}"
 MODEL_NAME="${MODEL_NAME:-qwen3.5-0.8b}"
 VLLM_BASE_URL="${VLLM_BASE_URL:-http://${VLLM_HOST}:${VLLM_PORT}}"
 VLLM_GPU_MEMORY_UTILIZATION="${VLLM_GPU_MEMORY_UTILIZATION:-0.8}"
+ENABLE_ADAPTERS="${ENABLE_ADAPTERS:-false}"
+DEFAULT_ADAPTER="${DEFAULT_ADAPTER:-}"
+DEFAULT_ADAPTER_PATH="${DEFAULT_ADAPTER_PATH:-}"
+VLLM_MAX_LORA_RANK="${VLLM_MAX_LORA_RANK:-32}"
 HOST="${HOST:-0.0.0.0}"
 PORT="${PORT:-8090}"
 
 export VLLM_BASE_URL
 
-vllm serve "${MODEL_PATH}" \
+set -- \
   --host "${VLLM_HOST}" \
   --port "${VLLM_PORT}" \
   --gpu-memory-utilization "${VLLM_GPU_MEMORY_UTILIZATION}" \
-  --served-model-name "${MODEL_NAME}" &
+  --served-model-name "${MODEL_NAME}"
+
+if [ "${ENABLE_ADAPTERS}" = "true" ]; then
+  set -- "$@" --enable-lora --max-lora-rank "${VLLM_MAX_LORA_RANK}"
+  if [ -n "${DEFAULT_ADAPTER}" ] && [ -n "${DEFAULT_ADAPTER_PATH}" ]; then
+    set -- "$@" --lora-modules "${DEFAULT_ADAPTER}=${DEFAULT_ADAPTER_PATH}"
+  fi
+fi
+
+vllm serve "${MODEL_PATH}" "$@" &
 
 VLLM_PID=$!
 

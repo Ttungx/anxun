@@ -52,6 +52,15 @@ central-agent -> edge-agent   (central-to-edge context retrieval / actions)
 | `svm-filter-service` | 8001 | 开发诊断用途映射宿主 `8001` |
 | `central-edge-model-service` | 8090 | 校内私网共享分类模型服务，开发诊断映射宿主 `8090` |
 
+`central-edge-model-service` 适配器相关变量：
+
+| 变量 | 默认值 | 说明 |
+|------|------|------|
+| `ENABLE_ADAPTERS` | `false` | 启用 vLLM LoRA 运行时 |
+| `DEFAULT_ADAPTER` | 空 | 默认转发到的 adapter 名称 |
+| `DEFAULT_ADAPTER_PATH` | 空 | 默认 adapter 的容器内路径 |
+| `VLLM_MAX_LORA_RANK` | `32` | vLLM LoRA rank 上限 |
+
 说明：
 
 - 单机演示可直接暴露以上端口。
@@ -87,7 +96,7 @@ central-agent -> edge-agent   (central-to-edge context retrieval / actions)
 | `CLASSIFICATION_MODEL_NAME` | `qwen3.5-0.8b` | 基础模型标识 |
 | `CLASSIFICATION_API_KEY` | 空 | 共享模型服务可选鉴权 |
 | `CLASSIFICATION_REQUEST_TIMEOUT_SECONDS` | `30` | 分类调用超时（秒） |
-| `CLASSIFICATION_ADAPTER_NAME` | 空 | future adapter 预留位，v1 默认关闭 |
+| `CLASSIFICATION_ADAPTER_NAME` | 空 | 如 central-edge-model-service 启用默认 adapter，可显式指定 adapter 名称 |
 | `CENTRAL_AGENT_URL` | `http://central-agent:8003` | 上报 `POST /api/v1/events`（空则跳过自动上报） |
 | `CENTRAL_AGENT_TIMEOUT_SECONDS` | `5` | 上报超时（秒） |
 | `EDGE_ID` | `edge1` | 边缘节点 ID |

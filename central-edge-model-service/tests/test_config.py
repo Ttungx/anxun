@@ -16,6 +16,8 @@ from app.config import Settings
 def test_settings_disable_adapters_by_default(monkeypatch):
     monkeypatch.delenv("ENABLE_ADAPTERS", raising=False)
     monkeypatch.delenv("DEFAULT_ADAPTER", raising=False)
+    monkeypatch.delenv("DEFAULT_ADAPTER_PATH", raising=False)
+    monkeypatch.delenv("VLLM_MAX_LORA_RANK", raising=False)
     monkeypatch.delenv("MODEL_PATH", raising=False)
     monkeypatch.delenv("MODEL_NAME", raising=False)
 
@@ -23,6 +25,8 @@ def test_settings_disable_adapters_by_default(monkeypatch):
 
     assert settings.enable_adapters is False
     assert settings.default_adapter == ""
+    assert settings.default_adapter_path == ""
+    assert settings.vllm_max_lora_rank == 32
     assert settings.model_path == "/models/qwen3.5-0.8b"
     assert settings.model_name == "qwen3.5-0.8b"
 
@@ -33,6 +37,8 @@ def test_settings_proxy_runtime_defaults_contract_exact(monkeypatch):
     monkeypatch.delenv("VLLM_GPU_MEMORY_UTILIZATION", raising=False)
     monkeypatch.delenv("ENABLE_ADAPTERS", raising=False)
     monkeypatch.delenv("DEFAULT_ADAPTER", raising=False)
+    monkeypatch.delenv("DEFAULT_ADAPTER_PATH", raising=False)
+    monkeypatch.delenv("VLLM_MAX_LORA_RANK", raising=False)
     monkeypatch.delenv("MODEL_PATH", raising=False)
     monkeypatch.delenv("MODEL_NAME", raising=False)
 
@@ -41,7 +47,9 @@ def test_settings_proxy_runtime_defaults_contract_exact(monkeypatch):
     assert settings.vllm_base_url == "http://127.0.0.1:8000"
     assert settings.upstream_timeout_seconds == 60.0
     assert settings.vllm_gpu_memory_utilization == 0.8
+    assert settings.vllm_max_lora_rank == 32
     assert settings.model_path == "/models/qwen3.5-0.8b"
     assert settings.model_name == "qwen3.5-0.8b"
     assert settings.enable_adapters is False
     assert settings.default_adapter == ""
+    assert settings.default_adapter_path == ""

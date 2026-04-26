@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     upstream_timeout_seconds: float = Field(default=60.0, alias="UPSTREAM_TIMEOUT_SECONDS")
     enable_adapters: bool = Field(default=False, alias="ENABLE_ADAPTERS")
     default_adapter: str = Field(default="", alias="DEFAULT_ADAPTER")
+    default_adapter_path: str = Field(default="", alias="DEFAULT_ADAPTER_PATH")
+    vllm_max_lora_rank: int = Field(default=32, alias="VLLM_MAX_LORA_RANK")
 
     model_config = SettingsConfigDict(populate_by_name=True)
 
