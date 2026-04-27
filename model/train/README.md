@@ -20,6 +20,7 @@
 2. [docs/trafficllm-reference.md](docs/trafficllm-reference.md)
 3. [docs/project-adaptation-reference.md](docs/project-adaptation-reference.md)
 4. [docs/local-training-validation-gate.md](docs/local-training-validation-gate.md)
+5. [docs/cloud-full-training-runbook.md](docs/cloud-full-training-runbook.md)
 
 ## 目录现状
 
