@@ -9,7 +9,7 @@ WORKSPACE = Path("model/train/edge_trafficllm_vllm").resolve()
 if str(WORKSPACE) not in sys.path:
     sys.path.insert(0, str(WORKSPACE))
 
-from dataset_utils import build_training_record, load_plan, map_label, load_records
+from dataset_utils import build_training_record, extract_runtime_metadata, load_plan, map_label, load_records
 
 
 def test_load_records_supports_jsonl(tmp_path):
@@ -59,3 +59,79 @@ def test_build_training_record_emits_valid_contract_json():
     assert payload["confidence"] == 0.9
     assert payload["rationale"] == "ustc-tfc-2016 mapped to Malware"
     assert payload["evidence_signals"] == ["source_dataset=ustc-tfc-2016"]
+
+
+def test_build_training_record_adds_runtime_metadata_for_packet_style_instruction():
+    instruction = (
+        "Classify packet trace\n"
+        "<packet>: ip.src: 10.0.0.1, ip.dst: 10.0.0.2, tcp.srcport: 12345, tcp.dstport: 445"
+    )
+    record = build_training_record(
+        dataset_name="ustc-tfc-2016",
+        raw_record={"instruction": instruction, "output": "Geodo"},
+        mapped_label="Malware",
+    )
+
+    assert record["flow_text"] == (
+        "ip.src: 10.0.0.1, ip.dst: 10.0.0.2, tcp.srcport: 12345, tcp.dstport: 445"
+    )
+    assert record["five_tuple"] == {
+        "src_ip": "10.0.0.1",
+        "dst_ip": "10.0.0.2",
+        "src_port": 12345,
+        "dst_port": 445,
+        "protocol": "TCP",
+    }
+    assert record["flow"] == {
+        "five_tuple": record["five_tuple"],
+        "flow_metadata": {"packet_count": 1},
+    }
+
+
+def test_build_training_record_skips_runtime_metadata_for_non_packet_instruction():
+    record = build_training_record(
+        dataset_name="csic-2010",
+        raw_record={
+            "instruction": "Classify the HTTP request",
+            "input": "GET /tienda1/publico/anadir.jsp?id=2 HTTP/1.1",
+            "output": "malicious",
+        },
+        mapped_label="Exploit",
+    )
+
+    assert "flow_text" not in record
+    assert "five_tuple" not in record
+    assert "flow" not in record
+
+
+def test_extract_runtime_metadata_preserves_existing_metadata_without_derivation():
+    guardrail_flow = {
+        "five_tuple": {"dst_port": 445},
+        "flow_metadata": {"packet_count": 3},
+    }
+    record = {
+        "instruction": "ignore me",
+        "flow_text": "<pck>cafebabe",
+        "five_tuple": {
+            "src_ip": "10.0.0.1",
+            "dst_ip": "10.0.0.2",
+            "src_port": 12345,
+            "dst_port": 445,
+            "protocol": "TCP",
+        },
+        "guardrail_flow": guardrail_flow,
+        "svm_confidence": 0.92,
+    }
+
+    assert extract_runtime_metadata(record) == {
+        "flow_text": "<pck>cafebabe",
+        "five_tuple": {
+            "src_ip": "10.0.0.1",
+            "dst_ip": "10.0.0.2",
+            "src_port": 12345,
+            "dst_port": 445,
+            "protocol": "TCP",
+        },
+        "guardrail_flow": guardrail_flow,
+        "svm_confidence": 0.92,
+    }

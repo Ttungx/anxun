@@ -1,3 +1,6 @@
+import os
+import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -33,6 +36,7 @@ def test_settings_disable_adapters_by_default(monkeypatch):
 
 def test_settings_proxy_runtime_defaults_contract_exact(monkeypatch):
     monkeypatch.delenv("UPSTREAM_TIMEOUT_SECONDS", raising=False)
+    monkeypatch.delenv("UPSTREAM_TRUST_ENV", raising=False)
     monkeypatch.delenv("VLLM_BASE_URL", raising=False)
     monkeypatch.delenv("VLLM_GPU_MEMORY_UTILIZATION", raising=False)
     monkeypatch.delenv("ENABLE_ADAPTERS", raising=False)
@@ -46,6 +50,7 @@ def test_settings_proxy_runtime_defaults_contract_exact(monkeypatch):
 
     assert settings.vllm_base_url == "http://127.0.0.1:8000"
     assert settings.upstream_timeout_seconds == 60.0
+    assert settings.upstream_trust_env is False
     assert settings.vllm_gpu_memory_utilization == 0.8
     assert settings.vllm_max_lora_rank == 32
     assert settings.model_path == "/models/qwen3.5-0.8b"
@@ -67,3 +72,54 @@ def test_settings_support_default_adapter_path(monkeypatch):
     assert settings.default_adapter == "edge-traffic-v1"
     assert settings.default_adapter_path == "/models/adapter/edge-traffic-v1"
     assert settings.vllm_max_lora_rank == 32
+
+
+def test_settings_support_local_smoke_runtime_overrides(monkeypatch):
+    monkeypatch.setenv("UPSTREAM_TRUST_ENV", "true")
+
+    settings = Settings()
+
+    assert settings.upstream_trust_env is True
+
+
+def test_start_script_emits_opt_in_local_smoke_runtime_flags(tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    vllm_args_path = tmp_path / "vllm-args.txt"
+    uvicorn_args_path = tmp_path / "uvicorn-args.txt"
+
+    for script_name, output_path in (
+        ("vllm", vllm_args_path),
+        ("uvicorn", uvicorn_args_path),
+    ):
+        script_path = bin_dir / script_name
+        script_path.write_text(
+            "#!/bin/sh\n"
+            f"printf '%s\\n' \"$@\" > {output_path}\n",
+            encoding="utf-8",
+        )
+        script_path.chmod(script_path.stat().st_mode | stat.S_IEXEC)
+
+    env = os.environ.copy()
+    env.update(
+        {
+            "PATH": f"{bin_dir}:{env['PATH']}",
+            "VLLM_MAX_MODEL_LEN": "1024",
+            "VLLM_ENFORCE_EAGER": "True",
+        }
+    )
+
+    subprocess.run(
+        ["sh", str(SERVICE_DIR / "start.sh")],
+        check=True,
+        cwd=SERVICE_DIR,
+        env=env,
+    )
+
+    vllm_args = vllm_args_path.read_text(encoding="utf-8").splitlines()
+    uvicorn_args = uvicorn_args_path.read_text(encoding="utf-8").splitlines()
+
+    assert "--max-model-len" in vllm_args
+    assert "1024" in vllm_args
+    assert "--enforce-eager" in vllm_args
+    assert uvicorn_args[:3] == ["app.main:app", "--host", "0.0.0.0"]
