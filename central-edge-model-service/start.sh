@@ -7,6 +7,8 @@ MODEL_PATH="${MODEL_PATH:-/models/qwen3.5-0.8b}"
 MODEL_NAME="${MODEL_NAME:-qwen3.5-0.8b}"
 VLLM_BASE_URL="${VLLM_BASE_URL:-http://${VLLM_HOST}:${VLLM_PORT}}"
 VLLM_GPU_MEMORY_UTILIZATION="${VLLM_GPU_MEMORY_UTILIZATION:-0.8}"
+VLLM_MAX_MODEL_LEN="${VLLM_MAX_MODEL_LEN:-}"
+VLLM_ENFORCE_EAGER="${VLLM_ENFORCE_EAGER:-}"
 ENABLE_ADAPTERS="${ENABLE_ADAPTERS:-false}"
 DEFAULT_ADAPTER="${DEFAULT_ADAPTER:-}"
 DEFAULT_ADAPTER_PATH="${DEFAULT_ADAPTER_PATH:-}"
@@ -16,12 +18,31 @@ PORT="${PORT:-8090}"
 
 export VLLM_BASE_URL
 
+is_truthy() {
+  case "$1" in
+    true|TRUE|True|1|yes|YES|Yes|on|ON|On)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
 set -- \
   vllm serve "${MODEL_PATH}" \
   --host "${VLLM_HOST}" \
   --port "${VLLM_PORT}" \
   --gpu-memory-utilization "${VLLM_GPU_MEMORY_UTILIZATION}" \
   --served-model-name "${MODEL_NAME}"
+
+if [ -n "${VLLM_MAX_MODEL_LEN}" ]; then
+  set -- "$@" --max-model-len "${VLLM_MAX_MODEL_LEN}"
+fi
+
+if is_truthy "${VLLM_ENFORCE_EAGER}"; then
+  set -- "$@" --enforce-eager
+fi
 
 if [ "${ENABLE_ADAPTERS}" = "true" ]; then
   set -- "$@" --enable-lora --max-lora-rank "${VLLM_MAX_LORA_RANK}"

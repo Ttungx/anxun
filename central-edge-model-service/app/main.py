@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import ssl
 from json import JSONDecodeError
 from typing import Any
 
@@ -29,8 +31,23 @@ def _verify_api_key(settings: Settings, authorization: str | None) -> None:
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
+def _build_upstream_verify() -> bool | ssl.SSLContext:
+    ssl_cert_file = os.getenv("SSL_CERT_FILE") or None
+    ssl_cert_dir = os.getenv("SSL_CERT_DIR") or None
+    if ssl_cert_file or ssl_cert_dir:
+        return ssl.create_default_context(
+            cafile=ssl_cert_file,
+            capath=ssl_cert_dir,
+        )
+    return True
+
+
 async def _post_to_vllm(payload: dict[str, Any]) -> dict[str, Any]:
-    async with httpx.AsyncClient(timeout=settings.upstream_timeout_seconds) as client:
+    async with httpx.AsyncClient(
+        timeout=settings.upstream_timeout_seconds,
+        trust_env=settings.upstream_trust_env,
+        verify=_build_upstream_verify(),
+    ) as client:
         response = await client.post(
             f"{settings.vllm_base_url.rstrip('/')}/v1/chat/completions",
             json=payload,
@@ -43,7 +60,11 @@ async def _post_to_vllm(payload: dict[str, Any]) -> dict[str, Any]:
 async def _is_vllm_ready() -> bool:
     timeout_seconds = min(settings.upstream_timeout_seconds, 5.0)
     try:
-        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+        async with httpx.AsyncClient(
+            timeout=timeout_seconds,
+            trust_env=settings.upstream_trust_env,
+            verify=_build_upstream_verify(),
+        ) as client:
             response = await client.get(f"{settings.vllm_base_url.rstrip('/')}/health")
             response.raise_for_status()
     except httpx.HTTPError:

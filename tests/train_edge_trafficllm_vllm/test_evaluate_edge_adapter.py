@@ -34,6 +34,7 @@ def _write_eval_file(tmp_path: Path, rows: list[dict]) -> Path:
 def test_main_uses_runtime_contract_prompt_and_runtime_client(tmp_path: Path, monkeypatch):
     module = _reload_module()
     monkeypatch.setenv("MAX_TOKEN_LENGTH", "777")
+    monkeypatch.setenv("CLASSIFICATION_API_KEY", "runtime-secret")
     eval_file = _write_eval_file(
         tmp_path,
         [
@@ -155,6 +156,7 @@ def test_main_uses_runtime_contract_prompt_and_runtime_client(tmp_path: Path, mo
     assert calls["classify"]["user_prompt"] == "runtime-contract-prompt"
     assert calls["classify"]["max_tokens"] == 96
     assert calls["classify"]["system_prompt"]
+    assert calls["client_init"]["api_key"] == "runtime-secret"
     assert calls["parse_input"] == '{"label":"Malware","confidence":0.98,"rationale":"ok","evidence_signals":["dst_port_445"]}'
 
 
@@ -432,6 +434,153 @@ def test_main_uses_flow_metadata_when_guardrail_flow_is_missing(tmp_path: Path, 
                 "evidence_signals": [],
             },
             "svm_confidence": 0.91,
+            "policy_type": "FakeGuardrailPolicy",
+        }
+    ]
+
+
+def test_main_derives_runtime_metadata_for_legacy_packet_eval_rows(tmp_path: Path, monkeypatch):
+    module = _reload_module()
+    eval_file = _write_eval_file(
+        tmp_path,
+        [
+            {
+                "instruction": (
+                    "Classify packet trace\n"
+                    "<packet>: ip.src: 10.0.0.1, ip.dst: 10.0.0.2, "
+                    "tcp.srcport: 12345, tcp.dstport: 445"
+                ),
+                "output": json.dumps({"label": "Suspicious"}),
+            }
+        ],
+    )
+    report_file = tmp_path / "report.json"
+    calls: dict[str, object] = {"guardrail_calls": []}
+
+    class RawHttpxClient:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("raw httpx client path should not be used")
+
+    class FakeTokenizer:
+        def __init__(self, max_token_length):
+            calls["tokenizer_init"] = max_token_length
+
+        def tokenize_flow(self, flow_text, five_tuple):
+            calls["tokenize_flow"] = (flow_text, five_tuple)
+            return "runtime-contract-prompt", 42, False
+
+        def parse_llm_response(self, response):
+            assert response == "needs-derived-guardrail"
+            return {
+                "final_label": "Normal",
+                "parse_status": "ok",
+                "guardrail_candidate": True,
+                "llm_raw_label": "Normal",
+                "llm_confidence": 0.35,
+                "final_reason": "guardrail me",
+                "evidence_signals": ["dst_port_445"],
+            }
+
+    class FakeModelClient:
+        def __init__(self, *, base_url, model_name, api_key=None, timeout_seconds=30.0, http_client=None):
+            calls["client_init"] = {
+                "base_url": base_url,
+                "model_name": model_name,
+            }
+
+        async def classify(self, *, system_prompt, user_prompt, adapter_name, max_tokens):
+            calls["classify"] = {
+                "system_prompt": system_prompt,
+                "user_prompt": user_prompt,
+                "adapter_name": adapter_name,
+                "max_tokens": max_tokens,
+            }
+            return "needs-derived-guardrail"
+
+    class FakeGuardrailPolicy:
+        @classmethod
+        def from_env(cls):
+            calls["guardrail_policy_from_env"] = True
+            return cls()
+
+    def fake_apply_guardrails(*, flow, classification, svm_confidence=None, policy=None):
+        calls["guardrail_calls"].append(
+            {
+                "flow": flow,
+                "classification": classification,
+                "svm_confidence": svm_confidence,
+                "policy_type": type(policy).__name__ if policy is not None else None,
+            }
+        )
+        adjusted = dict(classification)
+        adjusted["final_label"] = "Suspicious"
+        adjusted["guardrail_adjusted"] = True
+        adjusted["final_reason"] = "overruled_by_guardrail: derived_packet_contract"
+        return adjusted
+
+    monkeypatch.setattr(module.httpx, "Client", RawHttpxClient)
+    monkeypatch.setattr(module, "TrafficTokenizer", FakeTokenizer, raising=False)
+    monkeypatch.setattr(module, "OpenAICompatibleModelClient", FakeModelClient, raising=False)
+    monkeypatch.setattr(module, "GuardrailPolicy", FakeGuardrailPolicy, raising=False)
+    monkeypatch.setattr(module, "apply_guardrails", fake_apply_guardrails, raising=False)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "evaluate_edge_adapter.py",
+            "--eval-file",
+            str(eval_file),
+            "--base-url",
+            "http://127.0.0.1:8090",
+            "--model",
+            "edge-traffic-v1",
+            "--report-file",
+            str(report_file),
+        ],
+    )
+
+    module.main()
+
+    report = json.loads(report_file.read_text(encoding="utf-8"))
+    assert report["total"] == 1
+    assert report["accuracy"] == 1.0
+    assert report["contract_ok_rate"] == 1.0
+    assert report["prompt_mode_counts"] == {"runtime_contract": 1}
+    assert report["guardrail_adjusted_count"] == 1
+    assert calls["guardrail_policy_from_env"] is True
+    assert calls["classify"]["user_prompt"] == "runtime-contract-prompt"
+    assert calls["tokenize_flow"] == (
+        "ip.src: 10.0.0.1, ip.dst: 10.0.0.2, tcp.srcport: 12345, tcp.dstport: 445",
+        {
+            "src_ip": "10.0.0.1",
+            "dst_ip": "10.0.0.2",
+            "src_port": 12345,
+            "dst_port": 445,
+            "protocol": "TCP",
+        },
+    )
+    assert calls["guardrail_calls"] == [
+        {
+            "flow": {
+                "five_tuple": {
+                    "src_ip": "10.0.0.1",
+                    "dst_ip": "10.0.0.2",
+                    "src_port": 12345,
+                    "dst_port": 445,
+                    "protocol": "TCP",
+                },
+                "flow_metadata": {"packet_count": 1},
+            },
+            "classification": {
+                "final_label": "Normal",
+                "parse_status": "ok",
+                "guardrail_candidate": True,
+                "llm_raw_label": "Normal",
+                "llm_confidence": 0.35,
+                "final_reason": "guardrail me",
+                "evidence_signals": ["dst_port_445"],
+            },
+            "svm_confidence": None,
             "policy_type": "FakeGuardrailPolicy",
         }
     ]

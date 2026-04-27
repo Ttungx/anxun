@@ -17,6 +17,7 @@ for path in (REPO_ROOT, EDGE_AGENT_ROOT):
         sys.path.insert(0, str(path))
 
 from model.train.edge_trafficllm_vllm.evaluation_utils import score_predictions
+from model.train.edge_trafficllm_vllm.dataset_utils import extract_runtime_metadata
 
 SYSTEM_PROMPT = "You are a network traffic classifier. Return JSON only."
 DEFAULT_MAX_TOKEN_LENGTH = 690
@@ -105,6 +106,7 @@ async def _evaluate_rows(*, rows: list[dict], base_url: str, model: str) -> dict
     model_client = model_client_cls(
         base_url=base_url,
         model_name=model,
+        api_key=os.environ.get("CLASSIFICATION_API_KEY", "").strip() or None,
         timeout_seconds=60.0,
     )
 
@@ -112,7 +114,10 @@ async def _evaluate_rows(*, rows: list[dict], base_url: str, model: str) -> dict
         gold = json.loads(row["output"])
         expected.append(str(gold["label"]))
 
-        prompt_mode, user_prompt = _build_runtime_prompt(tokenizer, row)
+        runtime_metadata = extract_runtime_metadata(row)
+        runtime_row = {**row, **runtime_metadata} if runtime_metadata else row
+
+        prompt_mode, user_prompt = _build_runtime_prompt(tokenizer, runtime_row)
         prompt_modes.append(prompt_mode)
         content = await model_client.classify(
             system_prompt=SYSTEM_PROMPT,
@@ -127,7 +132,7 @@ async def _evaluate_rows(*, rows: list[dict], base_url: str, model: str) -> dict
         contract_ok.append(parse_status == "ok")
 
         final_classification = _maybe_apply_guardrails(
-            row=row,
+            row=runtime_row,
             classification=classification,
             policy=guardrail_policy,
             guardrail_func=guardrail_func,

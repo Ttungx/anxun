@@ -1,4 +1,5 @@
 import asyncio
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -49,6 +50,70 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "ok")
         self.assertTrue(response.json()["upstream_ready"])
+
+    def test_post_to_vllm_disables_ambient_proxy_env_by_default(self):
+        request = httpx.Request("POST", "http://127.0.0.1:8000/v1/chat/completions")
+        response = httpx.Response(200, request=request, json={"ok": True})
+        client = AsyncMock()
+        client.post.return_value = response
+        context_manager = AsyncMock()
+        context_manager.__aenter__.return_value = client
+
+        with (
+            patch.object(main.settings, "upstream_trust_env", False),
+            patch.object(main.httpx, "AsyncClient", return_value=context_manager) as mocked_client,
+        ):
+            result = asyncio.run(main._post_to_vllm({"model": "qwen3.5-0.8b"}))
+
+        self.assertEqual(result, {"ok": True})
+        mocked_client.assert_called_once_with(
+            timeout=main.settings.upstream_timeout_seconds,
+            trust_env=False,
+            verify=True,
+        )
+
+    def test_is_vllm_ready_disables_ambient_proxy_env_by_default(self):
+        request = httpx.Request("GET", "http://127.0.0.1:8000/health")
+        response = httpx.Response(200, request=request)
+        client = AsyncMock()
+        client.get.return_value = response
+        context_manager = AsyncMock()
+        context_manager.__aenter__.return_value = client
+
+        with (
+            patch.object(main.settings, "upstream_trust_env", False),
+            patch.object(main.httpx, "AsyncClient", return_value=context_manager) as mocked_client,
+        ):
+            ready = asyncio.run(main._is_vllm_ready())
+
+        self.assertTrue(ready)
+        mocked_client.assert_called_once_with(
+            timeout=min(main.settings.upstream_timeout_seconds, 5.0),
+            trust_env=False,
+            verify=True,
+        )
+
+    def test_build_upstream_verify_uses_ssl_cert_env_without_trusting_proxy_env(self):
+        verify_context = object()
+
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "SSL_CERT_FILE": "/tmp/local-smoke-ca.pem",
+                    "SSL_CERT_DIR": "/tmp/local-smoke-ca.d",
+                },
+                clear=False,
+            ),
+            patch("ssl.create_default_context", return_value=verify_context) as mocked_context,
+        ):
+            verify = main._build_upstream_verify()
+
+        self.assertIs(verify, verify_context)
+        mocked_context.assert_called_once_with(
+            cafile="/tmp/local-smoke-ca.pem",
+            capath="/tmp/local-smoke-ca.d",
+        )
 
     def test_health_reports_starting_when_upstream_is_not_ready(self):
         with patch.object(main, "_is_vllm_ready", AsyncMock(return_value=False)):
