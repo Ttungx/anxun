@@ -249,6 +249,7 @@ deactivate
 - 当前可信依赖文件是 `/mnt/workspace/tanwei/model/train/new_tun/requirements.txt`
 - 旧文档里出现的 `requirements-colab.txt` 不要作为这条链路的安装入口
 - `torch` 不在这个 requirements 文件里，直接复用 ModelScope 镜像自带的 `torch 2.9.1+cu128`
+- `pydantic` 会显式安装到 `>=2.12,<3`，这是为了不破坏镜像里自带的 `vllm`
 - `--upgrade-strategy only-if-needed` 是故意加的，目的是降低 `--system-site-packages` 环境里把基础镜像依赖整体顶翻的概率
 
 ### 8.1 记录训练环境版本
