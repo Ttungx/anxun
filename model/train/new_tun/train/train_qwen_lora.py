@@ -510,6 +510,50 @@ def build_trainer_init_kwargs(
     return kwargs
 
 
+def build_data_collator(tokenizer: Any) -> Any:
+    import torch
+
+    pad_token_id = tokenizer.pad_token_id
+    if pad_token_id is None:
+        raise ValueError("Tokenizer must define pad_token_id before building the data collator.")
+
+    def collate_fn(features: list[dict[str, Any]]) -> dict[str, Any]:
+        if not features:
+            return {}
+
+        max_length = max(len(feature["input_ids"]) for feature in features)
+
+        input_ids: list[list[int]] = []
+        attention_mask: list[list[int]] = []
+        labels: list[list[int]] = []
+
+        for feature in features:
+            row_input_ids = list(feature["input_ids"])
+            row_attention_mask = list(feature["attention_mask"])
+            row_labels = list(feature["labels"])
+
+            pad_width = max_length - len(row_input_ids)
+            if pad_width < 0:
+                raise ValueError("Encountered a feature longer than the computed batch max length.")
+
+            if tokenizer.padding_side == "left":
+                input_ids.append(([pad_token_id] * pad_width) + row_input_ids)
+                attention_mask.append(([0] * pad_width) + row_attention_mask)
+                labels.append(([-100] * pad_width) + row_labels)
+            else:
+                input_ids.append(row_input_ids + ([pad_token_id] * pad_width))
+                attention_mask.append(row_attention_mask + ([0] * pad_width))
+                labels.append(row_labels + ([-100] * pad_width))
+
+        return {
+            "input_ids": torch.tensor(input_ids, dtype=torch.long),
+            "attention_mask": torch.tensor(attention_mask, dtype=torch.long),
+            "labels": torch.tensor(labels, dtype=torch.long),
+        }
+
+    return collate_fn
+
+
 def _iter_target_module_names(model: Any) -> list[str]:
     import torch
 
@@ -696,6 +740,7 @@ def main() -> None:
             "args": training_args,
             "train_dataset": train_dataset,
             "eval_dataset": eval_dataset,
+            "data_collator": build_data_collator(tokenizer),
         },
         tokenizer=tokenizer,
         accepted_params=set(inspect.signature(Trainer.__init__).parameters),

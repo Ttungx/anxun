@@ -160,3 +160,33 @@ def test_build_dataset_rebuilds_after_corrupt_cache(tmp_path: Path, monkeypatch)
     assert len(dataset) == 1
     assert stats["cache_hit"] is False
     assert (cache_dir / "rows.json").is_file()
+
+
+def test_build_data_collator_pads_variable_length_labels():
+    module = _load_module()
+    tokenizer = FakeTokenizer()
+    tokenizer.pad_token_id = 0
+    tokenizer.padding_side = "left"
+    collator = module.build_data_collator(tokenizer)
+
+    batch = collator(
+        [
+            {
+                "input_ids": [11, 12, 13],
+                "attention_mask": [1, 1, 1],
+                "labels": [-100, 12, 13],
+            },
+            {
+                "input_ids": [21, 22],
+                "attention_mask": [1, 1],
+                "labels": [-100, 22],
+            },
+        ]
+    )
+
+    assert tuple(batch["input_ids"].shape) == (2, 3)
+    assert tuple(batch["attention_mask"].shape) == (2, 3)
+    assert tuple(batch["labels"].shape) == (2, 3)
+    assert batch["input_ids"].tolist()[1] == [0, 21, 22]
+    assert batch["attention_mask"].tolist()[1] == [0, 1, 1]
+    assert batch["labels"].tolist()[1] == [-100, -100, 22]
