@@ -1,132 +1,331 @@
-# 上云全量训练完整指南
+# 上云全量训练完整操作手册
 
-本文档回答一个具体问题：当 `local_smoke` 和 `local_small` 都已经通过后，如何把同一条训练链路放到云端执行 `modelscope_full` 全量训练，并保留足够证据支撑上线判断。
+本文档固定按你当前云端机器来写：
 
-先写结论：
+- 仓库代码目录：`/mnt/workspace/tanwei`
+- 操作系统：Ubuntu 22.04
+- CUDA：12.8.1
+- Python：3.11
+- Torch：2.9.1
+- 镜像标签：`1.35.0`
 
-- 这不是第一轮验证文档，而是本地放行后的下一步。
-- 云端全量训练使用 `model/train/edge_trafficllm_vllm/configs/modelscope_full.json`。
-- 云端环境必须按真实训练加载路径直接支持 `qwen3_5`，不能再依赖已经删除的本地临时 `PYTHONPATH` overlay。
-- 训练是否值得继续投入，以证据和服务接入结果为准，不以“任务跑起来了”作为放行依据。
+目标是只靠这一份文档完成整条闭环：
 
-## 1. 进入本指南前的前提
+1. 检查训练机
+2. 准备仓库代码和本地大资产
+3. 创建训练 / 评估 / 服务环境
+4. 检查 `qwen3_5` 兼容性
+5. 生成 `modelscope_full` 数据
+6. 启动全量训练
+7. 生成离线评估报告
+8. 启动 `central-edge-model-service` 加载 adapter
+9. 发请求验证 JSON contract
+10. 留存全部证据，做 Go / No-Go
 
-只有下面条件同时成立，才进入本 runbook：
+## 0. 先把边界说清楚
 
-- `local_smoke` 已通过，证明链路通。
-- `local_small` 已通过，证明趋势不是偶然样本。
-- 本地已经完成至少一轮：
-  - 数据准备
-  - adapter 训练
-  - 离线评估
-  - `central-edge-model-service` adapter 接入验证
-- 本地证据已经留档，满足 [local-training-validation-gate.md](local-training-validation-gate.md) 的要求。
+当前仓库里真正受 git 管理的是：
 
-如果上述任一条件不成立，不建议直接切到云端全量训练。
+- `model/train/docs/**`
+- `model/train/edge_trafficllm_vllm/**` 的脚本和配置
+- `model/train/new_tun/**` 的训练代码
 
-## 2. 本次全量训练到底跑什么
+下面这些**不是仓库自带内容**，因为 `.gitignore` 明确把它们当成大资产或本地产物处理：
 
-本次云端 profile 是：
-
-- `model/train/edge_trafficllm_vllm/configs/modelscope_full.json`
-
-当前配置含义很直接：
-
-- `profile = modelscope_full`
-- `train_per_label = -1`
-- `eval_per_label = -1`
-- 数据集范围包含：
-  - `ustc-tfc-2016`
-  - `iscx-botnet-2014`
-  - `dohbrw-2020`
-  - `csic-2010`
-  - `dapt-2020`
-  - `app53-2023`
-
-这表示：
-
-- 相比已经放行过的 `local_small`，关键变化不是数据集集合，而是抽样上限从 `train_per_label = 128`、`eval_per_label = 32` 放大为 `-1 / -1`。
-- 不再按 `local_smoke` / `local_small` 的固定样本数抽样。
-- 只要 `prepare_edge_dataset.py` 能读取到标签映射后的样本，就会把该 profile 中可用样本全部纳入。
-- 相比 `local_smoke`，这里额外把 `app53-2023` 也纳入全量训练。
-
-当前第一阶段标签目标仍然是：
-
-- `Malware`
-- `Exploit`
-- `C2`
-- `Suspicious`
-- `Normal`
-
-不要把云端全量训练理解成“扩大标签空间”；它只是把已经在本地放行过的同一任务，放到更大的数据规模上执行。
-
-## 3. 依赖前置
-
-### 3.1 必须满足的资产
-
-云端训练环境必须能访问下面资产：
-
-- `model/train/TrafficLLM_Datasets/`
-- `model/train/qwen3.5-0.8b/`
+- `model/train/TrafficLLM_Datasets`
+- `model/train/qwen3.5-0.8b`
 - `model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke`
-- 当前仓库里的 `model/train/edge_trafficllm_vllm/`
-- 当前仓库里的 `model/train/new_tun/`
+- `model/train/edge_trafficllm_vllm/data/*`
+- `model/train/edge_trafficllm_vllm/artifacts/*`
+- `model/train/edge_trafficllm_vllm/reports/*`
 
-如果云端挂载路径与本地不同，可以改命令参数，但不要改动训练脚本逻辑。
+所以本文档不再假定这些东西已经在仓库里。  
+它们都必须由你在云端机器上**手工准备**。
 
-### 3.2 必须满足的 Python 依赖
+## 1. 最终成功标准
 
-最少需要：
+只有下面条件同时满足，这轮全量训练才算完成：
 
-- `torch`
-- `transformers`
-- `peft`
-- `datasets`
-- `trl`
+- `modelscope_full` 数据准备成功
+- 全量训练真实产出 adapter
+- 离线评估报告落盘
+- `central-edge-model-service` 成功加载 adapter
+- 服务返回的内容是合法 JSON，并满足：
+  - `label`
+  - `confidence`
+  - `rationale`
+  - `evidence_signals`
+- 证据目录完整，后续可以复盘环境、命令、日志和产物
 
-这里最关键的是 `transformers`。
+## 2. 当前这轮训练到底会用哪些数据
 
-当前基座模型 `model/train/qwen3.5-0.8b/config.json` 明确声明：
+当前不会把 `model/train/TrafficLLM_Datasets` 下所有数据集都并进来。  
+这轮实际使用的是 [modelscope_full.json](/root/anxun/model/train/edge_trafficllm_vllm/configs/modelscope_full.json) 中声明的 6 个数据集：
 
-- `model_type = qwen3_5`
-- `architectures = ["Qwen3_5ForConditionalGeneration"]`
+- `ustc-tfc-2016`
+- `iscx-botnet-2014`
+- `dohbrw-2020`
+- `csic-2010`
+- `dapt-2020`
+- `app53-2023`
 
-因此云端镜像必须满足：
+原因：
 
-- `transformers` 能识别 `qwen3_5`
-- `AutoConfig.from_pretrained(..., trust_remote_code=True)` 可成功
-- `AutoTokenizer.from_pretrained(..., trust_remote_code=True)` 可成功
-- 真实训练入口会先尝试 `AutoModelForImageTextToText.from_pretrained(..., trust_remote_code=True)`，失败后再 fallback 到 `AutoModelForCausalLM.from_pretrained(..., trust_remote_code=True)`，因此至少要有其中一条模型加载路径能成功
+- 当前训练链服务于第一阶段 5 类 contract 目标：
+  - `Malware`
+  - `Exploit`
+  - `C2`
+  - `Suspicious`
+  - `Normal`
+- `local_small` 和 `modelscope_full` 的数据集集合相同
+- 关键差异是抽样上限从 `128 / 32` 放大成 `-1 / -1`
+- `TrafficLLM_Datasets` 目录里其他原始任务数据还没有接进当前这条 5 类 contract 训练链
 
-不能再依赖已经删除的本地临时 `PYTHONPATH` overlay 去补模型类注册。云端环境必须按真实训练脚本的加载路径直接可用，否则这轮全量训练不应启动。
+## 3. 机器前提检查
 
-建议先做一次前置检查：
+先执行：
 
 ```bash
-rtk proxy python3 model/train/edge_trafficllm_vllm/scripts/check_local_smoke_prereqs.py \
-  --dataset-root /root/anxun/model/train/TrafficLLM_Datasets \
-  --base-model-path /root/anxun/model/train/qwen3.5-0.8b \
-  --stage1-adapter-path /root/anxun/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke
+set -euo pipefail
+
+whoami
+hostname
+pwd
+python3 --version
+nvidia-smi
 ```
 
-在云端路径不同的情况下，把上面 3 个路径替换成云端实际挂载路径。
+预期：
 
-如果要把检查补到和真实训练入口更一致，建议再执行一次最小模型加载验证：
+- `python3 --version` 显示 `3.11.x`
+- `nvidia-smi` 能看到 GPU
+
+如果这里不对，不要继续。
+
+## 4. 安装基础系统工具
 
 ```bash
-rtk proxy python3 - <<'PY'
-from transformers import AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer
+sudo apt-get update
+sudo apt-get install -y \
+  git \
+  curl \
+  jq \
+  tmux \
+  unzip \
+  rsync \
+  build-essential \
+  python3.11-venv
+```
 
-model_path = "/root/anxun/model/train/qwen3.5-0.8b"
+## 5. 固定目录约定
+
+本文后面所有命令都固定用这些绝对路径，不再让你先导出变量。
+
+### 5.1 仓库代码目录
+
+- `/mnt/workspace/tanwei`
+
+### 5.2 本地大资产目录
+
+这些目录**不在 git 里**，但脚本默认按这些位置找：
+
+- 数据集目录：`/mnt/workspace/tanwei/model/train/TrafficLLM_Datasets`
+- 基座模型目录：`/mnt/workspace/tanwei/model/train/qwen3.5-0.8b`
+- stage1 adapter 目录：`/mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke`
+
+### 5.3 运行产物目录
+
+- `modelscope_full` 数据目录：`/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full`
+- 全量训练 adapter 输出目录：`/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full`
+- 评估报告目录：`/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/reports`
+
+### 5.4 证据目录
+
+证据目录不再放到仓库里，统一放到仓库外：
+
+- `/mnt/workspace/train-evidence/modelscope_full_run_01`
+
+先创建：
+
+```bash
+mkdir -p /mnt/workspace/train-evidence/modelscope_full_run_01
+mkdir -p /mnt/workspace/tanwei/.venvs
+mkdir -p /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full
+mkdir -p /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full
+mkdir -p /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/reports
+```
+
+## 6. 确认仓库代码目录
+
+如果仓库已经在 `/mnt/workspace/tanwei`，执行：
+
+```bash
+cd /mnt/workspace/tanwei
+git status --short
+git rev-parse HEAD | tee /mnt/workspace/train-evidence/modelscope_full_run_01/git-commit.txt
+```
+
+如果 `/mnt/workspace/tanwei` 还不存在，先 clone：
+
+```bash
+git clone <你的仓库地址> /mnt/workspace/tanwei
+cd /mnt/workspace/tanwei
+git checkout main
+git pull --ff-only || true
+git rev-parse HEAD | tee /mnt/workspace/train-evidence/modelscope_full_run_01/git-commit.txt
+```
+
+## 7. 准备本地大资产
+
+这一步是关键。  
+你必须自己把下面 3 类大资产放到位，仓库不会帮你提供：
+
+1. `TrafficLLM_Datasets`
+2. `qwen3.5-0.8b`
+3. `qwen3.5-traffic-instruction-smoke`
+
+### 7.1 目标路径
+
+你最终必须得到：
+
+- `/mnt/workspace/tanwei/model/train/TrafficLLM_Datasets`
+- `/mnt/workspace/tanwei/model/train/qwen3.5-0.8b`
+- `/mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke`
+
+### 7.2 从其他机器 `rsync`
+
+```bash
+rsync -avP <source-host>:/path/to/TrafficLLM_Datasets /mnt/workspace/tanwei/model/train/
+rsync -avP <source-host>:/path/to/qwen3.5-0.8b /mnt/workspace/tanwei/model/train/
+mkdir -p /mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter
+rsync -avP <source-host>:/path/to/qwen3.5-traffic-instruction-smoke /mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter/
+```
+
+### 7.3 先上传 zip 再解压
+
+```bash
+mkdir -p /mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter
+
+unzip -q TrafficLLM_Datasets.zip -d /mnt/workspace/tanwei/model/train/
+unzip -q qwen3.5-0.8b.zip -d /mnt/workspace/tanwei/model/train/qwen3.5-0.8b
+unzip -q qwen3.5-traffic-instruction-smoke.zip -d /mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke
+```
+
+如果 zip 自带顶层目录，解压后要自己检查目录层级，不能多套一层壳。
+
+### 7.4 资产存在性检查
+
+```bash
+test -d /mnt/workspace/tanwei/model/train/TrafficLLM_Datasets
+test -d /mnt/workspace/tanwei/model/train/qwen3.5-0.8b
+test -d /mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke
+
+test -f /mnt/workspace/tanwei/model/train/qwen3.5-0.8b/config.json
+test -f /mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke/adapter_config.json
+
+find /mnt/workspace/tanwei/model/train/TrafficLLM_Datasets -maxdepth 2 -type d | sort | head -n 30
+ls -lh /mnt/workspace/tanwei/model/train/qwen3.5-0.8b | head
+ls -lh /mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke
+```
+
+如果这里失败，不要继续。
+
+## 8. 创建训练环境
+
+训练环境单独建一个 `venv`，并继承镜像里的 Torch/CUDA 栈：
+
+```bash
+python3 -m venv --system-site-packages /mnt/workspace/tanwei/.venvs/edge-train
+source /mnt/workspace/tanwei/.venvs/edge-train/bin/activate
+
+python -m pip install --upgrade pip setuptools wheel
+python -m pip install --upgrade-strategy only-if-needed -r /mnt/workspace/tanwei/model/train/new_tun/requirements.txt
+
+deactivate
+```
+
+说明：
+
+- 当前可信依赖文件是 `/mnt/workspace/tanwei/model/train/new_tun/requirements.txt`
+- 旧文档里出现的 `requirements-colab.txt` 不要作为这条链路的安装入口
+- `torch` 不在这个 requirements 文件里，直接复用 ModelScope 镜像自带的 `torch 2.9.1+cu128`
+- `--upgrade-strategy only-if-needed` 是故意加的，目的是降低 `--system-site-packages` 环境里把基础镜像依赖整体顶翻的概率
+
+### 8.1 记录训练环境版本
+
+```bash
+source /mnt/workspace/tanwei/.venvs/edge-train/bin/activate
+
+python --version | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train-python-version.txt
+python -m pip show torch | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train-pip-show-torch.txt
+python -m pip show transformers | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train-pip-show-transformers.txt
+python -m pip show peft | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train-pip-show-peft.txt
+python -m pip show datasets | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train-pip-show-datasets.txt
+python -m pip show trl | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train-pip-show-trl.txt
+nvidia-smi | tee /mnt/workspace/train-evidence/modelscope_full_run_01/nvidia-smi.txt
+
+deactivate
+```
+
+## 9. 训练前自检
+
+### 9.1 跑 prereq 脚本
+
+```bash
+source /mnt/workspace/tanwei/.venvs/edge-train/bin/activate
+cd /mnt/workspace/tanwei
+
+python model/train/edge_trafficllm_vllm/scripts/check_local_smoke_prereqs.py \
+  --dataset-root /mnt/workspace/tanwei/model/train/TrafficLLM_Datasets \
+  --base-model-path /mnt/workspace/tanwei/model/train/qwen3.5-0.8b \
+  --stage1-adapter-path /mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke \
+  | tee /mnt/workspace/train-evidence/modelscope_full_run_01/preflight.txt
+
+deactivate
+```
+
+如果输出里出现下面这种形式，说明路径是对的：
+
+- `dataset mirror /mnt/workspace/tanwei/model/train/TrafficLLM_Datasets`
+- `base model /mnt/workspace/tanwei/model/train/qwen3.5-0.8b`
+- `stage1 adapter /mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke`
+
+如果你看到的是 `.`，说明路径没传对。
+
+### 9.2 跑真实模型加载验证
+
+真实训练入口 [train_qwen_lora.py](/root/anxun/model/train/new_tun/train/train_qwen_lora.py) 会先尝试：
+
+- `AutoModelForImageTextToText.from_pretrained(...)`
+
+失败后才 fallback 到：
+
+- `AutoModelForCausalLM.from_pretrained(...)`
+
+所以这里必须按真实训练路径再测一次：
+
+```bash
+source /mnt/workspace/tanwei/.venvs/edge-train/bin/activate
+cd /mnt/workspace/tanwei
+
+python - <<'PY' | tee /mnt/workspace/train-evidence/modelscope_full_run_01/model-load-probe.txt
+from transformers import AutoConfig, AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer
+
+model_path = "/mnt/workspace/tanwei/model/train/qwen3.5-0.8b"
+
+config = AutoConfig.from_pretrained(model_path, trust_remote_code=True)
+print("config ok", type(config).__name__, getattr(config, "model_type", "unknown"))
+
 tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=True)
-print("tokenizer ok", tokenizer.__class__.__name__)
+print("tokenizer ok", type(tokenizer).__name__)
+
 try:
     model = AutoModelForImageTextToText.from_pretrained(
         model_path,
         trust_remote_code=True,
         low_cpu_mem_usage=True,
     )
-    print("image_text_model ok", model.__class__.__name__)
+    print("image_text_model ok", type(model).__name__)
 except Exception as exc:
     print("image_text_model fallback", exc.__class__.__name__, str(exc))
     model = AutoModelForCausalLM.from_pretrained(
@@ -134,235 +333,392 @@ except Exception as exc:
         trust_remote_code=True,
         low_cpu_mem_usage=True,
     )
-    print("causal_lm ok", model.__class__.__name__)
+    print("causal_lm ok", type(model).__name__)
 PY
+
+deactivate
 ```
 
-放行标准：
+通过标准：
 
-- 所有依赖包可导入
-- 数据目录存在
-- 基座模型目录存在
-- stage1 adapter 目录存在
-- base model compatibility 检查通过
-- 至少一条真实模型加载路径可成功
+- `config ok`
+- `tokenizer ok`
+- 最后至少出现一个：
+  - `image_text_model ok`
+  - `causal_lm ok`
 
-### 3.3 建议额外固化的环境信息
+如果这里失败，先处理 `transformers` 兼容问题，不要继续训练。
 
-训练开始前，建议额外留档：
-
-- `python --version`
-- `pip show transformers`
-- `pip show peft`
-- `pip show trl`
-- `nvidia-smi`
-- 当前 git commit SHA
-
-重点不是形式，而是后续能准确回答“这轮云端训练到底跑在什么环境上”。
-
-## 4. 数据准备
-
-全量训练前，先独立完成一次 `modelscope_full` 数据准备，不要把数据准备和训练启动混成一步。
-
-建议输出目录：
-
-- `model/train/edge_trafficllm_vllm/data/modelscope_full`
-
-建议命令：
+## 10. 生成 `modelscope_full` 数据
 
 ```bash
-rtk proxy python3 model/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py \
+mkdir -p /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full
+mkdir -p /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full
+mkdir -p /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/reports
+```
+
+### 10.1 生成数据
+
+```bash
+source /mnt/workspace/tanwei/.venvs/edge-train/bin/activate
+cd /mnt/workspace/tanwei
+
+python model/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py \
   --plan model/train/edge_trafficllm_vllm/configs/dataset_plan.json \
   --profile model/train/edge_trafficllm_vllm/configs/modelscope_full.json \
-  --output-dir model/train/edge_trafficllm_vllm/data/modelscope_full
+  --output-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full
+
+deactivate
 ```
 
-预期产物：
-
-- `train.jsonl`
-- `eval.jsonl`
-- `manifest.json`
-
-数据准备完成后，至少核对下面几点：
-
-- `manifest.json` 中 `profile` 为 `modelscope_full`
-- `train_count` 与 `eval_count` 非零
-- 标签分布可解释，没有只剩单类或明显异常偏斜
-- 抽查生成的 `train.jsonl` / `eval.jsonl`，确认至少存在带 `source_dataset=app53-2023` 证据的样本
-- 没有出现数据文件缺失、空文件、路径错挂载的问题
-
-如果这里已经失败，不要进入训练阶段。
-
-## 5. 训练启动
-
-当前云端入口脚本是：
-
-- `model/train/edge_trafficllm_vllm/scripts/modelscope_train.py`
-
-它本质上会把以下 4 个参数转给 `train_edge_adapter.py`：
-
-- `--prepared-dir`
-- `--model-path`
-- `--stage1-adapter`
-- `--output-dir`
-
-建议先做一次 dry-run，确认命令拼装正确：
+### 10.2 检查生成结果
 
 ```bash
-rtk proxy python3 model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
-  --prepared-dir model/train/edge_trafficllm_vllm/data/modelscope_full \
-  --model-path /root/anxun/model/train/qwen3.5-0.8b \
-  --stage1-adapter /root/anxun/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke \
-  --output-dir model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full \
-  --dry-run
+test -f /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full/train.jsonl
+test -f /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full/eval.jsonl
+test -f /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full/manifest.json
+
+jq . /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full/manifest.json | tee /mnt/workspace/train-evidence/modelscope_full_run_01/manifest.pretty.json
+wc -l /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full/train.jsonl /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full/eval.jsonl | tee /mnt/workspace/train-evidence/modelscope_full_run_01/dataset-line-counts.txt
+grep -n "source_dataset=app53-2023" /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full/train.jsonl | head | tee /mnt/workspace/train-evidence/modelscope_full_run_01/app53-train-sample.txt
+grep -n "source_dataset=app53-2023" /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full/eval.jsonl | head | tee /mnt/workspace/train-evidence/modelscope_full_run_01/app53-eval-sample.txt
+head -n 3 /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full/train.jsonl | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train-jsonl-head.txt
+head -n 3 /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full/eval.jsonl | tee /mnt/workspace/train-evidence/modelscope_full_run_01/eval-jsonl-head.txt
 ```
 
-确认无误后再启动真实训练：
+## 11. 训练前 dry-run
 
 ```bash
-rtk proxy python3 model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
-  --prepared-dir model/train/edge_trafficllm_vllm/data/modelscope_full \
-  --model-path /root/anxun/model/train/qwen3.5-0.8b \
-  --stage1-adapter /root/anxun/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke \
-  --output-dir model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full
+source /mnt/workspace/tanwei/.venvs/edge-train/bin/activate
+cd /mnt/workspace/tanwei
+
+python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
+  --prepared-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full \
+  --model-path /mnt/workspace/tanwei/model/train/qwen3.5-0.8b \
+  --stage1-adapter /mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke \
+  --output-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full \
+  --dry-run | tee /mnt/workspace/train-evidence/modelscope_full_run_01/modelscope-train-dry-run.txt
+
+deactivate
 ```
 
-训练阶段的最低成功标准：
+## 12. 启动全量训练
 
-- 任务真实完成，不是只跑了 `--dry-run`
-- 输出目录存在
-- adapter 核心文件齐全
-- 训练日志中没有模型类识别失败、tokenizer 加载失败、数据文件为空、显存 OOM 后静默中断这类问题
-
-如果训练中断，先判因，再决定是重试还是 No-Go，不要直接把半成品当结果继续推进。
-
-## 6. 需要保存的证据
-
-云端全量训练结束后，至少保留下列证据：
-
-- 使用的 profile 文件路径：`modelscope_full.json`
-- 数据准备产物目录
-- `manifest.json`
-- 真实训练启动命令
-- dry-run 输出命令
-- 训练开始时间、结束时间、任务状态
-- 训练日志
-- adapter 输出目录名
-- adapter 目录核心文件清单
-- 当前 git commit SHA
-- 云端镜像或环境版本信息
-
-如果后面还要做评估和服务接入，则继续追加：
-
-- 离线评估报告
-- 服务 env 片段
-- 服务启动日志
-- 至少一条真实请求/响应样例
-
-没有这些证据，就很难区分“训练结果不好”与“环境本身就不对”。
-
-## 7. 服务侧接入验证
-
-训练产物出来以后，不要只看 adapter 目录存在，还要验证服务侧能真正接住。
-
-### 7.1 生成服务 env
-
-先渲染 adapter 环境变量：
+建议在 `tmux` 里跑：
 
 ```bash
-rtk proxy python3 model/train/edge_trafficllm_vllm/scripts/render_service_env.py \
+tmux new -s edge-train
+```
+
+在 `tmux` 里执行：
+
+```bash
+source /mnt/workspace/tanwei/.venvs/edge-train/bin/activate
+cd /mnt/workspace/tanwei
+
+python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
+  --prepared-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full \
+  --model-path /mnt/workspace/tanwei/model/train/qwen3.5-0.8b \
+  --stage1-adapter /mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke \
+  --output-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full \
+  2>&1 | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train.log
+```
+
+训练完成后检查：
+
+```bash
+test -d /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full
+test -f /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full/adapter_config.json
+test -f /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full/adapter_model.safetensors
+
+ls -lh /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full | tee /mnt/workspace/train-evidence/modelscope_full_run_01/adapter-files.txt
+tail -n 50 /mnt/workspace/train-evidence/modelscope_full_run_01/train.log | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train-log-tail.txt
+```
+
+## 13. 创建离线评估环境
+
+```bash
+python3 -m venv /mnt/workspace/tanwei/.venvs/edge-eval
+source /mnt/workspace/tanwei/.venvs/edge-eval/bin/activate
+
+python -m pip install --upgrade pip setuptools wheel
+python -m pip install httpx loguru
+
+python -m pip show httpx | tee /mnt/workspace/train-evidence/modelscope_full_run_01/eval-pip-show-httpx.txt
+python -m pip show loguru | tee /mnt/workspace/train-evidence/modelscope_full_run_01/eval-pip-show-loguru.txt
+
+deactivate
+```
+
+## 14. 创建服务环境
+
+```bash
+python3 -m venv --system-site-packages /mnt/workspace/tanwei/.venvs/central-edge-model-service
+source /mnt/workspace/tanwei/.venvs/central-edge-model-service/bin/activate
+
+python -m pip install --upgrade pip setuptools wheel
+python -m pip install -r /mnt/workspace/tanwei/central-edge-model-service/requirements.txt
+
+python -m pip show vllm | tee /mnt/workspace/train-evidence/modelscope_full_run_01/service-pip-show-vllm.txt
+python -m pip show fastapi | tee /mnt/workspace/train-evidence/modelscope_full_run_01/service-pip-show-fastapi.txt
+python -m pip show httpx | tee /mnt/workspace/train-evidence/modelscope_full_run_01/service-pip-show-httpx.txt
+
+deactivate
+```
+
+## 15. 生成 service env
+
+```bash
+source /mnt/workspace/tanwei/.venvs/central-edge-model-service/bin/activate
+cd /mnt/workspace/tanwei
+
+python model/train/edge_trafficllm_vllm/scripts/render_service_env.py \
   --adapter-name edge-traffic-modelscope-full \
-  --adapter-path /models/adapter/edge-traffic-modelscope-full
+  --adapter-path /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full \
+  > /mnt/workspace/train-evidence/modelscope_full_run_01/service.env
+
+deactivate
 ```
 
-预期至少包含：
-
-- `ENABLE_ADAPTERS=true`
-- `DEFAULT_ADAPTER=edge-traffic-modelscope-full`
-- `DEFAULT_ADAPTER_PATH=/models/adapter/edge-traffic-modelscope-full`
-- `VLLM_MAX_LORA_RANK=32`
-
-### 7.2 启动后的最低验证
-
-服务接入最少要证明三件事：
-
-1. `central-edge-model-service` 能启动
-2. 默认 adapter 已被正确挂载
-3. 返回内容满足 `edge-agent` contract
-
-建议保留：
-
-- 服务启动日志
-- adapter 加载日志
-- 一条真实分类请求
-- 对应响应 JSON
-
-最低检查项：
-
-- 返回包含 `label`
-- 返回包含 `confidence`
-- 返回包含 `rationale`
-- 返回包含 `evidence_signals`
-- 返回 JSON 可被现有服务链路解析
-
-### 7.3 建议的离线服务验证
-
-如果云端或回传环境能访问模型服务，可直接复用当前评估脚本：
+然后补齐剩余服务变量：
 
 ```bash
-rtk proxy python3 model/train/edge_trafficllm_vllm/scripts/evaluate_edge_adapter.py \
-  --eval-file model/train/edge_trafficllm_vllm/data/modelscope_full/eval.jsonl \
+cat >> /mnt/workspace/train-evidence/modelscope_full_run_01/service.env <<EOF
+MODEL_PATH=/mnt/workspace/tanwei/model/train/qwen3.5-0.8b
+MODEL_NAME=qwen3.5-0.8b
+HOST=0.0.0.0
+PORT=8090
+VLLM_HOST=127.0.0.1
+VLLM_PORT=8000
+VLLM_BASE_URL=http://127.0.0.1:8000
+VLLM_GPU_MEMORY_UTILIZATION=0.8
+UPSTREAM_TIMEOUT_SECONDS=120
+UPSTREAM_TRUST_ENV=false
+EOF
+
+cat /mnt/workspace/train-evidence/modelscope_full_run_01/service.env | tee /mnt/workspace/train-evidence/modelscope_full_run_01/service-env.txt
+```
+
+## 16. 启动 `central-edge-model-service`
+
+```bash
+source /mnt/workspace/tanwei/.venvs/central-edge-model-service/bin/activate
+
+(
+  cd /mnt/workspace/tanwei/central-edge-model-service
+  set -a
+  . /mnt/workspace/train-evidence/modelscope_full_run_01/service.env
+  set +a
+  nohup sh start.sh > /mnt/workspace/train-evidence/modelscope_full_run_01/central-edge-model-service.log 2>&1 &
+  echo $! > /mnt/workspace/train-evidence/modelscope_full_run_01/central-edge-model-service.pid
+)
+
+deactivate
+```
+
+等健康检查：
+
+```bash
+for _ in $(seq 1 120); do
+  if curl -fsS http://127.0.0.1:8090/health >/mnt/workspace/train-evidence/modelscope_full_run_01/health.json 2>/dev/null; then
+    cat /mnt/workspace/train-evidence/modelscope_full_run_01/health.json
+    break
+  fi
+  sleep 5
+done
+```
+
+看日志：
+
+```bash
+tail -n 100 /mnt/workspace/train-evidence/modelscope_full_run_01/central-edge-model-service.log | tee /mnt/workspace/train-evidence/modelscope_full_run_01/service-log-tail.txt
+```
+
+## 17. 发一条最小请求
+
+```bash
+cat > /mnt/workspace/train-evidence/modelscope_full_run_01/sample-request.json <<'JSON'
+{
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a network traffic classifier. Return JSON only."
+    },
+    {
+      "role": "user",
+      "content": "Analyze the following network traffic packet data. Classify as: Normal, Malware, Exploit, C2, DDoS, Scan, or Suspicious.\n\nContext:\n<packet>: <pck>4500003cb1e6400040060000c0a8010ac0a80101005001bb00000001000000005002000000000000"
+    }
+  ],
+  "temperature": 0.1,
+  "max_tokens": 96
+}
+JSON
+```
+
+```bash
+curl -sS http://127.0.0.1:8090/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  --data @/mnt/workspace/train-evidence/modelscope_full_run_01/sample-request.json \
+  | tee /mnt/workspace/train-evidence/modelscope_full_run_01/sample-response.json
+```
+
+```bash
+jq . /mnt/workspace/train-evidence/modelscope_full_run_01/sample-response.json | tee /mnt/workspace/train-evidence/modelscope_full_run_01/sample-response.pretty.json
+```
+
+## 18. 跑离线评估
+
+```bash
+source /mnt/workspace/tanwei/.venvs/edge-eval/bin/activate
+cd /mnt/workspace/tanwei
+
+python model/train/edge_trafficllm_vllm/scripts/evaluate_edge_adapter.py \
+  --eval-file /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full/eval.jsonl \
   --base-url http://127.0.0.1:8090 \
   --model edge-traffic-modelscope-full \
-  --report-file model/train/edge_trafficllm_vllm/reports/modelscope_full_edge-traffic-modelscope-full.json
+  --report-file /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/reports/modelscope_full_edge-traffic-modelscope-full.json
+
+deactivate
 ```
 
-这个脚本当前会复用运行时的：
+检查报告：
 
-- `TrafficTokenizer.parse_llm_response`
-- `GuardrailPolicy.from_env()`
-- `classification_guardrails.apply_guardrails`
+```bash
+test -f /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/reports/modelscope_full_edge-traffic-modelscope-full.json
+jq . /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/reports/modelscope_full_edge-traffic-modelscope-full.json | tee /mnt/workspace/train-evidence/modelscope_full_run_01/eval-report.pretty.json
+```
 
-因此它比只看训练日志更接近真实服务接入结果。
+## 19. 证据目录最终至少应包含
 
-## 8. Go / No-Go
+跑完后，`/mnt/workspace/train-evidence/modelscope_full_run_01` 里至少要有：
+
+- `git-commit.txt`
+- `train-python-version.txt`
+- `train-pip-show-*.txt`
+- `service-pip-show-*.txt`
+- `nvidia-smi.txt`
+- `preflight.txt`
+- `model-load-probe.txt`
+- `manifest.pretty.json`
+- `dataset-line-counts.txt`
+- `modelscope-train-dry-run.txt`
+- `train.log`
+- `adapter-files.txt`
+- `service-env.txt`
+- `health.json`
+- `central-edge-model-service.log`
+- `sample-request.json`
+- `sample-response.json`
+- `eval-report.pretty.json`
+
+## 20. 停服务
+
+```bash
+if [ -f /mnt/workspace/train-evidence/modelscope_full_run_01/central-edge-model-service.pid ]; then
+  kill "$(cat /mnt/workspace/train-evidence/modelscope_full_run_01/central-edge-model-service.pid)" || true
+fi
+```
+
+## 21. 常见故障定位
+
+### 21.1 `qwen3_5` 识别失败
+
+优先检查：
+
+- `transformers` 版本
+- 第 9.2 节的真实模型加载验证是否通过
+
+### 21.2 prereq 输出里出现 `.` 而不是绝对路径
+
+含义：
+
+- 你传进去的不是正确目录
+
+正确做法：
+
+- 直接照本文的绝对路径命令执行
+- 不要再用没设对的 shell 变量
+
+### 21.3 数据准备产物为空
+
+优先检查：
+
+- `/mnt/workspace/tanwei/model/train/TrafficLLM_Datasets` 是否真有数据
+- `dataset_plan.json` 映射的源文件是否存在
+- profile 是否真的是 `modelscope_full`
+
+### 21.4 训练启动就退出
+
+优先检查：
+
+- stage1 adapter 路径
+- base model 路径
+- `transformers` / `peft` / `trl`
+
+### 21.5 CUDA OOM
+
+优先检查：
+
+- 当前 GPU 显存
+- 是否还有别的进程占 GPU
+
+### 21.6 服务起不来
+
+优先检查：
+
+- `/mnt/workspace/train-evidence/modelscope_full_run_01/central-edge-model-service.log`
+- `MODEL_PATH`
+- `DEFAULT_ADAPTER_PATH`
+- 8000 / 8090 端口占用
+
+### 21.7 服务能起，但响应不是合法 contract
+
+优先检查：
+
+- 是否真的走到了默认 adapter
+- 训练产物是否损坏
+- `parse_status_counts` 是否以 `parse_failed` 为主
+
+## 22. 最终 Go / No-Go
 
 ### Go
 
-只有下面条件同时成立，才建议把这轮云端全量训练判为可继续推进：
+只有下面同时成立才建议继续：
 
-- `modelscope_full` 数据准备成功
-- 云端训练真实产出 adapter
-- 至少一条真实训练模型加载路径能成功识别并加载 `qwen3_5`
-- 训练日志无关键错误
-- 评估结果可解释，且没有明显反向退化
-- `central-edge-model-service` 成功接入 adapter
-- 返回满足 `edge-agent` contract 的 JSON
-- 证据留档完整
+- 全量训练真实产出 adapter
+- 离线报告已落盘
+- 最小请求返回正常
+- 批量评估 `contract_ok_rate` 可接受
+- 服务确实加载了默认 adapter
+- 证据目录完整
 
 ### No-Go
 
-出现任意一种情况，都建议暂停并回到环境或本地链路修正：
+出现任意一种情况先停下修：
 
-- 仍然需要临时 `PYTHONPATH` overlay 才能识别 `qwen3_5`
-- `prepare_edge_dataset.py` 生成空数据或异常分布
-- 训练没有产出完整 adapter
-- 服务能启动，但默认 adapter 没有真正生效
+- 仍然需要临时 `PYTHONPATH` overlay 才能加载模型
+- 训练产物不完整
+- 服务没有接住 adapter
 - 响应不满足 contract
-- 结果退化明显，但缺少足够证据定位原因
+- 报告大面积 `parse_failed`
+- 证据不完整，无法复盘
 
-## 9. 推荐执行顺序
+## 23. 顺序执行清单
 
-建议严格按下面顺序执行：
+1. 跑第 3 节和第 4 节
+2. 跑第 6 节确认代码目录
+3. 跑第 7 节把 3 类本地大资产手工放到位
+4. 跑第 8 节创建训练环境
+5. 跑第 9 节做 prereq 和模型加载自检
+6. 跑第 10 节生成 `modelscope_full` 数据
+7. 跑第 11 节先 dry-run
+8. 跑第 12 节正式训练
+9. 跑第 13 节创建评估环境
+10. 跑第 14-16 节创建服务环境并启动 `central-edge-model-service`
+11. 跑第 17 节发最小请求
+12. 跑第 18 节生成离线评估报告
+13. 对照第 19 节确认全部证据齐了
+14. 对照第 22 节做 Go / No-Go
 
-1. 确认 `local_smoke` 和 `local_small` 已放行
-2. 做云端依赖与模型兼容性检查
-3. 独立完成 `modelscope_full` 数据准备
-4. 先 dry-run，再启动真实训练
-5. 保留训练与环境证据
-6. 用训练产物做服务接入验证
-7. 基于证据做 Go / No-Go
-
-一句话总结：
-
-`modelscope_full` 不是“去云上碰碰运气”，而是把已经在本地证明过的链路，用完整依赖、完整数据和完整证据再执行一遍，并最终回答“这份 adapter 能不能真的进入服务侧验证”。
+这份文档现在只保留一个假设：仓库代码在 `/mnt/workspace/tanwei`。  
+其余大资产都明确写成“你必须自己准备”，证据目录也放到了仓库外。
