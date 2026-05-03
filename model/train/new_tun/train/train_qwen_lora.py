@@ -4,6 +4,9 @@ import argparse
 import inspect
 import json
 from pathlib import Path
+import platform
+import sys
+import time
 from typing import Any
 
 
@@ -26,6 +29,85 @@ LINEAR_EXCLUDE_SUFFIXES = (
     "tok_embeddings",
     "output_layer",
 )
+
+
+def _log(message: str) -> None:
+    print(f"[train_qwen_lora] {message}", flush=True)
+
+
+def _format_bytes(byte_count: int) -> str:
+    units = ("B", "KiB", "MiB", "GiB", "TiB")
+    value = float(byte_count)
+    for unit in units:
+        if value < 1024 or unit == units[-1]:
+            return f"{value:.1f}{unit}"
+        value /= 1024
+    return f"{byte_count}B"
+
+
+def _count_trainable_parameters(model: Any) -> tuple[int, int]:
+    total_params = 0
+    trainable_params = 0
+    for parameter in model.parameters():
+        count = int(parameter.numel())
+        total_params += count
+        if parameter.requires_grad:
+            trainable_params += count
+    return trainable_params, total_params
+
+
+def _log_runtime_summary(args: argparse.Namespace) -> None:
+    import datasets
+    import peft
+    import torch
+    import transformers
+    import trl
+
+    _log(
+        (
+            f"runtime: python={platform.python_version()} executable={sys.executable} "
+            f"platform={platform.platform()}"
+        )
+    )
+    _log(
+        (
+            f"packages: torch={torch.__version__} transformers={transformers.__version__} "
+            f"peft={peft.__version__} datasets={datasets.__version__} trl={trl.__version__}"
+        )
+    )
+    _log(
+        (
+            f"paths: model_path={args.model_path} train_file={args.train_file} "
+            f"validation_file={args.validation_file or '<none>'} output_dir={args.output_dir}"
+        )
+    )
+    if torch.cuda.is_available():
+        device_name = torch.cuda.get_device_name(0)
+        capability = torch.cuda.get_device_capability(0)
+        total_memory = torch.cuda.get_device_properties(0).total_memory
+        _log(
+            (
+                f"cuda: available=True device_count={torch.cuda.device_count()} "
+                f"device0={device_name} capability={capability[0]}.{capability[1]} "
+                f"total_memory={_format_bytes(int(total_memory))}"
+            )
+        )
+    else:
+        _log("cuda: available=False; training will stay on CPU unless runtime changes")
+
+
+def _log_file_summary(label: str, path: Path) -> None:
+    if not path.exists():
+        _log(f"{label}: missing path {path}")
+        return
+
+    file_size = _format_bytes(path.stat().st_size)
+    try:
+        line_count = sum(1 for _ in path.open("r", encoding="utf-8"))
+    except OSError as exc:
+        _log(f"{label}: path={path} size={file_size} line_count_error={exc}")
+        return
+    _log(f"{label}: path={path} size={file_size} lines={line_count}")
 
 
 def parse_args() -> argparse.Namespace:
@@ -199,16 +281,58 @@ def tokenize_messages(messages: list[dict[str, str]], tokenizer: Any, max_length
     }
 
 
-def build_dataset(path: Path, tokenizer: Any, max_length: int, system_prompt: str) -> Any:
+def build_dataset(path: Path, tokenizer: Any, max_length: int, system_prompt: str) -> tuple[Any, dict[str, Any]]:
     from datasets import Dataset
 
+    start_time = time.perf_counter()
+    raw_records = load_records(path)
+    total_records = len(raw_records)
+    _log(
+        f"building dataset from {path} (raw_rows={total_records}, file_size={_format_bytes(path.stat().st_size)})"
+    )
+
     tokenized_rows: list[dict[str, Any]] = []
-    for raw_record in load_records(path):
+    dropped_rows = 0
+    sequence_lengths: list[int] = []
+    for index, raw_record in enumerate(raw_records, start=1):
         normalized = normalize_record(raw_record, system_prompt)
         row = tokenize_messages(normalized["messages"], tokenizer, max_length)
         if row is not None:
             tokenized_rows.append(row)
-    return Dataset.from_list(tokenized_rows)
+            sequence_lengths.append(int(row["sequence_length"]))
+        else:
+            dropped_rows += 1
+        if index == total_records or index % 1000 == 0:
+            elapsed_seconds = time.perf_counter() - start_time
+            rows_per_second = index / elapsed_seconds if elapsed_seconds > 0 else 0.0
+            _log(
+                (
+                    f"tokenized {index}/{total_records} rows from {path.name} "
+                    f"(kept={len(tokenized_rows)}, dropped={dropped_rows}, "
+                    f"elapsed={elapsed_seconds:.1f}s, rows_per_sec={rows_per_second:.1f})"
+                )
+            )
+    elapsed_seconds = time.perf_counter() - start_time
+    kept_rows = len(tokenized_rows)
+    stats = {
+        "raw_rows": total_records,
+        "kept_rows": kept_rows,
+        "dropped_rows": dropped_rows,
+        "elapsed_seconds": elapsed_seconds,
+        "rows_per_second": (total_records / elapsed_seconds) if elapsed_seconds > 0 else 0.0,
+        "min_sequence_length": min(sequence_lengths) if sequence_lengths else 0,
+        "avg_sequence_length": (sum(sequence_lengths) / kept_rows) if kept_rows else 0.0,
+        "max_sequence_length": max(sequence_lengths) if sequence_lengths else 0,
+    }
+    _log(
+        (
+            f"finished dataset {path.name}: raw={stats['raw_rows']} kept={stats['kept_rows']} "
+            f"dropped={stats['dropped_rows']} elapsed={stats['elapsed_seconds']:.1f}s "
+            f"rows_per_sec={stats['rows_per_second']:.1f} seq_len[min/avg/max]="
+            f"{stats['min_sequence_length']}/{stats['avg_sequence_length']:.1f}/{stats['max_sequence_length']}"
+        )
+    )
+    return Dataset.from_list(tokenized_rows), stats
 
 
 def build_training_args_kwargs(
@@ -259,6 +383,12 @@ def load_tokenizer_and_model(args: argparse.Namespace) -> tuple[Any, Any, bool, 
     from transformers import AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer
 
     dtype, bf16, fp16 = choose_dtype(args)
+    _log(
+        (
+            f"loading tokenizer from {args.model_path} "
+            f"(bf16={bf16}, fp16={fp16}, gradient_checkpointing={args.gradient_checkpointing})"
+        )
+    )
     tokenizer = AutoTokenizer.from_pretrained(args.model_path, trust_remote_code=True)
     if tokenizer.pad_token is None and tokenizer.eos_token is not None:
         tokenizer.pad_token = tokenizer.eos_token
@@ -271,10 +401,17 @@ def load_tokenizer_and_model(args: argparse.Namespace) -> tuple[Any, Any, bool, 
         "low_cpu_mem_usage": True,
     }
 
+    _log(f"loading base model from {args.model_path}")
     try:
         model = AutoModelForImageTextToText.from_pretrained(**common_kwargs)
+        _log(
+            f"loaded model class {type(model).__name__} via AutoModelForImageTextToText"
+        )
     except Exception:
         model = AutoModelForCausalLM.from_pretrained(**common_kwargs)
+        _log(
+            f"loaded model class {type(model).__name__} via AutoModelForCausalLM"
+        )
 
     return tokenizer, model, bf16, fp16
 
@@ -283,7 +420,17 @@ def build_peft_model(args: argparse.Namespace, model: Any) -> Any:
     from peft import LoraConfig, PeftModel, TaskType, get_peft_model
 
     if args.adapter_path:
-        return PeftModel.from_pretrained(model, args.adapter_path, is_trainable=True)
+        _log(f"loading trainable adapter from {args.adapter_path}")
+        peft_model = PeftModel.from_pretrained(model, args.adapter_path, is_trainable=True)
+        trainable_params, total_params = _count_trainable_parameters(peft_model)
+        trainable_ratio = (trainable_params / total_params) if total_params else 0.0
+        _log(
+            (
+                f"adapter attached: trainable_params={trainable_params:,} "
+                f"total_params={total_params:,} trainable_ratio={trainable_ratio:.6f}"
+            )
+        )
+        return peft_model
 
     target_modules = args.target_modules or _iter_target_module_names(model)
     if not target_modules:
@@ -297,32 +444,70 @@ def build_peft_model(args: argparse.Namespace, model: Any) -> Any:
         bias="none",
         target_modules=target_modules,
     )
-    return get_peft_model(model, lora_config)
+    _log(
+        (
+            f"creating new LoRA adapter: r={args.lora_r} alpha={args.lora_alpha} "
+            f"dropout={args.lora_dropout} target_modules={','.join(target_modules)}"
+        )
+    )
+    peft_model = get_peft_model(model, lora_config)
+    trainable_params, total_params = _count_trainable_parameters(peft_model)
+    trainable_ratio = (trainable_params / total_params) if total_params else 0.0
+    _log(
+        (
+            f"adapter created: trainable_params={trainable_params:,} "
+            f"total_params={total_params:,} trainable_ratio={trainable_ratio:.6f}"
+        )
+    )
+    return peft_model
 
 
 def main() -> None:
     from transformers import Trainer, TrainingArguments, set_seed
 
+    start_time = time.perf_counter()
     args = parse_args()
     set_seed(args.seed)
 
+    _log("starting run")
+    _log_runtime_summary(args)
+    _log_file_summary("train_file", Path(args.train_file))
+    if args.validation_file:
+        _log_file_summary("validation_file", Path(args.validation_file))
+    _log(
+        (
+            f"train_config: max_length={args.max_length} max_steps={args.max_steps} "
+            f"num_train_epochs={args.num_train_epochs} learning_rate={args.learning_rate} "
+            f"weight_decay={args.weight_decay} warmup_ratio={args.warmup_ratio} "
+            f"lr_scheduler_type={args.lr_scheduler_type} train_batch_size={args.per_device_train_batch_size} "
+            f"eval_batch_size={args.per_device_eval_batch_size} grad_accum={args.gradient_accumulation_steps} "
+            f"logging_steps={args.logging_steps} save_steps={args.save_steps} eval_steps={args.eval_steps} "
+            f"save_total_limit={args.save_total_limit} seed={args.seed} "
+            f"resume_from_checkpoint={args.resume_from_checkpoint or '<none>'}"
+        )
+    )
     tokenizer, model, bf16, fp16 = load_tokenizer_and_model(args)
     model = build_peft_model(args, model)
+    _log("adapter/model ready")
 
     if args.gradient_checkpointing and hasattr(model, "gradient_checkpointing_enable"):
         model.gradient_checkpointing_enable()
         if hasattr(model, "enable_input_require_grads"):
             model.enable_input_require_grads()
+        _log("gradient checkpointing enabled")
+    else:
+        _log("gradient checkpointing disabled")
 
-    train_dataset = build_dataset(
+    train_dataset, train_stats = build_dataset(
         Path(args.train_file),
         tokenizer,
         args.max_length,
         args.system_prompt,
     )
     eval_dataset = None
+    eval_stats = None
     if args.validation_file:
-        eval_dataset = build_dataset(
+        eval_dataset, eval_stats = build_dataset(
             Path(args.validation_file),
             tokenizer,
             args.max_length,
@@ -367,9 +552,37 @@ def main() -> None:
         tokenizer=tokenizer,
         accepted_params=set(inspect.signature(Trainer.__init__).parameters),
     )
+    eval_min = eval_stats["min_sequence_length"] if eval_stats else 0
+    eval_avg = eval_stats["avg_sequence_length"] if eval_stats else 0.0
+    eval_max = eval_stats["max_sequence_length"] if eval_stats else 0
+    eval_dropped = eval_stats["dropped_rows"] if eval_stats else 0
+    _log(
+        (
+            f"trainer ready (train_rows={len(train_dataset)}, "
+            f"eval_rows={len(eval_dataset) if eval_dataset is not None else 0}, output_dir={output_dir})"
+        )
+    )
+    _log(
+        (
+            f"dataset_stats: train_seq_len[min/avg/max]="
+            f"{train_stats['min_sequence_length']}/{train_stats['avg_sequence_length']:.1f}/{train_stats['max_sequence_length']} "
+            f"train_dropped={train_stats['dropped_rows']} "
+            f"eval_seq_len[min/avg/max]="
+            f"{eval_min}/{eval_avg:.1f}/{eval_max} "
+            f"eval_dropped={eval_dropped}"
+        )
+    )
     trainer = Trainer(**trainer_kwargs)
+    _log(
+        (
+            f"entering trainer.train() at t+{time.perf_counter() - start_time:.1f}s "
+            f"(effective_train_batch_size={args.per_device_train_batch_size * args.gradient_accumulation_steps})"
+        )
+    )
     trainer.train(resume_from_checkpoint=args.resume_from_checkpoint or None)
+    _log(f"trainer.train() completed at t+{time.perf_counter() - start_time:.1f}s; saving model")
     trainer.save_model(str(output_dir))
+    _log(f"model saved to {output_dir}")
 
 
 if __name__ == "__main__":
