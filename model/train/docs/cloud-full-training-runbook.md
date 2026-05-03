@@ -239,6 +239,7 @@ python3 -m venv --system-site-packages /mnt/workspace/tanwei/.venvs/edge-train
 source /mnt/workspace/tanwei/.venvs/edge-train/bin/activate
 
 python -m pip install --upgrade pip setuptools wheel
+python -m pip install -r /mnt/workspace/tanwei/model/train/new_tun/requirements.txt
 
 deactivate
 ```
@@ -246,11 +247,12 @@ deactivate
 说明：
 
 - 当前可信依赖文件是 `/mnt/workspace/tanwei/model/train/new_tun/requirements.txt`
-- 这台 ModelScope 镜像下，`requirements.txt` 是一个“禁止覆盖基础镜像依赖”的说明文件，不是升级入口
 - 旧文档里出现的 `requirements-colab.txt` 不要作为这条链路的安装入口
 - 训练环境直接复用镜像自带的 `torch 2.9.1+cu128` 和 HF 依赖栈
-- 不要在这个 `--system-site-packages` venv 里升级 `transformers / peft / trl / huggingface_hub / pydantic`
-- 这台镜像共享站点包里同时暴露了 `gradio` 和 `vllm`，它们对 `pydantic` 的要求互相冲突；用 `pip install -r` 去抬版本只会把一个问题换成另一个问题
+- 这个 `requirements.txt` 只覆盖一个包：`peft>=0.18,<0.19`
+- 原因是镜像自带 `transformers 5.3.0`，而镜像里的旧 `peft` 在导入时会报 `HybridCache` 错误
+- 不要在这个 `--system-site-packages` venv 里升级 `torch / transformers / trl / huggingface_hub / pydantic`
+- 这台镜像共享站点包里同时暴露了 `gradio` 和 `vllm`，它们对 `pydantic` 的要求互相冲突；不要尝试顺手升级这条依赖链
 
 ### 8.1 记录训练环境版本
 

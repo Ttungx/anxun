@@ -1,19 +1,13 @@
-# This file is intentionally empty for the ModelScope training image used by this project.
+# ModelScope image overlay dependencies for training.
 #
-# Target image:
-# - Ubuntu 22.04
-# - Python 3.11
+# Base image provides:
 # - torch 2.9.1+cu128
-# - preinstalled HF stack from the image
+# - transformers 5.3.0
+# - datasets
+# - trl
 #
-# Reason:
-# - training is run from a `python3 -m venv --system-site-packages` environment
-# - upgrading image-provided HF packages from this venv triggers cross-env conflicts
-# - the image currently exposes both `gradio` and `vllm`, which have incompatible
-#   `pydantic` constraints in the shared site-packages tree
+# This image's bundled PEFT is too old for transformers v5 and fails with:
+# `cannot import name 'HybridCache' from 'transformers'`
 #
-# Rule:
-# - do not use this file to upgrade `torch`, `transformers`, `peft`, `trl`,
-#   `huggingface_hub`, `pydantic`, or related runtime packages on ModelScope
-# - if a package import is truly missing on a future image, install that one package
-#   explicitly after verifying the exact version needed
+# Keep the overlay minimal. Do not reinstall torch or transformers here.
+peft>=0.18,<0.19
