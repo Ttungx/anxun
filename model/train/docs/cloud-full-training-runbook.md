@@ -56,6 +56,27 @@
   - `rationale`
   - `evidence_signals`
 - 证据目录完整，后续可以复盘环境、命令、日志和产物
+- 如果只完成一个带 `--max-steps 600` 的 fast run，这**不算**“全量训练完成”
+
+## 1.1 先分清两种训练目标
+
+这份 runbook 里有两种训练动作，目的完全不同：
+
+- `fast validation run`
+  - 目标：先确认云端环境、GPU、数据缓存、checkpoint、adapter 落盘都正常
+  - 典型参数：`--max-steps 600`
+  - 结果：会产出一个可评估、可部署验证的 adapter
+  - 但它**不是**全量训练完成
+- `full training run`
+  - 目标：按 `modelscope_full` 数据把当前设定的 `1` 个 epoch 真正跑完
+  - 典型参数：`--num-train-epochs 1` 且**不再传** `--max-steps`
+  - 结果：这才叫“按计划完成全量训练”
+
+后面文档默认按下面顺序执行：
+
+1. 先跑一次 fast validation run
+2. fast run 成功后，从最新 checkpoint 继续 full training
+3. full training 完成后，再做服务接入和离线评估
 
 ## 2. 当前这轮训练到底会用哪些数据
 
@@ -405,13 +426,22 @@ python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
 deactivate
 ```
 
-## 12. 启动推荐训练
+## 12. 启动训练：先验证，再全量
 
 建议在 `tmux` 里跑：
 
 ```bash
 tmux new -s edge-train
 ```
+
+### 12.1 先跑 fast validation run
+
+这一步的目的不是“按计划全量训练完成”，而是先确认当前这台云端机器能稳定跑通：
+
+- 数据缓存构建
+- GPU 训练
+- checkpoint 保存
+- 最终 adapter 落盘
 
 在 `tmux` 里执行：
 
@@ -427,8 +457,8 @@ python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
   --max-length 1024 \
   --max-steps 600 \
   --num-train-epochs 1 \
-  --per-device-train-batch-size 4 \
-  --per-device-eval-batch-size 4 \
+  --per-device-train-batch-size 2 \
+  --per-device-eval-batch-size 2 \
   --gradient-accumulation-steps 1 \
   --logging-steps 20 \
   --save-steps 200 \
@@ -437,28 +467,122 @@ python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
   2>&1 | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train-fast.log
 ```
 
-这条命令是当前这台 `NVIDIA A10` 机器上的**推荐默认跑法**，目标是优先在单次 9 小时窗口内拿到可交付 adapter。
+这条命令是当前这台 `NVIDIA A10` 机器上的验证跑配置，目标是在单次 9 小时窗口内先拿到一个确定可用的 checkpoint 和 adapter。
 
-如果这条命令因为显存不足失败，只改两处：
+这一轮结束后，如果日志里出现下面两类信息，说明验证跑成功：
+
+- `trainer.train() completed`
+- `model saved to /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast`
+
+同时，输出目录里通常会看到：
+
+- 顶层 `adapter_config.json`
+- 顶层 `adapter_model.safetensors`
+- `checkpoint-400`
+- `checkpoint-600`
+
+注意：
+
+- `checkpoint-600` 表示这次验证跑完成
+- 它**不表示**全量训练完成
+- 因为这条命令显式限制了 `--max-steps 600`
+
+如果这条命令仍然因为显存不足失败，按下面顺序继续降：
 
 ```text
---per-device-train-batch-size 4
---per-device-eval-batch-size 4
+1. 先改成：
+--per-device-train-batch-size 1
+--per-device-eval-batch-size 1
+
+2. 如果还不够，再把：
+--no-gradient-checkpointing
+
+改回：
+--gradient-checkpointing
 ```
 
-改成：
+### 12.2 再跑按计划的 full training
+
+只有这一步跑完，才算“按计划完成全量训练”。
+
+推荐做法是直接基于 fast run 的最新 checkpoint 继续，不要从头再来。  
+假设你已经有：
 
 ```text
---per-device-train-batch-size 2
---per-device-eval-batch-size 2
+/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-600
 ```
 
-### 12.1 checkpoint 策略和 tokenized dataset cache
+那就执行：
+
+```bash
+source /mnt/workspace/tanwei/.venvs/edge-train/bin/activate
+cd /mnt/workspace/tanwei
+
+python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
+  --prepared-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full \
+  --model-path /mnt/workspace/tanwei/model/train/qwen3.5-0.8b \
+  --stage1-adapter /mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke \
+  --output-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast \
+  --resume-from-checkpoint /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-600 \
+  --max-length 1024 \
+  --num-train-epochs 1 \
+  --per-device-train-batch-size 2 \
+  --per-device-eval-batch-size 2 \
+  --gradient-accumulation-steps 1 \
+  --logging-steps 20 \
+  --save-steps 1000 \
+  --eval-steps 5000 \
+  --no-gradient-checkpointing \
+  2>&1 | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train-full.log
+```
+
+这里有 4 个关键点：
+
+- 不再传 `--max-steps 600`
+  - 因为那只会再次截断成验证跑
+- 保留 `--num-train-epochs 1`
+  - 这才是当前计划里的“完整跑完 1 个 epoch”
+- `--resume-from-checkpoint .../checkpoint-600`
+  - 直接沿着已完成的进度继续
+- `--eval-steps 5000`
+  - 减少中途评估次数，避免每 `200` step 都被整套 eval 拖慢
+
+现实约束：
+
+- 当前这台 `NVIDIA A10` 机器有单次运行时长限制，full training 很可能跨多个会话
+- 所以 full training 的默认心智模型应该是：
+  - 跑一段
+  - 保存 checkpoint
+  - 中断后从最新 checkpoint 继续
+- 不要指望这条命令一定能在一次 9 小时窗口里完整跑完
+
+如果你没有现成的 `checkpoint-600`，也可以直接去掉 `--resume-from-checkpoint` 从头跑 full training；但前提是你已经确认 fast run 在这台机器上稳定成功过。
+
+### 12.3 full training 完成的判定标准
+
+只有下面条件同时满足，才算 full training 真正结束：
+
+- 训练进程自然退出，没有报错
+- 日志里出现：
+  - `trainer.train() completed`
+- 最终 adapter 再次保存成功：
+  - `model saved to /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast`
+- 日志里的 `epoch` 到达你设定的目标
+  - 当前这份 runbook 目标是 `1` 个 epoch
+
+不要把下面这些误判成“全量训练完成”：
+
+- 只看到 `checkpoint-600`
+- 只看到顶层 adapter 落盘
+- 只完成了一次 `--max-steps 600` 的验证跑
+
+### 12.4 checkpoint 策略和 tokenized dataset cache
 
 当前训练脚本的默认行为是：
 
 - 不自动续训
-- 推荐训练命令按 `save_steps=200` 保存 checkpoint
+- 验证跑会按 `save_steps=200` 保存 checkpoint
+- full training 建议按 `save_steps=1000` 保存 checkpoint
 - tokenized dataset 会缓存在：
   - `/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full/.tokenized_cache/`
 
@@ -472,7 +596,7 @@ python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
   - 如果中断发生在 `train.jsonl` 构建过程中，下次仍然要重建 train cache
   - 如果中断发生在 `train.jsonl` 已缓存完成、但 `eval.jsonl` 还没缓存完成，下次会直接复用 train cache，只重建 eval
 
-### 12.2 手动断点续训
+### 12.5 手动断点续训
 
 这条链路**不是默认自动续训**。  
 如果训练中断，按下面步骤手动恢复。
@@ -490,7 +614,6 @@ ls -d /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traf
 例如输出是：
 
 ```bash
-/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-200
 /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-400
 /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-600
 ```
@@ -500,6 +623,11 @@ ls -d /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traf
 ```text
 /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-600
 ```
+
+注意两点：
+
+- 这里只会看到最近保留的少量 checkpoint，不会和样本数一样多
+- 当前默认 `save_total_limit=2`，所以旧的 `checkpoint-200` 很可能已经被自动清掉，这属于正常行为
 
 然后把这个完整绝对路径直接写进续训命令：
 
@@ -513,17 +641,16 @@ python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
   --stage1-adapter /mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke \
   --output-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast \
   --max-length 1024 \
-  --max-steps 600 \
   --num-train-epochs 1 \
-  --per-device-train-batch-size 4 \
-  --per-device-eval-batch-size 4 \
+  --per-device-train-batch-size 2 \
+  --per-device-eval-batch-size 2 \
   --gradient-accumulation-steps 1 \
   --logging-steps 20 \
-  --save-steps 200 \
-  --eval-steps 200 \
+  --save-steps 1000 \
+  --eval-steps 5000 \
   --no-gradient-checkpointing \
   --resume-from-checkpoint /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-600 \
-  2>&1 | tee -a /mnt/workspace/train-evidence/modelscope_full_run_01/train-fast.log
+  2>&1 | tee -a /mnt/workspace/train-evidence/modelscope_full_run_01/train-full.log
 ```
 
 恢复成功时，日志里至少要看到：
@@ -538,7 +665,7 @@ python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
 ls -lah /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast | tee /mnt/workspace/train-evidence/modelscope_full_run_01/checkpoint-files.txt
 ```
 
-训练完成后检查：
+full training 完成后检查：
 
 ```bash
 test -d /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast
@@ -546,7 +673,7 @@ test -f /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-tr
 test -f /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/adapter_model.safetensors
 
 ls -lh /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast | tee /mnt/workspace/train-evidence/modelscope_full_run_01/adapter-files.txt
-tail -n 50 /mnt/workspace/train-evidence/modelscope_full_run_01/train-fast.log | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train-log-tail.txt
+tail -n 50 /mnt/workspace/train-evidence/modelscope_full_run_01/train-full.log | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train-log-tail.txt
 ```
 
 ## 13. 创建离线评估环境
@@ -717,6 +844,7 @@ jq . /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/reports/modelscope_f
 - `dataset-line-counts.txt`
 - `modelscope-train-dry-run.txt`
 - `train-fast.log`
+- `train-full.log`
 - `adapter-files.txt`
 - `service-env.txt`
 - `health.json`
@@ -799,7 +927,8 @@ fi
 
 只有下面同时成立才建议继续：
 
-- 全量训练真实产出 adapter
+- full training 已真正完成，不只是 `600-step` fast run
+- full training 真实产出 adapter
 - 离线报告已落盘
 - 最小请求返回正常
 - 批量评估 `contract_ok_rate` 可接受
@@ -812,6 +941,7 @@ fi
 
 - 仍然需要临时 `PYTHONPATH` overlay 才能加载模型
 - 训练产物不完整
+- 只完成了 `--max-steps 600` 的验证跑，却把它当成全量训练完成
 - 服务没有接住 adapter
 - 响应不满足 contract
 - 报告大面积 `parse_failed`
@@ -826,13 +956,14 @@ fi
 5. 跑第 9 节做 prereq 和模型加载自检
 6. 跑第 10 节生成 `modelscope_full` 数据
 7. 跑第 11 节先 dry-run
-8. 跑第 12 节正式训练
-9. 跑第 13 节创建评估环境
-10. 跑第 14-16 节创建服务环境并启动 `central-edge-model-service`
-11. 跑第 17 节发最小请求
-12. 跑第 18 节生成离线评估报告
-13. 对照第 19 节确认全部证据齐了
-14. 对照第 22 节做 Go / No-Go
+8. 跑第 12.1 节先完成 fast validation run
+9. 跑第 12.2 节和第 12.5 节把 full training 跑完
+10. 跑第 13 节创建评估环境
+11. 跑第 14-16 节创建服务环境并启动 `central-edge-model-service`
+12. 跑第 17 节发最小请求
+13. 跑第 18 节生成离线评估报告
+14. 对照第 19 节确认全部证据齐了
+15. 对照第 22 节做 Go / No-Go
 
 这份文档现在只保留一个假设：仓库代码在 `/mnt/workspace/tanwei`。  
 其余大资产都明确写成“你必须自己准备”，证据目录也放到了仓库外。
