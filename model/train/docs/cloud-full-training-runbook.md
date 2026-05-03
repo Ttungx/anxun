@@ -427,6 +427,81 @@ python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
   2>&1 | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train.log
 ```
 
+### 12.1 checkpoint 策略和 tokenized dataset cache
+
+当前训练脚本的默认行为是：
+
+- 不自动续训
+- 训练过程按 `save_steps=100` 保存 checkpoint
+- tokenized dataset 会缓存在：
+  - `/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full/.tokenized_cache/`
+
+这两个机制分开看：
+
+- checkpoint：
+  - 只有训练真正进入 step 之后，且至少跑到一次保存点，才会出现 `checkpoint-*`
+  - 如果中断发生在第一个 `checkpoint-*` 之前，就没有 checkpoint 可续
+- tokenized dataset cache：
+  - `train.jsonl` 或 `eval.jsonl` 这个 split 只有在**完整构建结束并 `save_to_disk()` 成功**后，缓存才会落盘
+  - 如果中断发生在 `train.jsonl` 构建过程中，下次仍然要重建 train cache
+  - 如果中断发生在 `train.jsonl` 已缓存完成、但 `eval.jsonl` 还没缓存完成，下次会直接复用 train cache，只重建 eval
+
+### 12.2 手动断点续训
+
+这条链路**不是默认自动续训**。  
+如果训练中断，按下面步骤手动恢复。
+
+先检查输出目录里有没有 checkpoint：
+
+```bash
+ls -lah /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full
+ls -d /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full/checkpoint-* 2>/dev/null | sort -V
+```
+
+如果第二条命令没有输出，说明还没有可续的 checkpoint，这时只能重新执行完整训练命令。
+
+如果第二条命令有输出，直接取最后一个，也就是最新 checkpoint。  
+例如输出是：
+
+```bash
+/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full/checkpoint-100
+/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full/checkpoint-200
+/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full/checkpoint-300
+```
+
+那就直接用最后一个：
+
+```text
+/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full/checkpoint-300
+```
+
+然后把这个完整绝对路径直接写进续训命令：
+
+```bash
+source /mnt/workspace/tanwei/.venvs/edge-train/bin/activate
+cd /mnt/workspace/tanwei
+
+python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
+  --prepared-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full \
+  --model-path /mnt/workspace/tanwei/model/train/qwen3.5-0.8b \
+  --stage1-adapter /mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke \
+  --output-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full \
+  --resume-from-checkpoint /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full/checkpoint-300 \
+  2>&1 | tee -a /mnt/workspace/train-evidence/modelscope_full_run_01/train.log
+```
+
+恢复成功时，日志里至少要看到：
+
+- tokenized dataset cache 命中，或者重新构建了缺失的 split
+- `resume_from_checkpoint=` 不再是 `<none>`
+- `entering trainer.train()`
+
+建议额外留一份 checkpoint 目录快照：
+
+```bash
+ls -lah /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full | tee /mnt/workspace/train-evidence/modelscope_full_run_01/checkpoint-files.txt
+```
+
 训练完成后检查：
 
 ```bash

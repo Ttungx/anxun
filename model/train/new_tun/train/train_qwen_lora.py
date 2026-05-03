@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import inspect
 import json
+import os
 from pathlib import Path
 import platform
+import shutil
 import sys
 import time
 from typing import Any
@@ -54,6 +57,44 @@ def _count_trainable_parameters(model: Any) -> tuple[int, int]:
         if parameter.requires_grad:
             trainable_params += count
     return trainable_params, total_params
+
+
+def _build_cache_key(
+    *,
+    path: Path,
+    model_path: str,
+    max_length: int,
+    system_prompt: str,
+    tokenizer: Any,
+) -> str:
+    tokenizer_signature = {
+        "tokenizer_class": type(tokenizer).__name__,
+        "tokenizer_name_or_path": getattr(tokenizer, "name_or_path", ""),
+        "chat_template": getattr(tokenizer, "chat_template", None),
+        "special_tokens_map": getattr(tokenizer, "special_tokens_map", {}),
+        "vocab_size": getattr(tokenizer, "vocab_size", None),
+        "added_vocab_size": len(tokenizer.get_added_vocab()) if hasattr(tokenizer, "get_added_vocab") else None,
+    }
+    payload = {
+        "path": str(path.resolve()),
+        "size": path.stat().st_size,
+        "mtime_ns": path.stat().st_mtime_ns,
+        "model_path": model_path,
+        "max_length": max_length,
+        "system_prompt": system_prompt,
+        "tokenizer_signature": tokenizer_signature,
+    }
+    digest = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    return digest[:16]
+
+
+def _resolve_dataset_cache_dir(*, dataset_path: Path, model_path: str, max_length: int) -> Path:
+    model_name = Path(model_path).name.replace("/", "_")
+    return dataset_path.parent / ".tokenized_cache" / model_name / f"maxlen_{max_length}"
+
+
+def _remove_cache_dir(path: Path) -> None:
+    shutil.rmtree(path, ignore_errors=True)
 
 
 def _log_runtime_summary(args: argparse.Namespace) -> None:
@@ -217,6 +258,36 @@ def load_records(path: Path | str) -> list[dict[str, Any]]:
     raise ValueError(f"Unsupported dataset format: {file_path}")
 
 
+def _count_nonempty_lines(path: Path) -> int:
+    with path.open("r", encoding="utf-8") as handle:
+        return sum(1 for line in handle if line.strip())
+
+
+def iter_records(path: Path | str) -> Any:
+    file_path = Path(path)
+    with file_path.open("r", encoding="utf-8") as handle:
+        first_nonempty = ""
+        for line in handle:
+            stripped = line.strip()
+            if stripped:
+                first_nonempty = stripped
+                break
+
+    if not first_nonempty:
+        return
+
+    if first_nonempty[0] == "{":
+        with file_path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                stripped = line.strip()
+                if stripped:
+                    yield json.loads(stripped)
+        return
+
+    for record in load_records(file_path):
+        yield record
+
+
 def normalize_record(record: dict[str, Any], system_prompt: str) -> dict[str, Any]:
     if "messages" in record:
         return {"messages": validate_messages(record["messages"], system_prompt)}
@@ -281,49 +352,115 @@ def tokenize_messages(messages: list[dict[str, str]], tokenizer: Any, max_length
     }
 
 
-def build_dataset(path: Path, tokenizer: Any, max_length: int, system_prompt: str) -> tuple[Any, dict[str, Any]]:
+def build_dataset(
+    path: Path,
+    tokenizer: Any,
+    max_length: int,
+    system_prompt: str,
+    *,
+    model_path: str,
+) -> tuple[Any, dict[str, Any]]:
     from datasets import Dataset
+    from datasets import load_from_disk
 
     start_time = time.perf_counter()
-    raw_records = load_records(path)
-    total_records = len(raw_records)
-    _log(
-        f"building dataset from {path} (raw_rows={total_records}, file_size={_format_bytes(path.stat().st_size)})"
+    try:
+        total_records = _count_nonempty_lines(path)
+    except OSError:
+        raw_records = load_records(path)
+        total_records = len(raw_records)
+    file_size = _format_bytes(path.stat().st_size)
+    cache_root = _resolve_dataset_cache_dir(dataset_path=path, model_path=model_path, max_length=max_length)
+    cache_key = _build_cache_key(
+        path=path,
+        model_path=model_path,
+        max_length=max_length,
+        system_prompt=system_prompt,
+        tokenizer=tokenizer,
     )
+    cache_dir = cache_root / f"{path.stem}-{cache_key}"
 
-    tokenized_rows: list[dict[str, Any]] = []
-    dropped_rows = 0
-    sequence_lengths: list[int] = []
-    for index, raw_record in enumerate(raw_records, start=1):
-        normalized = normalize_record(raw_record, system_prompt)
-        row = tokenize_messages(normalized["messages"], tokenizer, max_length)
-        if row is not None:
-            tokenized_rows.append(row)
-            sequence_lengths.append(int(row["sequence_length"]))
-        else:
-            dropped_rows += 1
-        if index == total_records or index % 1000 == 0:
-            elapsed_seconds = time.perf_counter() - start_time
-            rows_per_second = index / elapsed_seconds if elapsed_seconds > 0 else 0.0
+    if cache_dir.exists():
+        _log(f"loading cached dataset from {cache_dir}")
+        try:
+            dataset = load_from_disk(str(cache_dir))
+            stats_path = cache_dir / "stats.json"
+            stats = json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.exists() else {
+                "raw_rows": total_records,
+                "kept_rows": len(dataset),
+                "dropped_rows": max(0, total_records - len(dataset)),
+                "elapsed_seconds": 0.0,
+                "rows_per_second": 0.0,
+                "min_sequence_length": 0,
+                "avg_sequence_length": 0.0,
+                "max_sequence_length": 0,
+                "cache_hit": True,
+                "cache_dir": str(cache_dir),
+            }
+            stats["cache_hit"] = True
+            stats["cache_dir"] = str(cache_dir)
             _log(
                 (
-                    f"tokenized {index}/{total_records} rows from {path.name} "
-                    f"(kept={len(tokenized_rows)}, dropped={dropped_rows}, "
-                    f"elapsed={elapsed_seconds:.1f}s, rows_per_sec={rows_per_second:.1f})"
+                    f"loaded cached dataset {path.name}: rows={len(dataset)} cache_dir={cache_dir}"
                 )
             )
-    elapsed_seconds = time.perf_counter() - start_time
-    kept_rows = len(tokenized_rows)
-    stats = {
+            return dataset, stats
+        except Exception as exc:
+            _log(f"cached dataset at {cache_dir} is invalid ({exc}); removing and rebuilding")
+            _remove_cache_dir(cache_dir)
+
+    _log(
+        f"building dataset from {path} (raw_rows={total_records}, file_size={file_size})"
+    )
+
+    stats: dict[str, Any] = {
         "raw_rows": total_records,
-        "kept_rows": kept_rows,
-        "dropped_rows": dropped_rows,
-        "elapsed_seconds": elapsed_seconds,
-        "rows_per_second": (total_records / elapsed_seconds) if elapsed_seconds > 0 else 0.0,
-        "min_sequence_length": min(sequence_lengths) if sequence_lengths else 0,
-        "avg_sequence_length": (sum(sequence_lengths) / kept_rows) if kept_rows else 0.0,
-        "max_sequence_length": max(sequence_lengths) if sequence_lengths else 0,
+        "kept_rows": 0,
+        "dropped_rows": 0,
+        "elapsed_seconds": 0.0,
+        "rows_per_second": 0.0,
+        "min_sequence_length": 0,
+        "avg_sequence_length": 0.0,
+        "max_sequence_length": 0,
+        "cache_hit": False,
+        "cache_dir": str(cache_dir),
     }
+    total_sequence_length = 0
+
+    def row_generator() -> Any:
+        nonlocal total_sequence_length
+        for index, raw_record in enumerate(iter_records(path), start=1):
+            normalized = normalize_record(raw_record, system_prompt)
+            row = tokenize_messages(normalized["messages"], tokenizer, max_length)
+            if row is None:
+                stats["dropped_rows"] += 1
+            else:
+                sequence_length = int(row["sequence_length"])
+                stats["kept_rows"] += 1
+                total_sequence_length += sequence_length
+                if stats["min_sequence_length"] == 0 or sequence_length < stats["min_sequence_length"]:
+                    stats["min_sequence_length"] = sequence_length
+                if sequence_length > stats["max_sequence_length"]:
+                    stats["max_sequence_length"] = sequence_length
+                yield row
+
+            if index == total_records or index % 1000 == 0:
+                elapsed_seconds = time.perf_counter() - start_time
+                rows_per_second = index / elapsed_seconds if elapsed_seconds > 0 else 0.0
+                _log(
+                    (
+                        f"tokenized {index}/{total_records} rows from {path.name} "
+                        f"(kept={stats['kept_rows']}, dropped={stats['dropped_rows']}, "
+                        f"elapsed={elapsed_seconds:.1f}s, rows_per_sec={rows_per_second:.1f})"
+                    )
+                )
+
+    dataset = Dataset.from_generator(row_generator)
+    elapsed_seconds = time.perf_counter() - start_time
+    kept_rows = int(stats["kept_rows"])
+    stats["elapsed_seconds"] = elapsed_seconds
+    stats["rows_per_second"] = (total_records / elapsed_seconds) if elapsed_seconds > 0 else 0.0
+    stats["avg_sequence_length"] = (total_sequence_length / kept_rows) if kept_rows else 0.0
     _log(
         (
             f"finished dataset {path.name}: raw={stats['raw_rows']} kept={stats['kept_rows']} "
@@ -332,7 +469,16 @@ def build_dataset(path: Path, tokenizer: Any, max_length: int, system_prompt: st
             f"{stats['min_sequence_length']}/{stats['avg_sequence_length']:.1f}/{stats['max_sequence_length']}"
         )
     )
-    return Dataset.from_list(tokenized_rows), stats
+    cache_dir.parent.mkdir(parents=True, exist_ok=True)
+    temp_cache_dir = cache_dir.parent / f".{cache_dir.name}.tmp-{int(time.time())}-{os.getpid()}"
+    _remove_cache_dir(temp_cache_dir)
+    _log(f"saving tokenized dataset cache to temporary path {temp_cache_dir}")
+    dataset.save_to_disk(str(temp_cache_dir))
+    (temp_cache_dir / "stats.json").write_text(json.dumps(stats, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    _remove_cache_dir(cache_dir)
+    temp_cache_dir.rename(cache_dir)
+    _log(f"saved tokenized dataset cache to {cache_dir}")
+    return dataset, stats
 
 
 def build_training_args_kwargs(
@@ -503,6 +649,7 @@ def main() -> None:
         tokenizer,
         args.max_length,
         args.system_prompt,
+        model_path=args.model_path,
     )
     eval_dataset = None
     eval_stats = None
@@ -512,6 +659,7 @@ def main() -> None:
             tokenizer,
             args.max_length,
             args.system_prompt,
+            model_path=args.model_path,
         )
 
     output_dir = Path(args.output_dir)
@@ -566,10 +714,12 @@ def main() -> None:
         (
             f"dataset_stats: train_seq_len[min/avg/max]="
             f"{train_stats['min_sequence_length']}/{train_stats['avg_sequence_length']:.1f}/{train_stats['max_sequence_length']} "
-            f"train_dropped={train_stats['dropped_rows']} "
+            f"train_dropped={train_stats['dropped_rows']} train_cache_hit={train_stats['cache_hit']} "
+            f"train_cache_dir={train_stats['cache_dir']} "
             f"eval_seq_len[min/avg/max]="
             f"{eval_min}/{eval_avg:.1f}/{eval_max} "
-            f"eval_dropped={eval_dropped}"
+            f"eval_dropped={eval_dropped} eval_cache_hit={eval_stats['cache_hit'] if eval_stats else False} "
+            f"eval_cache_dir={eval_stats['cache_dir'] if eval_stats else '<none>'}"
         )
     )
     trainer = Trainer(**trainer_kwargs)

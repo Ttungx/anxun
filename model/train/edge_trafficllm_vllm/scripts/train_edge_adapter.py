@@ -10,8 +10,16 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 NEW_TUN_TRAIN = REPO_ROOT / "model/train/new_tun/train/train_qwen_lora.py"
 
 
-def build_stage2_command(*, model_path: str, train_file: str, validation_file: str, stage1_adapter: str, output_dir: str) -> list[str]:
-    return [
+def build_stage2_command(
+    *,
+    model_path: str,
+    train_file: str,
+    validation_file: str,
+    stage1_adapter: str,
+    output_dir: str,
+    resume_from_checkpoint: str = "",
+) -> list[str]:
+    command = [
         sys.executable,
         str(NEW_TUN_TRAIN),
         "--model-path",
@@ -27,6 +35,9 @@ def build_stage2_command(*, model_path: str, train_file: str, validation_file: s
         "--task-name",
         "edge_trafficllm_contract",
     ]
+    if resume_from_checkpoint:
+        command.extend(["--resume-from-checkpoint", resume_from_checkpoint])
+    return command
 
 
 def main() -> None:
@@ -36,6 +47,7 @@ def main() -> None:
     parser.add_argument("--validation-file", required=True)
     parser.add_argument("--stage1-adapter", required=True)
     parser.add_argument("--output-dir", required=True)
+    parser.add_argument("--resume-from-checkpoint", default="")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     command = build_stage2_command(
@@ -44,6 +56,7 @@ def main() -> None:
         validation_file=args.validation_file,
         stage1_adapter=args.stage1_adapter,
         output_dir=args.output_dir,
+        resume_from_checkpoint=args.resume_from_checkpoint,
     )
     if args.dry_run:
         print(" ".join(command))
