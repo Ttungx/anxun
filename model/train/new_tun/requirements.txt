@@ -1,9 +1,19 @@
-# Keep the ModelScope runtime torch (2.9.1+cu128). Do not install torch here.
-# Keep pydantic compatible with the ModelScope runtime vllm.
-accelerate>=1.8,<2
-datasets>=3.0,<5
-jsonschema>=4.0,<5
-peft>=0.18,<0.19
-pydantic>=2.12,<3
-transformers>=4.55,<5
-trl>=0.19,<0.21
+# This file is intentionally empty for the ModelScope training image used by this project.
+#
+# Target image:
+# - Ubuntu 22.04
+# - Python 3.11
+# - torch 2.9.1+cu128
+# - preinstalled HF stack from the image
+#
+# Reason:
+# - training is run from a `python3 -m venv --system-site-packages` environment
+# - upgrading image-provided HF packages from this venv triggers cross-env conflicts
+# - the image currently exposes both `gradio` and `vllm`, which have incompatible
+#   `pydantic` constraints in the shared site-packages tree
+#
+# Rule:
+# - do not use this file to upgrade `torch`, `transformers`, `peft`, `trl`,
+#   `huggingface_hub`, `pydantic`, or related runtime packages on ModelScope
+# - if a package import is truly missing on a future image, install that one package
+#   explicitly after verifying the exact version needed
