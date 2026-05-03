@@ -14,7 +14,7 @@ def build_stage2_command(
     *,
     model_path: str,
     train_file: str,
-    validation_file: str,
+    validation_file: str = "",
     stage1_adapter: str,
     output_dir: str,
     resume_from_checkpoint: str = "",
@@ -36,8 +36,6 @@ def build_stage2_command(
         model_path,
         "--train-file",
         train_file,
-        "--validation-file",
-        validation_file,
         "--adapter-path",
         stage1_adapter,
         "--output-dir",
@@ -45,6 +43,8 @@ def build_stage2_command(
         "--task-name",
         "edge_trafficllm_contract",
     ]
+    if validation_file:
+        command.extend(["--validation-file", validation_file])
     if resume_from_checkpoint:
         command.extend(["--resume-from-checkpoint", resume_from_checkpoint])
     if max_length is not None:
@@ -74,7 +74,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run contract-aligned adapter training.")
     parser.add_argument("--model-path", required=True)
     parser.add_argument("--train-file", required=True)
-    parser.add_argument("--validation-file", required=True)
+    parser.add_argument("--validation-file", default="")
     parser.add_argument("--stage1-adapter", required=True)
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--resume-from-checkpoint", default="")
@@ -88,12 +88,13 @@ def main() -> None:
     parser.add_argument("--save-steps", type=int)
     parser.add_argument("--eval-steps", type=int)
     parser.add_argument("--gradient-checkpointing", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--disable-eval", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     command = build_stage2_command(
         model_path=args.model_path,
         train_file=args.train_file,
-        validation_file=args.validation_file,
+        validation_file="" if args.disable_eval else args.validation_file,
         stage1_adapter=args.stage1_adapter,
         output_dir=args.output_dir,
         resume_from_checkpoint=args.resume_from_checkpoint,
@@ -105,7 +106,7 @@ def main() -> None:
         gradient_accumulation_steps=args.gradient_accumulation_steps,
         logging_steps=args.logging_steps,
         save_steps=args.save_steps,
-        eval_steps=args.eval_steps,
+        eval_steps=None if args.disable_eval else args.eval_steps,
         gradient_checkpointing=args.gradient_checkpointing,
     )
     if args.dry_run:

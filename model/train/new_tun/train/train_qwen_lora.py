@@ -496,6 +496,48 @@ def build_training_args_kwargs(
     return kwargs
 
 
+def synchronize_resume_checkpoint_state(
+    *,
+    resume_from_checkpoint: str,
+    logging_steps: int,
+    save_steps: int,
+    eval_steps: int | None,
+    has_eval_dataset: bool,
+    max_steps: int,
+    num_train_epochs: float,
+) -> None:
+    checkpoint_dir = Path(resume_from_checkpoint)
+    trainer_state_path = checkpoint_dir / "trainer_state.json"
+    if not resume_from_checkpoint or not trainer_state_path.exists():
+        return
+
+    payload = json.loads(trainer_state_path.read_text(encoding="utf-8"))
+    updates: dict[str, Any] = {
+        "logging_steps": logging_steps,
+        "save_steps": save_steps,
+        "max_steps": max_steps,
+        "num_train_epochs": num_train_epochs,
+    }
+    updates["eval_steps"] = eval_steps if has_eval_dataset else None
+
+    changed_fields: list[str] = []
+    for field, value in updates.items():
+        if payload.get(field) != value:
+            payload[field] = value
+            changed_fields.append(field)
+
+    if not changed_fields:
+        return
+
+    trainer_state_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    _log(
+        (
+            f"synchronized checkpoint trainer_state.json at {trainer_state_path} "
+            f"(updated_fields={','.join(changed_fields)})"
+        )
+    )
+
+
 def build_trainer_init_kwargs(
     *,
     base_kwargs: dict[str, Any],
@@ -732,6 +774,15 @@ def main() -> None:
         },
         has_eval_dataset=eval_dataset is not None,
         accepted_params=set(inspect.signature(TrainingArguments.__init__).parameters),
+    )
+    synchronize_resume_checkpoint_state(
+        resume_from_checkpoint=args.resume_from_checkpoint,
+        logging_steps=args.logging_steps,
+        save_steps=args.save_steps,
+        eval_steps=args.eval_steps if eval_dataset is not None else None,
+        has_eval_dataset=eval_dataset is not None,
+        max_steps=args.max_steps,
+        num_train_epochs=args.num_train_epochs,
     )
     training_args = TrainingArguments(**training_args_kwargs)
     trainer_kwargs = build_trainer_init_kwargs(

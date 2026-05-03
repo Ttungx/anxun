@@ -76,6 +76,22 @@ def test_build_stage2_command_forwards_training_tuning_args(tmp_path: Path, monk
     assert "--no-gradient-checkpointing" in rendered
 
 
+def test_build_stage2_command_can_disable_eval(tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    module = _reload_module("scripts.train_edge_adapter")
+    command = module.build_stage2_command(
+        model_path="/models/qwen3.5-0.8b",
+        train_file="train.jsonl",
+        stage1_adapter="artifacts/stage1",
+        output_dir="artifacts/edge-traffic-v1",
+        validation_file="",
+        eval_steps=None,
+    )
+    rendered = " ".join(command)
+    assert "--validation-file" not in rendered
+    assert "--eval-steps" not in rendered
+
+
 def test_score_predictions_reports_contract_and_label_metrics():
     metrics = score_predictions(
         expected=["Malware", "Normal", "Exploit"],
@@ -149,3 +165,20 @@ def test_build_modelscope_command_forwards_training_tuning_args(tmp_path: Path, 
     assert "--save-steps 50" in rendered
     assert "--eval-steps 50" in rendered
     assert "--no-gradient-checkpointing" in rendered
+
+
+def test_build_modelscope_command_can_disable_eval(tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    module = _reload_module("scripts.modelscope_train")
+    command = module.build_modelscope_command(
+        prepared_dir="model/train/edge_trafficllm_vllm/data/local_small",
+        model_path="/models/qwen3.5-0.8b",
+        stage1_adapter="artifacts/stage1",
+        output_dir="model/train/edge_trafficllm_vllm/artifacts/edge-traffic-ms",
+        eval_steps=50,
+        disable_eval=True,
+    )
+    rendered = " ".join(command)
+    assert "--validation-file" not in rendered
+    assert "--eval-steps" not in rendered
+    assert "--disable-eval" in rendered

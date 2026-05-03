@@ -527,11 +527,10 @@ python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
   --max-length 1024 \
   --num-train-epochs 1 \
   --per-device-train-batch-size 2 \
-  --per-device-eval-batch-size 2 \
   --gradient-accumulation-steps 1 \
   --logging-steps 20 \
   --save-steps 1000 \
-  --eval-steps 5000 \
+  --disable-eval \
   --no-gradient-checkpointing \
   2>&1 | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train-full.log
 ```
@@ -544,8 +543,9 @@ python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
   - 这才是当前计划里的“完整跑完 1 个 epoch”
 - `--resume-from-checkpoint .../checkpoint-600`
   - 直接沿着已完成的进度继续
-- `--eval-steps 5000`
-  - 减少中途评估次数，避免每 `200` step 都被整套 eval 拖慢
+- `--disable-eval`
+  - full training 阶段直接关闭中途验证集评估，只保留训练和 checkpoint
+  - 全量训练完成后，再单独跑离线评估脚本
 
 现实约束：
 
@@ -643,11 +643,10 @@ python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
   --max-length 1024 \
   --num-train-epochs 1 \
   --per-device-train-batch-size 2 \
-  --per-device-eval-batch-size 2 \
   --gradient-accumulation-steps 1 \
   --logging-steps 20 \
   --save-steps 1000 \
-  --eval-steps 5000 \
+  --disable-eval \
   --no-gradient-checkpointing \
   --resume-from-checkpoint /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-600 \
   2>&1 | tee -a /mnt/workspace/train-evidence/modelscope_full_run_01/train-full.log

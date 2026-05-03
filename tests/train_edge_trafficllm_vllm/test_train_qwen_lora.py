@@ -190,3 +190,65 @@ def test_build_data_collator_pads_variable_length_labels():
     assert batch["input_ids"].tolist()[1] == [0, 21, 22]
     assert batch["attention_mask"].tolist()[1] == [0, 1, 1]
     assert batch["labels"].tolist()[1] == [-100, -100, 22]
+
+
+def test_synchronize_resume_checkpoint_state_overrides_cadence(tmp_path: Path):
+    module = _load_module()
+    checkpoint_dir = tmp_path / "checkpoint-600"
+    checkpoint_dir.mkdir(parents=True)
+    trainer_state_path = checkpoint_dir / "trainer_state.json"
+    trainer_state_path.write_text(
+        json.dumps(
+            {
+                "logging_steps": 10,
+                "save_steps": 200,
+                "eval_steps": 200,
+                "max_steps": 600,
+                "num_train_epochs": 1.0,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    module.synchronize_resume_checkpoint_state(
+        resume_from_checkpoint=str(checkpoint_dir),
+        logging_steps=20,
+        save_steps=1000,
+        eval_steps=5000,
+        has_eval_dataset=True,
+        max_steps=-1,
+        num_train_epochs=1.0,
+    )
+
+    payload = json.loads(trainer_state_path.read_text(encoding="utf-8"))
+    assert payload["logging_steps"] == 20
+    assert payload["save_steps"] == 1000
+    assert payload["eval_steps"] == 5000
+    assert payload["max_steps"] == -1
+
+
+def test_synchronize_resume_checkpoint_state_clears_eval_steps_when_eval_disabled(tmp_path: Path):
+    module = _load_module()
+    checkpoint_dir = tmp_path / "checkpoint-600"
+    checkpoint_dir.mkdir(parents=True)
+    trainer_state_path = checkpoint_dir / "trainer_state.json"
+    trainer_state_path.write_text(
+        json.dumps({"eval_steps": 200}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    module.synchronize_resume_checkpoint_state(
+        resume_from_checkpoint=str(checkpoint_dir),
+        logging_steps=20,
+        save_steps=1000,
+        eval_steps=None,
+        has_eval_dataset=False,
+        max_steps=-1,
+        num_train_epochs=1.0,
+    )
+
+    payload = json.loads(trainer_state_path.read_text(encoding="utf-8"))
+    assert payload["eval_steps"] is None

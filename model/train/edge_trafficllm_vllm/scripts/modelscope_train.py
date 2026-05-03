@@ -26,6 +26,7 @@ def build_modelscope_command(
     save_steps: int | None = None,
     eval_steps: int | None = None,
     gradient_checkpointing: bool | None = None,
+    disable_eval: bool = False,
 ) -> list[str]:
     command = [
         sys.executable,
@@ -34,13 +35,13 @@ def build_modelscope_command(
         model_path,
         "--train-file",
         str(Path(prepared_dir) / "train.jsonl"),
-        "--validation-file",
-        str(Path(prepared_dir) / "eval.jsonl"),
         "--stage1-adapter",
         stage1_adapter,
         "--output-dir",
         output_dir,
     ]
+    if not disable_eval:
+        command.extend(["--validation-file", str(Path(prepared_dir) / "eval.jsonl")])
     if resume_from_checkpoint:
         command.extend(["--resume-from-checkpoint", resume_from_checkpoint])
     if max_length is not None:
@@ -59,10 +60,12 @@ def build_modelscope_command(
         command.extend(["--logging-steps", str(logging_steps)])
     if save_steps is not None:
         command.extend(["--save-steps", str(save_steps)])
-    if eval_steps is not None:
+    if eval_steps is not None and not disable_eval:
         command.extend(["--eval-steps", str(eval_steps)])
     if gradient_checkpointing is not None:
         command.append("--gradient-checkpointing" if gradient_checkpointing else "--no-gradient-checkpointing")
+    if disable_eval:
+        command.append("--disable-eval")
     return command
 
 
@@ -83,6 +86,7 @@ def main() -> None:
     parser.add_argument("--save-steps", type=int)
     parser.add_argument("--eval-steps", type=int)
     parser.add_argument("--gradient-checkpointing", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--disable-eval", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     command = build_modelscope_command(
@@ -101,6 +105,7 @@ def main() -> None:
         save_steps=args.save_steps,
         eval_steps=args.eval_steps,
         gradient_checkpointing=args.gradient_checkpointing,
+        disable_eval=args.disable_eval,
     )
     if args.dry_run:
         print(" ".join(command))
