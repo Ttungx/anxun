@@ -136,7 +136,7 @@ sudo apt-get install -y \
 ### 5.3 运行产物目录
 
 - `modelscope_full` 数据目录：`/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full`
-- 全量训练 adapter 输出目录：`/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full`
+- 推荐训练 adapter 输出目录：`/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast`
 - 评估报告目录：`/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/reports`
 
 ### 5.4 证据目录
@@ -151,7 +151,7 @@ sudo apt-get install -y \
 mkdir -p /mnt/workspace/train-evidence/modelscope_full_run_01
 mkdir -p /mnt/workspace/tanwei/.venvs
 mkdir -p /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full
-mkdir -p /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full
+mkdir -p /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast
 mkdir -p /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/reports
 ```
 
@@ -356,7 +356,7 @@ deactivate
 
 ```bash
 mkdir -p /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full
-mkdir -p /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full
+mkdir -p /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast
 mkdir -p /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/reports
 ```
 
@@ -399,13 +399,13 @@ python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
   --prepared-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full \
   --model-path /mnt/workspace/tanwei/model/train/qwen3.5-0.8b \
   --stage1-adapter /mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke \
-  --output-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full \
+  --output-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast \
   --dry-run | tee /mnt/workspace/train-evidence/modelscope_full_run_01/modelscope-train-dry-run.txt
 
 deactivate
 ```
 
-## 12. 启动全量训练
+## 12. 启动推荐训练
 
 建议在 `tmux` 里跑：
 
@@ -423,8 +423,34 @@ python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
   --prepared-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full \
   --model-path /mnt/workspace/tanwei/model/train/qwen3.5-0.8b \
   --stage1-adapter /mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke \
-  --output-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full \
-  2>&1 | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train.log
+  --output-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast \
+  --max-length 1024 \
+  --max-steps 600 \
+  --num-train-epochs 1 \
+  --per-device-train-batch-size 4 \
+  --per-device-eval-batch-size 4 \
+  --gradient-accumulation-steps 1 \
+  --logging-steps 20 \
+  --save-steps 200 \
+  --eval-steps 200 \
+  --no-gradient-checkpointing \
+  2>&1 | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train-fast.log
+```
+
+这条命令是当前这台 `NVIDIA A10` 机器上的**推荐默认跑法**，目标是优先在单次 9 小时窗口内拿到可交付 adapter。
+
+如果这条命令因为显存不足失败，只改两处：
+
+```text
+--per-device-train-batch-size 4
+--per-device-eval-batch-size 4
+```
+
+改成：
+
+```text
+--per-device-train-batch-size 2
+--per-device-eval-batch-size 2
 ```
 
 ### 12.1 checkpoint 策略和 tokenized dataset cache
@@ -432,7 +458,7 @@ python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
 当前训练脚本的默认行为是：
 
 - 不自动续训
-- 训练过程按 `save_steps=100` 保存 checkpoint
+- 推荐训练命令按 `save_steps=200` 保存 checkpoint
 - tokenized dataset 会缓存在：
   - `/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full/.tokenized_cache/`
 
@@ -454,8 +480,8 @@ python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
 先检查输出目录里有没有 checkpoint：
 
 ```bash
-ls -lah /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full
-ls -d /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full/checkpoint-* 2>/dev/null | sort -V
+ls -lah /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast
+ls -d /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-* 2>/dev/null | sort -V
 ```
 
 如果第二条命令没有输出，说明还没有可续的 checkpoint，这时只能重新执行完整训练命令。
@@ -464,15 +490,15 @@ ls -d /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traf
 例如输出是：
 
 ```bash
-/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full/checkpoint-100
-/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full/checkpoint-200
-/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full/checkpoint-300
+/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-200
+/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-400
+/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-600
 ```
 
 那就直接用最后一个：
 
 ```text
-/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full/checkpoint-300
+/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-600
 ```
 
 然后把这个完整绝对路径直接写进续训命令：
@@ -485,9 +511,19 @@ python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
   --prepared-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full \
   --model-path /mnt/workspace/tanwei/model/train/qwen3.5-0.8b \
   --stage1-adapter /mnt/workspace/tanwei/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke \
-  --output-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full \
-  --resume-from-checkpoint /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full/checkpoint-300 \
-  2>&1 | tee -a /mnt/workspace/train-evidence/modelscope_full_run_01/train.log
+  --output-dir /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast \
+  --max-length 1024 \
+  --max-steps 600 \
+  --num-train-epochs 1 \
+  --per-device-train-batch-size 4 \
+  --per-device-eval-batch-size 4 \
+  --gradient-accumulation-steps 1 \
+  --logging-steps 20 \
+  --save-steps 200 \
+  --eval-steps 200 \
+  --no-gradient-checkpointing \
+  --resume-from-checkpoint /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-600 \
+  2>&1 | tee -a /mnt/workspace/train-evidence/modelscope_full_run_01/train-fast.log
 ```
 
 恢复成功时，日志里至少要看到：
@@ -499,18 +535,18 @@ python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
 建议额外留一份 checkpoint 目录快照：
 
 ```bash
-ls -lah /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full | tee /mnt/workspace/train-evidence/modelscope_full_run_01/checkpoint-files.txt
+ls -lah /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast | tee /mnt/workspace/train-evidence/modelscope_full_run_01/checkpoint-files.txt
 ```
 
 训练完成后检查：
 
 ```bash
-test -d /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full
-test -f /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full/adapter_config.json
-test -f /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full/adapter_model.safetensors
+test -d /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast
+test -f /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/adapter_config.json
+test -f /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/adapter_model.safetensors
 
-ls -lh /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full | tee /mnt/workspace/train-evidence/modelscope_full_run_01/adapter-files.txt
-tail -n 50 /mnt/workspace/train-evidence/modelscope_full_run_01/train.log | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train-log-tail.txt
+ls -lh /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast | tee /mnt/workspace/train-evidence/modelscope_full_run_01/adapter-files.txt
+tail -n 50 /mnt/workspace/train-evidence/modelscope_full_run_01/train-fast.log | tee /mnt/workspace/train-evidence/modelscope_full_run_01/train-log-tail.txt
 ```
 
 ## 13. 创建离线评估环境
@@ -551,8 +587,8 @@ source /mnt/workspace/tanwei/.venvs/central-edge-model-service/bin/activate
 cd /mnt/workspace/tanwei
 
 python model/train/edge_trafficllm_vllm/scripts/render_service_env.py \
-  --adapter-name edge-traffic-modelscope-full \
-  --adapter-path /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-full \
+  --adapter-name edge-traffic-modelscope-fast \
+  --adapter-path /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast \
   > /mnt/workspace/train-evidence/modelscope_full_run_01/service.env
 
 deactivate
@@ -653,8 +689,8 @@ cd /mnt/workspace/tanwei
 python model/train/edge_trafficllm_vllm/scripts/evaluate_edge_adapter.py \
   --eval-file /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/data/modelscope_full/eval.jsonl \
   --base-url http://127.0.0.1:8090 \
-  --model edge-traffic-modelscope-full \
-  --report-file /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/reports/modelscope_full_edge-traffic-modelscope-full.json
+  --model edge-traffic-modelscope-fast \
+  --report-file /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/reports/modelscope_full_edge-traffic-modelscope-fast.json
 
 deactivate
 ```
@@ -662,8 +698,8 @@ deactivate
 检查报告：
 
 ```bash
-test -f /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/reports/modelscope_full_edge-traffic-modelscope-full.json
-jq . /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/reports/modelscope_full_edge-traffic-modelscope-full.json | tee /mnt/workspace/train-evidence/modelscope_full_run_01/eval-report.pretty.json
+test -f /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/reports/modelscope_full_edge-traffic-modelscope-fast.json
+jq . /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/reports/modelscope_full_edge-traffic-modelscope-fast.json | tee /mnt/workspace/train-evidence/modelscope_full_run_01/eval-report.pretty.json
 ```
 
 ## 19. 证据目录最终至少应包含
@@ -680,7 +716,7 @@ jq . /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/reports/modelscope_f
 - `manifest.pretty.json`
 - `dataset-line-counts.txt`
 - `modelscope-train-dry-run.txt`
-- `train.log`
+- `train-fast.log`
 - `adapter-files.txt`
 - `service-env.txt`
 - `health.json`

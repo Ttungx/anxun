@@ -49,6 +49,33 @@ def test_build_stage2_command_forwards_resume_from_checkpoint(tmp_path: Path, mo
     assert command[-1] == "artifacts/edge-traffic-v1/checkpoint-100"
 
 
+def test_build_stage2_command_forwards_training_tuning_args(tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    module = _reload_module("scripts.train_edge_adapter")
+    command = module.build_stage2_command(
+        model_path="/models/qwen3.5-0.8b",
+        train_file="train.jsonl",
+        validation_file="eval.jsonl",
+        stage1_adapter="artifacts/stage1",
+        output_dir="artifacts/edge-traffic-v1",
+        max_length=1024,
+        max_steps=1000,
+        per_device_train_batch_size=2,
+        per_device_eval_batch_size=2,
+        save_steps=50,
+        eval_steps=50,
+        gradient_checkpointing=False,
+    )
+    rendered = " ".join(command)
+    assert "--max-length 1024" in rendered
+    assert "--max-steps 1000" in rendered
+    assert "--per-device-train-batch-size 2" in rendered
+    assert "--per-device-eval-batch-size 2" in rendered
+    assert "--save-steps 50" in rendered
+    assert "--eval-steps 50" in rendered
+    assert "--no-gradient-checkpointing" in rendered
+
+
 def test_score_predictions_reports_contract_and_label_metrics():
     metrics = score_predictions(
         expected=["Malware", "Normal", "Exploit"],
@@ -92,3 +119,33 @@ def test_build_modelscope_command_forwards_resume_from_checkpoint(tmp_path: Path
     )
     assert "--resume-from-checkpoint" in command
     assert command[-1] == "model/train/edge_trafficllm_vllm/artifacts/edge-traffic-ms/checkpoint-200"
+
+
+def test_build_modelscope_command_forwards_training_tuning_args(tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    module = _reload_module("scripts.modelscope_train")
+    command = module.build_modelscope_command(
+        prepared_dir="model/train/edge_trafficllm_vllm/data/local_small",
+        model_path="/models/qwen3.5-0.8b",
+        stage1_adapter="artifacts/stage1",
+        output_dir="model/train/edge_trafficllm_vllm/artifacts/edge-traffic-ms",
+        max_length=1024,
+        max_steps=1000,
+        num_train_epochs=1,
+        per_device_train_batch_size=2,
+        gradient_accumulation_steps=1,
+        logging_steps=10,
+        save_steps=50,
+        eval_steps=50,
+        gradient_checkpointing=False,
+    )
+    rendered = " ".join(command)
+    assert "--max-length 1024" in rendered
+    assert "--max-steps 1000" in rendered
+    assert "--num-train-epochs 1" in rendered
+    assert "--per-device-train-batch-size 2" in rendered
+    assert "--gradient-accumulation-steps 1" in rendered
+    assert "--logging-steps 10" in rendered
+    assert "--save-steps 50" in rendered
+    assert "--eval-steps 50" in rendered
+    assert "--no-gradient-checkpointing" in rendered
