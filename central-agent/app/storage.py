@@ -71,10 +71,39 @@ class ReportStore:
                     timeline_id TEXT PRIMARY KEY,
                     case_id TEXT NOT NULL,
                     entry_type TEXT NOT NULL,
+                    agent_role TEXT,
+                    runtime TEXT,
                     created_at TEXT NOT NULL,
                     payload_json TEXT NOT NULL
                 )
                 """
+            )
+            # Ensure legacy databases gain the collaboration metadata columns
+            # without requiring a manual migration.
+            self._ensure_column(connection, "case_timeline", "agent_role", "TEXT")
+            self._ensure_column(connection, "case_timeline", "runtime", "TEXT")
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS case_actions (
+                    action_id TEXT PRIMARY KEY,
+                    case_id TEXT NOT NULL,
+                    edge_id TEXT NOT NULL,
+                    event_id TEXT,
+                    action_type TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    runtime TEXT,
+                    payload_json TEXT NOT NULL,
+                    dispatched_at TEXT NOT NULL,
+                    ack_at TEXT,
+                    applied_at TEXT,
+                    expires_at TEXT,
+                    response_json TEXT,
+                    ack_payload_json TEXT
+                )
+                """
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_case_actions_case_id ON case_actions(case_id, dispatched_at DESC)"
             )
             connection.execute(
                 """
@@ -224,6 +253,7 @@ class ReportStore:
                     "session_id": session_id,
                 },
                 created_at=received_at,
+                agent_role="edge",
             )
             connection.execute(
                 "UPDATE cases SET updated_at = ? WHERE case_id = ?",
@@ -460,12 +490,16 @@ class ReportStore:
         payload: dict[str, Any],
         *,
         created_at: str | None = None,
+        agent_role: str | None = None,
+        runtime: str | None = None,
     ) -> None:
         normalized_case_id = self._validate_identifier(case_id, field_name="case_id")
         normalized_entry_type = self._validate_identifier(entry_type, field_name="entry_type")
         if not isinstance(payload, dict):
             raise ValueError("payload must be a JSON object.")
         timestamp = self._normalize_timestamp(created_at)
+        normalized_role = self._normalize_optional_label(agent_role, field_name="agent_role")
+        normalized_runtime = self._normalize_optional_label(runtime, field_name="runtime")
         with self._lock, self._connect() as connection:
             self._require_case_exists(connection, normalized_case_id)
             self._append_timeline_entry(
@@ -474,6 +508,8 @@ class ReportStore:
                 entry_type=normalized_entry_type,
                 payload=payload,
                 created_at=timestamp,
+                agent_role=normalized_role,
+                runtime=normalized_runtime,
             )
             connection.execute(
                 "UPDATE cases SET updated_at = ? WHERE case_id = ?",
@@ -525,23 +561,185 @@ class ReportStore:
             )
             connection.commit()
 
-    def list_case_timeline(self, case_id: str, limit: int = 100) -> list[dict[str, Any]]:
+    def list_case_timeline(
+        self,
+        case_id: str,
+        limit: int = 100,
+        *,
+        agent_role: str | None = None,
+        since: str | None = None,
+    ) -> list[dict[str, Any]]:
+        normalized_role = self._normalize_optional_label(agent_role, field_name="agent_role")
+        normalized_since = self._normalize_timestamp(since) if since else None
+        where = ["case_id = ?"]
+        params: list[Any] = [case_id]
+        if normalized_role is not None:
+            where.append("agent_role = ?")
+            params.append(normalized_role)
+        if normalized_since is not None:
+            where.append("created_at > ?")
+            params.append(normalized_since)
+        params.append(limit)
+        query = f"""
+            SELECT timeline_id, case_id, entry_type, agent_role, runtime, created_at, payload_json
+            FROM (
+                SELECT timeline_id, case_id, entry_type, agent_role, runtime, created_at, payload_json
+                FROM case_timeline
+                WHERE {' AND '.join(where)}
+                ORDER BY created_at DESC, timeline_id DESC
+                LIMIT ?
+            ) recent
+            ORDER BY created_at ASC, timeline_id ASC
+        """
+        with self._connect() as connection:
+            rows = connection.execute(query, params).fetchall()
+        return [self._decode_timeline_row(row) for row in rows]
+
+    def record_action_dispatch(
+        self,
+        *,
+        case_id: str,
+        edge_id: str,
+        action_type: str,
+        payload: dict[str, Any],
+        response: dict[str, Any] | None = None,
+        action_id: str | None = None,
+        event_id: str | None = None,
+        runtime: str | None = None,
+        dispatched_at: str | None = None,
+        expires_at: str | None = None,
+    ) -> str:
+        normalized_case_id = self._validate_identifier(case_id, field_name="case_id")
+        normalized_edge_id = self._validate_identifier(edge_id, field_name="edge_id")
+        normalized_action_type = self._validate_identifier(action_type, field_name="action_type")
+        normalized_action_id = (
+            self._validate_identifier(action_id, field_name="action_id") if action_id else str(uuid4())
+        )
+        normalized_event_id = (
+            self._validate_identifier(event_id, field_name="event_id") if event_id else None
+        )
+        normalized_runtime = self._normalize_optional_label(runtime, field_name="runtime")
+        dispatched_iso = self._normalize_timestamp(dispatched_at)
+        expires_iso = self._normalize_timestamp(expires_at) if expires_at else None
+        payload_dict = self._validate_json_object(payload or {}, field_name="payload")
+        response_dict = response if isinstance(response, dict) else None
+        status = "sent"
+        with self._lock, self._connect() as connection:
+            self._require_case_exists(connection, normalized_case_id)
+            connection.execute(
+                """
+                INSERT INTO case_actions(
+                    action_id, case_id, edge_id, event_id, action_type, status,
+                    runtime, payload_json, dispatched_at, expires_at, response_json
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    normalized_action_id,
+                    normalized_case_id,
+                    normalized_edge_id,
+                    normalized_event_id,
+                    normalized_action_type,
+                    status,
+                    normalized_runtime,
+                    self._encode_json(payload_dict),
+                    dispatched_iso,
+                    expires_iso,
+                    self._encode_json(response_dict) if response_dict is not None else None,
+                ),
+            )
+            connection.commit()
+        return normalized_action_id
+
+    def record_action_ack(
+        self,
+        *,
+        case_id: str,
+        action_id: str,
+        ack_payload: dict[str, Any] | None = None,
+        applied: bool = False,
+        ack_at: str | None = None,
+    ) -> dict[str, Any]:
+        normalized_case_id = self._validate_identifier(case_id, field_name="case_id")
+        normalized_action_id = self._validate_identifier(action_id, field_name="action_id")
+        ack_iso = self._normalize_timestamp(ack_at)
+        normalized_payload = ack_payload if isinstance(ack_payload, dict) else {}
+        next_status = "applied" if applied else "ack"
+        applied_iso = ack_iso if applied else None
+        with self._lock, self._connect() as connection:
+            row = connection.execute(
+                "SELECT case_id, status FROM case_actions WHERE action_id = ?",
+                (normalized_action_id,),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"action_id `{normalized_action_id}` does not exist.")
+            if row["case_id"] != normalized_case_id:
+                raise ValueError(
+                    f"action_id `{normalized_action_id}` is not attached to case `{normalized_case_id}`."
+                )
+            if row["status"] == "applied" and not applied:
+                # Do not downgrade an already-applied action back to ack.
+                next_status = "applied"
+            connection.execute(
+                """
+                UPDATE case_actions
+                SET status = ?, ack_at = ?, applied_at = COALESCE(applied_at, ?), ack_payload_json = ?
+                WHERE action_id = ?
+                """,
+                (
+                    next_status,
+                    ack_iso,
+                    applied_iso,
+                    self._encode_json(normalized_payload),
+                    normalized_action_id,
+                ),
+            )
+            connection.commit()
+            refreshed = connection.execute(
+                """
+                SELECT action_id, case_id, edge_id, event_id, action_type, status, runtime,
+                       payload_json, dispatched_at, ack_at, applied_at, expires_at,
+                       response_json, ack_payload_json
+                FROM case_actions
+                WHERE action_id = ?
+                """,
+                (normalized_action_id,),
+            ).fetchone()
+        return self._decode_action_row(refreshed)
+
+    def list_case_actions(
+        self,
+        case_id: str,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
         with self._connect() as connection:
             rows = connection.execute(
                 """
-                SELECT timeline_id, case_id, entry_type, created_at, payload_json
-                FROM (
-                    SELECT timeline_id, case_id, entry_type, created_at, payload_json
-                    FROM case_timeline
-                    WHERE case_id = ?
-                    ORDER BY created_at DESC, timeline_id DESC
-                    LIMIT ?
-                ) recent
-                ORDER BY created_at ASC, timeline_id ASC
+                SELECT action_id, case_id, edge_id, event_id, action_type, status, runtime,
+                       payload_json, dispatched_at, ack_at, applied_at, expires_at,
+                       response_json, ack_payload_json
+                FROM case_actions
+                WHERE case_id = ?
+                ORDER BY dispatched_at ASC, action_id ASC
+                LIMIT ?
                 """,
                 (case_id, limit),
             ).fetchall()
-        return [self._decode_timeline_row(row) for row in rows]
+        return [self._decode_action_row(row) for row in rows]
+
+    def get_case_action(self, action_id: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT action_id, case_id, edge_id, event_id, action_type, status, runtime,
+                       payload_json, dispatched_at, ack_at, applied_at, expires_at,
+                       response_json, ack_payload_json
+                FROM case_actions
+                WHERE action_id = ?
+                """,
+                (action_id,),
+            ).fetchone()
+        return self._decode_action_row(row) if row else None
 
     def insert_correction(self, record: dict[str, Any]) -> None:
         record_id = self._require_identifier(record, "record_id")
@@ -770,20 +968,45 @@ class ReportStore:
         entry_type: str,
         payload: dict[str, Any],
         created_at: str,
+        agent_role: str | None = None,
+        runtime: str | None = None,
     ) -> None:
         connection.execute(
             """
-            INSERT INTO case_timeline(timeline_id, case_id, entry_type, created_at, payload_json)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO case_timeline(
+                timeline_id, case_id, entry_type, agent_role, runtime, created_at, payload_json
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 str(uuid4()),
                 case_id,
                 entry_type,
+                agent_role,
+                runtime,
                 created_at,
                 self._encode_json(payload),
             ),
         )
+
+    def _ensure_column(
+        self,
+        connection: sqlite3.Connection,
+        table: str,
+        column: str,
+        coltype: str,
+    ) -> None:
+        existing = {row[1] for row in connection.execute(f"PRAGMA table_info({table})").fetchall()}
+        if column not in existing:
+            connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {coltype}")
+
+    def _normalize_optional_label(self, value: Any, *, field_name: str) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError(f"{field_name} must be a string when provided.")
+        cleaned = value.strip()
+        return cleaned or None
 
     def _decode_case_row(self, row: sqlite3.Row) -> dict[str, Any]:
         return {
@@ -813,12 +1036,37 @@ class ReportStore:
         }
 
     def _decode_timeline_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        keys = row.keys()
+        agent_role = row["agent_role"] if "agent_role" in keys else None
+        runtime = row["runtime"] if "runtime" in keys else None
         return {
             "timeline_id": row["timeline_id"],
             "case_id": row["case_id"],
             "entry_type": row["entry_type"],
+            "agent_role": agent_role,
+            "runtime": runtime,
             "created_at": row["created_at"],
             "payload": json.loads(row["payload_json"]),
+        }
+
+    def _decode_action_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        response_json = row["response_json"]
+        ack_payload_json = row["ack_payload_json"]
+        return {
+            "action_id": row["action_id"],
+            "case_id": row["case_id"],
+            "edge_id": row["edge_id"],
+            "event_id": row["event_id"],
+            "action_type": row["action_type"],
+            "status": row["status"],
+            "runtime": row["runtime"],
+            "payload": json.loads(row["payload_json"]),
+            "dispatched_at": row["dispatched_at"],
+            "ack_at": row["ack_at"],
+            "applied_at": row["applied_at"],
+            "expires_at": row["expires_at"],
+            "response": json.loads(response_json) if response_json else None,
+            "ack_payload": json.loads(ack_payload_json) if ack_payload_json else None,
         }
 
     def _decode_correction_row(self, row: sqlite3.Row) -> dict[str, Any]:

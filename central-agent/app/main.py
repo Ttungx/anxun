@@ -15,9 +15,14 @@ from pydantic import BaseModel, Field
 from .edge_client import EdgeClient
 from .llm_client import ExternalLLMClient
 from .models import (
+    ActionAckRequest,
     AnalysisResponse,
+    CaseActionListResponse,
+    CaseActionRecord,
     CaseListResponse,
     CaseRecord,
+    CaseTimelineEntry,
+    CaseTimelineResponse,
     CorrectionListResponse,
     CorrectionRecord,
     EdgeAnalyzeRequest,
@@ -81,6 +86,14 @@ class CaseDetailResponse(BaseModel):
     events: list[dict[str, Any]] = Field(default_factory=list)
     timeline: list[dict[str, Any]] = Field(default_factory=list)
     review: dict[str, Any] = Field(default_factory=dict)
+    runtime: str | None = None
+    decision_trace: list[dict[str, Any]] = Field(default_factory=list)
+    actions: list[CaseActionRecord] = Field(default_factory=list)
+
+
+class ActionAckResponse(BaseModel):
+    status: str
+    action: CaseActionRecord
 
 
 logger = create_logger()
@@ -88,8 +101,13 @@ store = ReportStore(os.getenv("CENTRAL_AGENT_DB_PATH", "/app/data/central-agent.
 llm_client = ExternalLLMClient()
 edge_client = EdgeClient()
 
-def get_review_runtime():
-    runtime_name = resolve_review_runtime_name()
+def get_review_runtime(runtime_override: str | None = None):
+    # When an FastAPI endpoint forwards a missing Query(default=None), `runtime_override`
+    # may arrive as a non-string default sentinel. Only treat real strings as overrides.
+    if isinstance(runtime_override, str) and runtime_override.strip():
+        runtime_name = validate_review_runtime_name(runtime_override)
+    else:
+        runtime_name = resolve_review_runtime_name()
     if runtime_name == "legacy":
         return build_legacy_runtime(store=store, llm_client=llm_client, edge_client=edge_client)
     if runtime_name == "langgraph":
@@ -220,18 +238,155 @@ async def get_case(case_id: str) -> CaseDetailResponse:
 
     events = store.list_case_events(case_id)
     timeline = store.list_case_timeline(case_id, limit=200)
+    actions = [CaseActionRecord(**item) for item in store.list_case_actions(case_id, limit=200)]
     return CaseDetailResponse(
         **case,
         events=events,
         timeline=timeline,
         correlation_summary=store.build_correlation_summary(case_id),
         review=_latest_review_entry(timeline),
+        runtime=_latest_runtime(timeline),
+        decision_trace=_decision_trace(timeline),
+        actions=actions,
+    )
+
+
+@app.get("/api/v1/cases/{case_id}/timeline", response_model=CaseTimelineResponse)
+async def get_case_timeline(
+    case_id: str,
+    role: str | None = Query(default=None, max_length=64),
+    since: str | None = Query(default=None, max_length=64),
+    limit: int = Query(default=200, ge=1, le=500),
+) -> CaseTimelineResponse:
+    if not store.get_case(case_id):
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error_code": "CASE_NOT_FOUND",
+                "message": f"Case `{case_id}` does not exist.",
+            },
+        )
+    try:
+        timeline = store.list_case_timeline(
+            case_id,
+            limit=limit,
+            agent_role=role,
+            since=since,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error_code": "CASE_TIMELINE_FILTER_INVALID",
+                "message": str(exc),
+            },
+        ) from exc
+    return CaseTimelineResponse(
+        case_id=case_id,
+        entries=[CaseTimelineEntry(**item) for item in timeline],
+    )
+
+
+@app.get("/api/v1/cases/{case_id}/actions", response_model=CaseActionListResponse)
+async def list_case_actions(
+    case_id: str,
+    limit: int = Query(default=100, ge=1, le=500),
+) -> CaseActionListResponse:
+    if not store.get_case(case_id):
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error_code": "CASE_NOT_FOUND",
+                "message": f"Case `{case_id}` does not exist.",
+            },
+        )
+    actions = store.list_case_actions(case_id, limit=limit)
+    return CaseActionListResponse(
+        case_id=case_id,
+        actions=[CaseActionRecord(**item) for item in actions],
+    )
+
+
+@app.post(
+    "/api/v1/cases/{case_id}/actions/{action_id}/ack",
+    response_model=ActionAckResponse,
+)
+async def ack_case_action(
+    case_id: str,
+    action_id: str,
+    request: ActionAckRequest,
+) -> ActionAckResponse:
+    existing = store.get_case_action(action_id)
+    if not existing:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error_code": "CASE_ACTION_NOT_FOUND",
+                "message": f"Action `{action_id}` does not exist.",
+            },
+        )
+    if existing["case_id"] != case_id:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error_code": "CASE_ACTION_NOT_FOUND",
+                "message": f"Action `{action_id}` is not attached to case `{case_id}`.",
+            },
+        )
+    try:
+        updated = store.record_action_ack(
+            case_id=case_id,
+            action_id=action_id,
+            ack_payload=request.ack_payload,
+            applied=request.applied,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error_code": "CASE_ACTION_ACK_INVALID",
+                "message": str(exc),
+            },
+        ) from exc
+    entry_type = (
+        "observation_adjusted" if request.applied else "action_acknowledged"
+    )
+    store.append_timeline_entry(
+        case_id,
+        entry_type,
+        {
+            "action_id": action_id,
+            "action_type": updated["action_type"],
+            "edge_id": updated["edge_id"],
+            "status": updated["status"],
+            "ack_payload": updated.get("ack_payload") or {},
+        },
+        agent_role="edge",
+        runtime=updated.get("runtime"),
+    )
+    return ActionAckResponse(
+        status="ok",
+        action=CaseActionRecord(**updated),
     )
 
 
 @app.post("/api/v1/cases/{case_id}/review", response_model=CaseReviewResponse)
-async def review_case(case_id: str) -> CaseReviewResponse:
-    result = await get_review_runtime().review_case(case_id)
+async def review_case(
+    case_id: str,
+    runtime: str | None = Query(default=None, max_length=64),
+) -> CaseReviewResponse:
+    runtime_override = runtime if isinstance(runtime, str) and runtime.strip() else None
+    try:
+        runtime_impl = get_review_runtime(runtime_override=runtime_override)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error_code": "REVIEW_RUNTIME_UNSUPPORTED",
+                "message": str(exc),
+            },
+        ) from exc
+    result = await runtime_impl.review_case(case_id)
     return CaseReviewResponse(**result)
 
 
@@ -369,3 +524,39 @@ def _latest_review_entry(timeline: list[dict[str, Any]]) -> dict[str, Any]:
         if entry_type == "context_requested" and isinstance(payload, dict):
             return {"decision": "request_more_context", **payload}
     return {}
+
+
+def _latest_runtime(timeline: list[dict[str, Any]]) -> str | None:
+    for item in reversed(timeline):
+        runtime = item.get("runtime")
+        if isinstance(runtime, str) and runtime.strip():
+            return runtime
+    return None
+
+
+def _decision_trace(timeline: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Compact sequence of (agent_role, entry_type, runtime, created_at) for UIs."""
+    trace: list[dict[str, Any]] = []
+    for item in timeline:
+        entry_type = item.get("entry_type")
+        if entry_type not in {
+            "event_ingested",
+            "context_requested",
+            "context_received",
+            "context_attached",
+            "case_reviewed",
+            "edge_action_dispatched",
+            "action_acknowledged",
+            "observation_adjusted",
+            "correction_recorded",
+        }:
+            continue
+        trace.append(
+            {
+                "entry_type": entry_type,
+                "agent_role": item.get("agent_role"),
+                "runtime": item.get("runtime"),
+                "created_at": item.get("created_at"),
+            }
+        )
+    return trace

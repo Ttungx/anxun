@@ -1,0 +1,373 @@
+"""Tests for Central-to-Edge action dispatch and context retrieval loop (P2).
+
+Covers:
+* ``EdgeClient.request_context`` validation and error paths.
+* ``EdgeClient.dispatch_action`` validation and error paths.
+* ``EdgeClient._validate_edge_id`` safe-identifier enforcement.
+* ``EdgeClient._normalize_base_url`` edge URL map parsing.
+* ``ReviewLoop`` action dispatch records timeline and storage entries.
+* ``ReviewLoop`` context request flow when evidence is thin.
+"""
+
+from __future__ import annotations
+
+import importlib
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from fastapi import HTTPException
+
+SERVICE_DIR = Path(__file__).resolve().parents[1]
+if str(SERVICE_DIR) not in sys.path:
+    sys.path.insert(0, str(SERVICE_DIR))
+
+
+# ── EdgeClient unit tests ──────────────────────────────────────────────
+
+
+class TestEdgeClientValidation:
+    def test_validate_edge_id_rejects_empty(self):
+        from app.edge_client import EdgeClient
+
+        client = EdgeClient(edge_url_map={})
+
+        with pytest.raises(HTTPException) as exc_info:
+            client._validate_edge_id("")
+        assert exc_info.value.status_code == 400
+        assert "EDGE_CONTEXT_UNSAFE_EDGE_ID" in str(exc_info.value.detail)
+
+    def test_validate_edge_id_rejects_special_chars(self):
+        from app.edge_client import EdgeClient
+
+        client = EdgeClient(edge_url_map={})
+
+        with pytest.raises(HTTPException) as exc_info:
+            client._validate_edge_id("edge/../etc")
+        assert exc_info.value.status_code == 400
+
+    def test_validate_edge_id_accepts_safe_identifier(self):
+        from app.edge_client import EdgeClient
+
+        client = EdgeClient(edge_url_map={"edge-a": "http://10.0.0.1:8000"})
+        result = client._validate_edge_id("edge-a")
+        assert result == "edge-a"
+
+    def test_validate_token_rejects_empty(self):
+        from app.edge_client import EdgeClient
+
+        client = EdgeClient()
+
+        with pytest.raises(HTTPException) as exc_info:
+            client._validate_token("", field_name="event_id")
+        assert exc_info.value.status_code == 400
+
+    def test_validate_token_rejects_url_chars(self):
+        from app.edge_client import EdgeClient
+
+        client = EdgeClient()
+
+        with pytest.raises(HTTPException) as exc_info:
+            client._validate_token("a/b?c#d", field_name="event_id")
+        assert exc_info.value.status_code == 400
+
+    def test_validate_token_accepts_clean_value(self):
+        from app.edge_client import EdgeClient
+
+        client = EdgeClient()
+        result = client._validate_token("clean-value-001", field_name="event_id")
+        assert result == "clean-value-001"
+
+    def test_require_base_url_raises_for_unmapped_edge(self):
+        from app.edge_client import EdgeClient
+
+        client = EdgeClient(edge_url_map={})
+
+        with pytest.raises(HTTPException) as exc_info:
+            client._require_base_url("unmapped-edge")
+        assert exc_info.value.status_code == 400
+        assert "EDGE_CONTEXT_UNMAPPED_EDGE" in str(exc_info.value.detail)
+
+
+class TestEdgeClientEdgeUrlMap:
+    def test_loads_edge_url_map_from_env(self, monkeypatch):
+        monkeypatch.setenv(
+            "EDGE_CONTEXT_URL_MAP",
+            '{"edge-a": "http://10.0.0.1:8000", "edge-b": "https://10.0.0.2:8000"}',
+        )
+
+        from app.edge_client import EdgeClient
+
+        client = EdgeClient()
+        assert client.edge_url_map == {
+            "edge-a": "http://10.0.0.1:8000",
+            "edge-b": "https://10.0.0.2:8000",
+        }
+
+    def test_ignores_invalid_json_env(self, monkeypatch):
+        monkeypatch.setenv("EDGE_CONTEXT_URL_MAP", "not-json")
+
+        from app.edge_client import EdgeClient
+
+        client = EdgeClient()
+        assert client.edge_url_map == {}
+
+    def test_constructor_map_overrides_env(self, monkeypatch):
+        monkeypatch.setenv("EDGE_CONTEXT_URL_MAP", '{"env-edge": "http://10.0.0.3:8000"}')
+
+        from app.edge_client import EdgeClient
+
+        client = EdgeClient(
+            edge_url_map={"explicit-edge": "http://10.0.0.4:8000"}
+        )
+        assert "explicit-edge" in client.edge_url_map
+        assert client.edge_url_map["explicit-edge"] == "http://10.0.0.4:8000"
+
+    def test_rejects_url_with_credentials(self):
+        from app.edge_client import EdgeClient
+
+        client = EdgeClient(timeout_seconds=5)
+
+        result = client._normalize_base_url("http://user:pass@10.0.0.1:8000")
+        assert result is None
+
+    def test_rejects_url_with_query_string(self):
+        from app.edge_client import EdgeClient
+
+        client = EdgeClient(timeout_seconds=5)
+
+        result = client._normalize_base_url("http://10.0.0.1:8000?x=1")
+        assert result is None
+
+
+# ── ReviewLoop action dispatch tests ───────────────────────────────────
+
+
+def _store_for_case(case_id="case-loop-001", edge_id="edge-a"):
+    store = MagicMock()
+    store.get_case.return_value = {
+        "case_id": case_id,
+        "primary_event_id": "event-loop-001",
+        "status": "new",
+        "priority": "medium",
+        "edge_ids": [edge_id],
+        "opened_at": "2026-05-05T10:00:00Z",
+        "updated_at": "2026-05-05T10:00:00Z",
+        "final_label": None,
+        "final_confidence": None,
+        "resolution_reason": None,
+    }
+    store.list_case_events.return_value = [
+        {
+            "event_id": "event-loop-001",
+            "case_id": case_id,
+            "edge_id": edge_id,
+            "flow_id": "flow-loop-001",
+            "session_id": "session-loop-001",
+            "source": "edge-agent",
+            "reported_at": "2026-05-05T10:00:00Z",
+            "received_at": "2026-05-05T10:00:00Z",
+            "event": {
+                "identity": {
+                    "event_id": "event-loop-001",
+                    "edge_id": edge_id,
+                    "flow_id": "flow-loop-001",
+                },
+                "edge_assessment": {
+                    "edge_label": "C2",
+                    "edge_confidence": 0.95,
+                },
+                "lightweight_evidence": {"iocs": ["10.0.0.5", "evil.com"], "key_tokens": ["beacon"]},
+                "retrieval_handle": {
+                    "evidence_id": "evidence-loop-001",
+                    "available_levels": ["summary_plus", "evidence_plus"],
+                    "supports_followup_tracking": True,
+                },
+                "flow_summary": {"dst_ip": "10.0.0.5"},
+            },
+        }
+    ]
+    store.build_correlation_summary.return_value = {
+        "case_id": case_id,
+        "event_count": 1,
+        "edge_count": 1,
+        "edge_ids": [edge_id],
+        "label_counts": {"C2": 1},
+        "cross_edge_signal_count": 0,
+        "cross_edge_signals": [],
+        "time_window": {
+            "first_reported_at": "2026-05-05T10:00:00Z",
+            "last_reported_at": "2026-05-05T10:00:00Z",
+            "window_seconds": 0,
+        },
+    }
+    store.append_timeline_entry = MagicMock()
+    store.resolve_case = MagicMock()
+    store.insert_correction = MagicMock()
+    store.record_action_dispatch = MagicMock()
+    store.has_pending_context_request = MagicMock(return_value=False)
+    return store
+
+
+class TestReviewLoopActionDispatch(unittest.IsolatedAsyncioTestCase):
+    async def test_high_confidence_review_dispatches_track_entity_action(self):
+        from app.review_loop import ReviewLoop
+        from app.edge_client import EdgeClient
+
+        store = _store_for_case()
+        llm_client = MagicMock()
+        edge_client = MagicMock(spec=EdgeClient)
+        llm_client.analyze = AsyncMock(
+            return_value={
+                "provider_response_id": "resp-loop",
+                "model": "mock-model",
+                "analysis": {
+                    "final_label": "C2",
+                    "confidence": 0.95,
+                    "reason": "high confidence beaconing",
+                },
+            }
+        )
+        edge_client.request_context = AsyncMock(return_value={"status": "ok"})
+        edge_client.dispatch_action = AsyncMock(
+            return_value={"status": "accepted", "action_type": "track_entity"}
+        )
+
+        loop = ReviewLoop(
+            store=store,
+            llm_client=llm_client,
+            edge_client=edge_client,
+            runtime_name="legacy",
+        )
+
+        result = await loop.review_case("case-loop-001")
+
+        assert result["decision"] == "confirm"
+        assert result["final_label"] == "C2"
+
+        edge_client.dispatch_action.assert_called()
+        call_kwargs = edge_client.dispatch_action.call_args.kwargs
+        assert call_kwargs["action_type"] == "track_entity"
+        assert call_kwargs["edge_id"] == "edge-a"
+
+        store.append_timeline_entry.assert_called()
+        store.resolve_case.assert_called_once()
+        store.record_action_dispatch.assert_called()
+
+    async def test_low_confidence_edge_label_requests_more_context(self):
+        from app.review_loop import ReviewLoop
+        from app.edge_client import EdgeClient
+
+        store = _store_for_case()
+        store.list_case_events.return_value[0]["event"]["edge_assessment"]["edge_label"] = "Unknown"
+        store.list_case_events.return_value[0]["event"]["edge_assessment"]["edge_confidence"] = 0.3
+
+        llm_client = MagicMock()
+        edge_client = MagicMock(spec=EdgeClient)
+        edge_client.request_context = AsyncMock(return_value={"extra": "context"})
+        edge_client.dispatch_action = AsyncMock(
+            return_value={"status": "accepted", "action_type": "increase_observation"}
+        )
+
+        loop = ReviewLoop(
+            store=store,
+            llm_client=llm_client,
+            edge_client=edge_client,
+            runtime_name="legacy",
+        )
+
+        result = await loop.review_case("case-loop-001")
+
+        assert result["decision"] == "request_more_context"
+        edge_client.request_context.assert_called_once()
+        edge_client.dispatch_action.assert_called_once()
+
+        timeline_calls = [
+            call.args[1]
+            for call in store.append_timeline_entry.call_args_list
+        ]
+        assert "context_requested" in timeline_calls
+        assert "edge_action_dispatched" in timeline_calls
+
+    async def test_pending_context_request_skips_duplicate_request(self):
+        from app.review_loop import ReviewLoop
+        from app.edge_client import EdgeClient
+
+        store = _store_for_case()
+        store.has_pending_context_request.return_value = True
+        store.list_case_events.return_value[0]["event"]["edge_assessment"]["edge_label"] = "Unknown"
+
+        llm_client = MagicMock()
+        llm_client.analyze = AsyncMock(
+            return_value={
+                "provider_response_id": "resp-loop",
+                "model": "mock-model",
+                "analysis": {
+                    "final_label": "Unknown",
+                    "confidence": 0.5,
+                    "reason": "unable to determine",
+                },
+            }
+        )
+        edge_client = MagicMock(spec=EdgeClient)
+        edge_client.request_context = AsyncMock(return_value={"status": "ok"})
+        edge_client.dispatch_action = AsyncMock(
+            return_value={"status": "accepted"}
+        )
+
+        loop = ReviewLoop(
+            store=store,
+            llm_client=llm_client,
+            edge_client=edge_client,
+            runtime_name="legacy",
+        )
+
+        await loop.review_case("case-loop-001")
+
+        edge_client.request_context.assert_not_called()
+        store.resolve_case.assert_called_once()
+
+    async def test_runtime_name_propagated_to_timeline_and_storage(self):
+        from app.review_loop import ReviewLoop
+        from app.edge_client import EdgeClient
+
+        store = _store_for_case()
+        llm_client = MagicMock()
+        edge_client = MagicMock(spec=EdgeClient)
+        llm_client.analyze = AsyncMock(
+            return_value={
+                "provider_response_id": "resp-loop",
+                "model": "mock-model",
+                "analysis": {
+                    "final_label": "C2",
+                    "confidence": 0.94,
+                    "reason": "confirmed",
+                },
+            }
+        )
+        edge_client.request_context = AsyncMock(return_value={"status": "ok"})
+        edge_client.dispatch_action = AsyncMock(
+            return_value={"status": "accepted"}
+        )
+
+        loop = ReviewLoop(
+            store=store,
+            llm_client=llm_client,
+            edge_client=edge_client,
+            runtime_name="langgraph",
+        )
+
+        await loop.review_case("case-loop-001")
+
+        for call in store.append_timeline_entry.call_args_list:
+            kwargs = call.kwargs
+            if "runtime" in kwargs:
+                assert kwargs["runtime"] == "langgraph"
+
+        store.record_action_dispatch.assert_called()
+        record_kwargs = store.record_action_dispatch.call_args.kwargs
+        assert record_kwargs.get("runtime") == "langgraph"

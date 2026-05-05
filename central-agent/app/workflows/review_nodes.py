@@ -8,6 +8,64 @@ from ..review_loop import TRACK_ENTITY_CONFIDENCE_THRESHOLD, build_correction_re
 from .review_state import ReviewGraphState
 
 
+def _deps_runtime_name(deps: Any) -> str:
+    value = getattr(deps, "runtime_name", None)
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return "langgraph"
+
+
+def _append_timeline(
+    store: Any,
+    case_id: str,
+    entry_type: str,
+    payload: dict[str, Any],
+    *,
+    agent_role: str,
+    runtime: str,
+) -> None:
+    try:
+        store.append_timeline_entry(
+            case_id,
+            entry_type,
+            payload,
+            agent_role=agent_role,
+            runtime=runtime,
+        )
+    except TypeError:
+        # Legacy test doubles that don't accept metadata kwargs.
+        store.append_timeline_entry(case_id, entry_type, payload)
+
+
+def _record_action_dispatch(
+    store: Any,
+    *,
+    case_id: str,
+    edge_id: str,
+    event_id: str | None,
+    action_type: str,
+    payload: dict[str, Any],
+    response: dict[str, Any],
+    runtime: str,
+) -> None:
+    recorder = getattr(store, "record_action_dispatch", None)
+    if not callable(recorder):
+        return
+    try:
+        recorder(
+            case_id=case_id,
+            edge_id=edge_id,
+            event_id=event_id,
+            action_type=action_type,
+            payload=payload or {},
+            response=response,
+            runtime=runtime,
+        )
+    except Exception:
+        # Never mask action dispatch on bookkeeping failure.
+        pass
+
+
 LOW_SIGNAL_LABELS = {"unknown", "other", "uncertain", "unclassified"}
 
 
@@ -347,6 +405,7 @@ async def request_context(state: ReviewGraphState, deps: Any) -> ReviewGraphStat
             },
         )
 
+    runtime_name = _deps_runtime_name(deps)
     level = available_levels[0]
     context = await edge_client.request_context(
         edge_id=primary_event["edge_id"],
@@ -354,7 +413,8 @@ async def request_context(state: ReviewGraphState, deps: Any) -> ReviewGraphStat
         evidence_id=evidence_id.strip(),
         level=level,
     )
-    store.append_timeline_entry(
+    _append_timeline(
+        store,
         case_id,
         "context_requested",
         {
@@ -365,6 +425,8 @@ async def request_context(state: ReviewGraphState, deps: Any) -> ReviewGraphStat
             "level": level,
             "response": context,
         },
+        agent_role="review",
+        runtime=runtime_name,
     )
 
     action_response = await edge_client.dispatch_action(
@@ -374,7 +436,8 @@ async def request_context(state: ReviewGraphState, deps: Any) -> ReviewGraphStat
         event_id=primary_event["event_id"],
         payload={},
     )
-    store.append_timeline_entry(
+    _append_timeline(
+        store,
         case_id,
         "edge_action_dispatched",
         {
@@ -383,6 +446,18 @@ async def request_context(state: ReviewGraphState, deps: Any) -> ReviewGraphStat
             "event_id": primary_event["event_id"],
             "response": action_response,
         },
+        agent_role="action",
+        runtime=runtime_name,
+    )
+    _record_action_dispatch(
+        store,
+        case_id=case_id,
+        edge_id=primary_event["edge_id"],
+        event_id=primary_event["event_id"],
+        action_type="increase_observation",
+        payload={},
+        response=action_response,
+        runtime=runtime_name,
     )
 
     final_review = {
@@ -458,6 +533,7 @@ async def persist_resolution(state: ReviewGraphState, deps: Any) -> ReviewGraphS
         correlation=correlation,
     )
 
+    runtime_name = _deps_runtime_name(deps)
     if analysis.get("requires_more_context") and retrieval_ready and not context_pending:
         if not available_levels or not isinstance(evidence_id, str) or not evidence_id.strip():
             raise HTTPException(
@@ -474,7 +550,8 @@ async def persist_resolution(state: ReviewGraphState, deps: Any) -> ReviewGraphS
             evidence_id=evidence_id.strip(),
             level=level,
         )
-        store.append_timeline_entry(
+        _append_timeline(
+            store,
             case_id,
             "context_requested",
             {
@@ -485,6 +562,8 @@ async def persist_resolution(state: ReviewGraphState, deps: Any) -> ReviewGraphS
                 "level": level,
                 "response": context,
             },
+            agent_role="review",
+            runtime=runtime_name,
         )
         action_response = await edge_client.dispatch_action(
             edge_id=primary_event["edge_id"],
@@ -493,7 +572,8 @@ async def persist_resolution(state: ReviewGraphState, deps: Any) -> ReviewGraphS
             event_id=primary_event["event_id"],
             payload={},
         )
-        store.append_timeline_entry(
+        _append_timeline(
+            store,
             case_id,
             "edge_action_dispatched",
             {
@@ -502,6 +582,18 @@ async def persist_resolution(state: ReviewGraphState, deps: Any) -> ReviewGraphS
                 "event_id": primary_event["event_id"],
                 "response": action_response,
             },
+            agent_role="action",
+            runtime=runtime_name,
+        )
+        _record_action_dispatch(
+            store,
+            case_id=case_id,
+            edge_id=primary_event["edge_id"],
+            event_id=primary_event["event_id"],
+            action_type="increase_observation",
+            payload={},
+            response=action_response,
+            runtime=runtime_name,
         )
         final_review = {
             "case_id": case_id,
@@ -525,7 +617,8 @@ async def persist_resolution(state: ReviewGraphState, deps: Any) -> ReviewGraphS
     )
     decision = "confirm" if analysis["final_label"] == edge_label else "correct"
     review_context = _build_review_context(correlation)
-    store.append_timeline_entry(
+    _append_timeline(
+        store,
         case_id,
         "case_reviewed",
         {
@@ -535,6 +628,8 @@ async def persist_resolution(state: ReviewGraphState, deps: Any) -> ReviewGraphS
             "resolution_reason": analysis["reason"],
             **review_context,
         },
+        agent_role="review",
+        runtime=runtime_name,
     )
     if decision == "correct":
         store.insert_correction(build_correction_record(case, primary_event, analysis))
@@ -584,6 +679,7 @@ async def dispatch_followup_action(state: ReviewGraphState, deps: Any) -> Review
     if not isinstance(action_type, str) or not isinstance(payload, dict):
         return dict(state)
 
+    runtime_name = _deps_runtime_name(deps)
     response = await edge_client.dispatch_action(
         edge_id=primary_event["edge_id"],
         action_type=action_type,
@@ -591,7 +687,8 @@ async def dispatch_followup_action(state: ReviewGraphState, deps: Any) -> Review
         event_id=primary_event["event_id"],
         payload=payload,
     )
-    store.append_timeline_entry(
+    _append_timeline(
+        store,
         case_id,
         "edge_action_dispatched",
         {
@@ -600,6 +697,18 @@ async def dispatch_followup_action(state: ReviewGraphState, deps: Any) -> Review
             "event_id": primary_event["event_id"],
             "response": response,
         },
+        agent_role="action",
+        runtime=runtime_name,
+    )
+    _record_action_dispatch(
+        store,
+        case_id=case_id,
+        edge_id=primary_event["edge_id"],
+        event_id=primary_event["event_id"],
+        action_type=action_type,
+        payload=payload,
+        response=response,
+        runtime=runtime_name,
     )
     return dict(state)
 

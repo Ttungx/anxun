@@ -327,8 +327,50 @@ class CaseTimelineEntry(BaseModel):
     timeline_id: str
     case_id: str
     entry_type: str
+    agent_role: str | None = None
+    runtime: str | None = None
     created_at: str
     payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class CaseActionRecord(BaseModel):
+    action_id: str
+    case_id: str
+    edge_id: str
+    event_id: str | None = None
+    action_type: str
+    status: str
+    runtime: str | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
+    dispatched_at: str
+    ack_at: str | None = None
+    applied_at: str | None = None
+    expires_at: str | None = None
+    response: dict[str, Any] | None = None
+    ack_payload: dict[str, Any] | None = None
+
+
+class CaseTimelineResponse(BaseModel):
+    case_id: str
+    entries: list[CaseTimelineEntry] = Field(default_factory=list)
+
+
+class CaseActionListResponse(BaseModel):
+    case_id: str
+    actions: list[CaseActionRecord] = Field(default_factory=list)
+
+
+class ActionAckRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    applied: bool = False
+    ack_payload: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("ack_payload")
+    @classmethod
+    def _validate_ack_payload(cls, value: dict[str, Any]) -> dict[str, Any]:
+        validate_structured_intel(value)
+        return value
 
 
 class CaseListResponse(BaseModel):

@@ -33,7 +33,12 @@ def validate_review_runtime_name(runtime_name: str) -> str:
 
 
 def build_legacy_runtime(*, store: object, llm_client: object, edge_client: object) -> ReviewLoop:
-    return ReviewLoop(store=store, llm_client=llm_client, edge_client=edge_client)
+    return ReviewLoop(
+        store=store,
+        llm_client=llm_client,
+        edge_client=edge_client,
+        runtime_name="legacy",
+    )
 
 
 def build_langgraph_runtime(
@@ -44,7 +49,12 @@ def build_langgraph_runtime(
         "/app/data/central-agent-review-checkpoints.db",
     ).strip() or "/app/data/central-agent-review-checkpoints.db"
 
-    deps = SimpleNamespace(store=store, llm_client=llm_client, edge_client=edge_client)
+    deps = SimpleNamespace(
+        store=store,
+        llm_client=llm_client,
+        edge_client=edge_client,
+        runtime_name="langgraph",
+    )
 
     class LangGraphReviewRuntime:
         def __init__(self, *, thread_prefix: str = "case-review") -> None:

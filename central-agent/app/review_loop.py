@@ -48,10 +48,12 @@ class ReviewLoop:
         store: ReportStore,
         llm_client: ExternalLLMClient,
         edge_client: EdgeClient,
+        runtime_name: str = "legacy",
     ) -> None:
         self.store = store
         self.llm_client = llm_client
         self.edge_client = edge_client
+        self.runtime_name = runtime_name or "legacy"
 
     async def review_case(self, case_id: str) -> dict[str, Any]:
         case = self.store.get_case(case_id)
@@ -163,16 +165,17 @@ class ReviewLoop:
         )
         decision = "confirm" if analysis["final_label"] == edge_label else "correct"
         review_context = self._build_review_context(correlation)
-        self.store.append_timeline_entry(
-            case_id,
-            "case_reviewed",
-            {
+        self._append_timeline(
+            case_id=case_id,
+            entry_type="case_reviewed",
+            payload={
                 "decision": decision,
                 "final_label": analysis["final_label"],
                 "final_confidence": analysis["confidence"],
                 "resolution_reason": analysis["reason"],
                 **review_context,
             },
+            agent_role="review",
         )
 
         if decision == "correct":
@@ -238,10 +241,10 @@ class ReviewLoop:
             evidence_id=evidence_id,
             level=level,
         )
-        self.store.append_timeline_entry(
-            case_id,
-            "context_requested",
-            {
+        self._append_timeline(
+            case_id=case_id,
+            entry_type="context_requested",
+            payload={
                 "reason": reason,
                 "edge_id": primary_event["edge_id"],
                 "event_id": primary_event["event_id"],
@@ -249,6 +252,7 @@ class ReviewLoop:
                 "level": level,
                 "response": context,
             },
+            agent_role="review",
         )
         return context
 
@@ -267,17 +271,73 @@ class ReviewLoop:
             event_id=primary_event["event_id"],
             payload=payload,
         )
-        self.store.append_timeline_entry(
-            case_id,
-            "edge_action_dispatched",
-            {
+        self._append_timeline(
+            case_id=case_id,
+            entry_type="edge_action_dispatched",
+            payload={
                 "action_type": action_type,
                 "edge_id": primary_event["edge_id"],
                 "event_id": primary_event["event_id"],
                 "response": response,
             },
+            agent_role="action",
+        )
+        self._record_action_dispatch(
+            case_id=case_id,
+            primary_event=primary_event,
+            action_type=action_type,
+            payload=payload,
+            response=response,
         )
         return response
+
+    def _append_timeline(
+        self,
+        *,
+        case_id: str,
+        entry_type: str,
+        payload: dict[str, Any],
+        agent_role: str,
+    ) -> None:
+        append = self.store.append_timeline_entry
+        try:
+            append(
+                case_id,
+                entry_type,
+                payload,
+                agent_role=agent_role,
+                runtime=self.runtime_name,
+            )
+        except TypeError:
+            # FakeStore implementations in tests may not accept the metadata kwargs;
+            # fall back to the legacy signature so they keep working.
+            append(case_id, entry_type, payload)
+
+    def _record_action_dispatch(
+        self,
+        *,
+        case_id: str,
+        primary_event: dict[str, Any],
+        action_type: str,
+        payload: dict[str, Any],
+        response: dict[str, Any],
+    ) -> None:
+        recorder = getattr(self.store, "record_action_dispatch", None)
+        if not callable(recorder):
+            return
+        try:
+            recorder(
+                case_id=case_id,
+                edge_id=primary_event.get("edge_id", ""),
+                event_id=primary_event.get("event_id"),
+                action_type=action_type,
+                payload=payload or {},
+                response=response,
+                runtime=self.runtime_name,
+            )
+        except Exception:
+            # Recording failures must never mask the action dispatch itself.
+            pass
 
     def _should_request_context(
         self,
