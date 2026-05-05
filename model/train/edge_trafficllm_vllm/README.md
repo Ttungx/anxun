@@ -10,6 +10,7 @@ This workspace holds the repo-tracked wrappers for the first local dual-optimiza
 - Raw `TrafficLLM_Datasets`, the base model, and the stage-1 instruction adapter are local assets outside this git workspace.
 - The example commands below assume the current local asset mirror at `/root/anxun/model/train/` and a local model service listening on `http://127.0.0.1:8090`.
 - `configs/dataset_plan.json` resolves dataset files relative to itself, so make sure the expected dataset mirror exists before running step 1.
+- Cloud full-training operations now live in `model/train/docs/cloud-full-training-runbook.md`. Use that runbook for ModelScope full runs, checkpoint resume, and the `--disable-eval` training path.
 
 ## Local gate
 

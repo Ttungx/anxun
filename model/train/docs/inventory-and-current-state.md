@@ -163,7 +163,7 @@
 但它的当前限制也要明确：
 
 - 它解决的是“本地闭环与云端前置验证”，还不是最终的云端交付凭证
-- 其中 `evaluate_edge_adapter.py` 仍需要进一步贴近 `edge-agent` 的真实 prompt / parse / guardrail 链路
+- `evaluate_edge_adapter.py` 现在已经复用了 `edge-agent` 侧的 runtime parser、guardrail policy 和 `max_tokens=96` 约束；当前剩余限制主要在于部分 `eval.jsonl` 样本只有串好的 instruction 文本，无法 100% 还原 runtime 输入形态
 - 是否可以进入云端全量训练，应以 [local-training-validation-gate.md](local-training-validation-gate.md) 为准，而不是以“目录看起来完整”来判断
 
 ### 5.2 旧 GGUF 设计文档

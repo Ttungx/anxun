@@ -128,13 +128,13 @@ rtk proxy python3 model/train/edge_trafficllm_vllm/scripts/train_edge_adapter.py
 
 当前特别提醒：
 
-- 现有 `scripts/evaluate_edge_adapter.py` 还不足以作为最终放行门。
-- 原因是它还没有完全复用 `edge-agent` 线上真实 prompt / parse / guardrail 链路。
+- 现有 `scripts/evaluate_edge_adapter.py` 已经复用了 `edge-agent` 线上 parser、guardrail policy 和 runtime-aligned `max_tokens=96` 约束。
+- 当前剩余限制不是 parser / guardrail 偏离，而是部分 `eval.jsonl` 样本缺少完整的 `five_tuple / flow_text / flow` metadata，评估器只能在这些样本上回退到训练记录文本，而不能 100% 复刻 runtime 输入。
 
 因此本阶段建议把离线评估门分成两层：
 
-- 临时层：先用当前脚本拿到基础对比结果
-- 放行层：在脚本补到与线上一致前，不把它当最终唯一依据
+- 工程层：用当前脚本拿到基础对比结果，并确认 contract 解析与 guardrail 行为已经对齐
+- 放行层：在默认数据构造链稳定产出足够 runtime metadata 前，不把它当最终唯一依据
 
 最终放行标准应是：
 

@@ -601,6 +601,12 @@ python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
 这条链路**不是默认自动续训**。  
 如果训练中断，按下面步骤手动恢复。
 
+以后统一按这个心智模型处理：
+
+- 先找最新 checkpoint
+- 再确认这个 checkpoint 目录是完整的
+- 最后只替换恢复命令里的 `checkpoint-XXXX`
+
 先检查输出目录里有没有 checkpoint：
 
 ```bash
@@ -629,7 +635,9 @@ ls -d /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traf
 - 这里只会看到最近保留的少量 checkpoint，不会和样本数一样多
 - 当前默认 `save_total_limit=2`，所以旧的 `checkpoint-200` 很可能已经被自动清掉，这属于正常行为
 
-然后把这个完整绝对路径直接写进续训命令：
+### 12.5.1 标准续训模板
+
+以后中断后，统一用这条模板，只替换 `checkpoint-XXXX`：
 
 ```bash
 source /mnt/workspace/tanwei/.venvs/edge-train/bin/activate
@@ -648,9 +656,45 @@ python model/train/edge_trafficllm_vllm/scripts/modelscope_train.py \
   --save-steps 1000 \
   --disable-eval \
   --no-gradient-checkpointing \
-  --resume-from-checkpoint /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-600 \
+  --resume-from-checkpoint /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-XXXX \
   2>&1 | tee -a /mnt/workspace/train-evidence/modelscope_full_run_01/train-full.log
 ```
+
+例如，如果最新 checkpoint 是 `checkpoint-5000`，那就把模板里的最后一段替换成：
+
+```text
+/mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-5000
+```
+
+### 12.5.2 自动找最新 checkpoint
+
+如果你不确定最新 checkpoint 编号，直接先执行：
+
+```bash
+ls -d /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-* 2>/dev/null | sort -V | tail -n 1
+```
+
+把输出结果复制到上面的标准续训模板里即可。
+
+### 12.5.3 恢复前先检查 checkpoint 是否完整
+
+恢复训练前，建议先看一下目标 checkpoint 目录里有没有关键文件。  
+以 `checkpoint-5000` 为例：
+
+```bash
+ls -lah /mnt/workspace/tanwei/model/train/edge_trafficllm_vllm/artifacts/edge-traffic-modelscope-fast/checkpoint-5000
+```
+
+至少应该能看到这些文件：
+
+- `trainer_state.json`
+- `optimizer.pt`
+- `scheduler.pt`
+- `rng_state.pth`
+- `adapter_model.safetensors`
+- `adapter_config.json`
+
+如果这些关键文件缺失，不要用这个 checkpoint 做 `resume_from_checkpoint`，改用上一个完整 checkpoint。
 
 恢复成功时，日志里至少要看到：
 
