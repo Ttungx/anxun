@@ -5,6 +5,7 @@
 # docs
 .zread
 .superpowers
+docs/superpowers
 docs/比赛文档
 docs/exec-plans/completed
 
@@ -18,6 +19,7 @@ docs/exec-plans/completed
 .codex/*
 .serena/
 .worktrees/
+.windsurf/
 
 # LLM model files (large binary files)
 *.gguf
