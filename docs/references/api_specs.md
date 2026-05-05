@@ -64,6 +64,72 @@ central-agent -> edge-agent
 
 返回演示样本列表。
 
+#### GET `/api/scenarios`
+
+返回 Workspace 场景演示库的 manifest 摘要列表。该接口只读取 `console/backend/app/scenarios/manifests/*.skeleton.json`，不触发真实检测。
+
+```json
+[
+  {
+    "scenario_id": "apt-lateral",
+    "title": "跨边缘 APT 横向移动",
+    "summary": "多 Edge 协同故事摘要",
+    "target_edges": ["edge1", "edge2", "edge3"],
+    "step_count": 3,
+    "tags": ["apt", "cross_edge"],
+    "expected_review_decision": "confirm",
+    "expected_action_types": ["track_entity"],
+    "requires_context_request": false
+  }
+]
+```
+
+#### GET `/api/scenarios/{scenario_id}`
+
+返回完整 scenario manifest，包括 `steps` 与 `expectations`。
+
+#### POST `/api/scenarios/{scenario_id}/dry-run`
+
+创建并返回一次 scenario dry-run。P4 第一版只生成编排计划和 expectation report：不上传 pcap，不调用 edge-agent，不调用 central-agent。
+
+```json
+{
+  "run_id": "scenario-run-uuid",
+  "scenario_id": "evidence-thin",
+  "status": "completed_dry_run",
+  "created_at": "2026-05-05T10:00:00+00:00",
+  "updated_at": "2026-05-05T10:00:00+00:00",
+  "scenario_title": "证据稀薄触发上下文回拉",
+  "summary": "review-agent 请求 context 的 dry-run 预演",
+  "target_edges": ["edge1"],
+  "steps": [
+    {
+      "step_id": "edge1-thin",
+      "edge_id": "edge1",
+      "sample": "edge1-thin-evidence.pcapng",
+      "expected_label": "Unknown",
+      "expected_agent_effect": "review-agent 触发 context_requested。",
+      "delay_seconds": 0,
+      "status": "skipped_no_pcap",
+      "dry_run_note": "Step represented in dry-run only; skipped_no_pcap because the manifest has no pcap_path."
+    }
+  ],
+  "expectation_report": [
+    {
+      "check_id": "requires_context_request",
+      "label": "Requires context request",
+      "expected": true,
+      "status": "dry_run_ready",
+      "note": "Dry-run records whether context retrieval should appear in a real run."
+    }
+  ]
+}
+```
+
+#### GET `/api/scenarios/runs/{run_id}`
+
+返回 console backend 进程内保存的 scenario dry-run。找不到 run 时返回 `404`。
+
 #### GET `/api/status/{task_id}`
 
 返回控制台侧任务状态。

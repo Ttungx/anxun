@@ -39,12 +39,14 @@ Owned:
 - 统一管理员入口
 - 浏览多个 `edge_id` 的状态、报告、案件、纠错记录
 - 触发单 Edge 分析、案件复核和全网综合研判
+- 展示 scenario manifest 库并生成 scenario dry-run 编排结果
 
 Not owned:
 
 - 流量检测流程实现
 - 边缘特征/分类推理实现
 - 中心推理模型内部实现
+- scenario dry-run 不执行真实 pcap 检测，不下发 edge 动作，不调用 central-agent 推理
 
 ### 3.2 edge-agent（边缘检测智能体）
 
@@ -149,6 +151,7 @@ Not owned:
 | `edge-agent -> central-agent` | ✅ | 上报 `event package` |
 | `central-agent -> edge-agent` | ✅ | context retrieval / action dispatch |
 | `console -> central-agent` | ✅ | Edge/Case/Correction 查询、案件复核、分析触发 |
+| `console -> scenario manifests` | ✅ | 本地 manifest 读取与 dry-run 展示，不触发真实检测 |
 
 ### 5.2 Denylist
 
@@ -159,6 +162,7 @@ Not owned:
 | `central-agent <- raw pcap/payload` | ❌ | 隐私与带宽红线 |
 | `central-agent` 自动触发全网分析 | ❌ | 当前阶段仍要求手动触发 |
 | `central-agent` 直接接管 edge 主检测链 | ❌ | 保持边缘实时性与隔离性 |
+| `scenario dry-run -> edge-agent/central-agent` | ❌ | P4 仅做编排预演，不执行真实流量或推理链路 |
 
 ## 6. 端云契约边界
 
@@ -255,6 +259,16 @@ central 通过它按需回拉：
 - 边缘检测态与中心案件态必须解耦
 - 单 Edge 报告视图与案件复核视图必须解耦
 - `console` 只展示状态，不创造独立业务状态
+
+### 8.3 scenario dry-run state
+
+P4 scenario dry-run 是 console backend 的进程内演示状态，用于把 `console/backend/app/scenarios/manifests/*.skeleton.json` 转换为可展示的编排计划：
+
+- run status：`completed_dry_run` 或 `failed`
+- step status：`completed_dry_run` 或 `skipped_no_pcap`
+- expectation status：`dry_run_ready` 或 `not_applicable`
+
+该状态不进入 central-agent 案件库，不修改 edge-agent task state，不代表真实检测已执行。
 
 ## 9. 失败隔离策略
 

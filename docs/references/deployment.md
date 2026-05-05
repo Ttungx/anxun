@@ -86,6 +86,7 @@ central-agent -> edge-agent   (central-to-edge context retrieval / actions)
 - 只有通过环境变量显式配置多个 edge 后，才会追加额外路由条目。
 - 在 docker 开发模式下，如果 `multi-edge` profile 已启动且 `edge-agent-edge2` / `edge-agent-edge3` 健康可达，`console` 会自动发现这些默认服务地址并把它们加入当前运行时 edge 集合，即使未显式设置 `EDGE_URL_MAP`。
 - `/api/edges` 仅返回当前可路由的 edge，不可路由的 edge 不作为检测目标暴露。
+- Scenario dry-run API 只读取容器内 `console/backend/app/scenarios/manifests/*.skeleton.json` 并使用进程内 run store；不需要新增环境变量、持久卷或外部服务连通性。
 
 ### 4.2 edge-agent
 
@@ -232,6 +233,7 @@ curl -s http://localhost:8003/health
 2. 调 `GET /api/cases` 与 `GET /api/corrections`，确认 central 可查询案件与纠错。
 3. 对某个案件执行 `POST /api/cases/{case_id}/review`，确认 review loop 能返回 `confirm`、`correct` 或 `request_more_context`。
 4. 当 `request_more_context` 发生时，确认 `EDGE_CONTEXT_URL_MAP` 所指 edge 可响应 retrieval。
+5. 调 `GET /api/scenarios` 与 `POST /api/scenarios/{scenario_id}/dry-run`，确认 Workspace 场景库可生成 dry-run run；该检查不应产生 edge-agent 任务或 central-agent 案件。
 
 ## 7. 数据持久化、backup 与 retention
 

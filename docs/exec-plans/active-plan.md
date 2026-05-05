@@ -1,16 +1,23 @@
 ---
 name: active-plan
-description: 当前执行计划（所有已知 workstream 已完成，等待新任务）
+description: 当前执行计划（P3 协同驾驶舱实施中）
 type: project
-status: idle
-updated_at: 2026-04-22
+status: active
+updated_at: 2026-05-05
 ---
 
 # 探微 (Tanwei) - 当前执行计划
 
-## 状态：空闲
+## 状态：P3 协同驾驶舱实施中
 
-所有已知常规 workstream 已完成。当前如有按 spec/plan 执行的临时任务，优先查看 `docs/superpowers/`；长期沉淀内容仍以 `exec-plans/` 和常规参考文档为准。
+当前工作流为 P3 Collaboration Cockpit：在现有 `console/frontend/src/components/CaseReviewPanel.tsx` 上扩展 case-level 协同驾驶舱，展示 case timeline、agent role、review runtime、decision trace、action ledger 和 correction summary。
+
+执行资料：
+
+- Spec: `docs/superpowers/specs/2026-05-05-p3-collaboration-cockpit-design.md`
+- Plan: `docs/superpowers/plans/2026-05-05-p3-collaboration-cockpit-implementation-plan.md`
+
+执行方式：按 plan 使用 subagent-driven development，保持 TDD RED/GREEN，每个任务完成后运行对应 frontend test；最终运行 `./scripts/test.sh`。
 
 ## 最近完成
 
@@ -23,6 +30,7 @@ updated_at: 2026-04-22
 | Central Edge Model Service vLLM Migration | 2026-04-17 | vLLM + HuggingFace weights 取代 llama.cpp + GGUF |
 | Phase 2 Multi-Edge Collaboration | 2026-04-15 | WP-8 至 WP-11 多 Edge 拓扑、验证、关联、控制面 |
 | Phase 1 Edge/Central Collaboration | 2026-04-13 | Event package 上报、case review loop、central-to-edge actions |
+| P2 Edge Action Implementation | 2026-05-05 | `edge-agent` context API 与 ObservationPolicy 动作真实生效，统一测试通过 |
 
 ## 红线提醒
 
