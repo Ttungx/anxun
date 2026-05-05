@@ -19,6 +19,10 @@ vi.mock('./api/client', () => ({
   getCase: vi.fn(),
   triggerCaseReview: vi.fn(),
   getCorrections: vi.fn(),
+  getScenarios: vi.fn(),
+  getScenario: vi.fn(),
+  startScenarioDryRun: vi.fn(),
+  getScenarioRun: vi.fn(),
 }))
 
 function createDeferred<T>() {
@@ -261,6 +265,50 @@ beforeEach(() => {
     context: {},
   })
   vi.mocked(client.getCorrections).mockResolvedValue([])
+  vi.mocked(client.getScenarios).mockResolvedValue([
+    {
+      scenario_id: 'apt-lateral',
+      title: '跨边缘 APT 横向移动',
+      summary: 'central-agent 关联多个 edge 并下发动作。',
+      target_edges: ['edge1', 'edge2', 'edge3'],
+      step_count: 3,
+      tags: ['apt', 'cross_edge'],
+      expected_review_decision: 'confirm',
+      expected_action_types: ['track_entity'],
+      requires_context_request: false,
+    },
+  ])
+  vi.mocked(client.startScenarioDryRun).mockResolvedValue({
+    run_id: 'scenario-run-001',
+    scenario_id: 'apt-lateral',
+    status: 'completed_dry_run',
+    created_at: '2026-05-05T10:00:00Z',
+    updated_at: '2026-05-05T10:00:00Z',
+    scenario_title: '跨边缘 APT 横向移动',
+    summary: 'central-agent 关联多个 edge 并下发动作。',
+    target_edges: ['edge1', 'edge2', 'edge3'],
+    steps: [
+      {
+        step_id: 'edge1-recon',
+        edge_id: 'edge1',
+        sample: 'edge1-recon.pcapng',
+        expected_label: 'Scan',
+        expected_agent_effect: 'edge-agent 生成初始扫描事件并上报 central-agent。',
+        delay_seconds: 0,
+        status: 'skipped_no_pcap',
+        dry_run_note: 'Step represented in dry-run only; skipped_no_pcap because the manifest has no pcap_path.',
+      },
+    ],
+    expectation_report: [
+      {
+        check_id: 'expected_review_decision',
+        label: 'Expected review decision',
+        expected: 'confirm',
+        status: 'dry_run_ready',
+        note: 'Dry-run records the review decision expected from a real scenario run.',
+      },
+    ],
+  })
 })
 
 describe('App', () => {
@@ -574,6 +622,22 @@ describe('App', () => {
     expect(screen.queryByText('案件复核')).not.toBeInTheDocument()
   })
 
+  it('loads scenarios and starts a workspace dry-run', async () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
+
+    expect(await screen.findByText('跨边缘 APT 横向移动')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dry-run 跨边缘 APT 横向移动' }))
+
+    await waitFor(() => {
+      expect(client.startScenarioDryRun).toHaveBeenCalledWith('apt-lateral')
+    })
+    expect(await screen.findByText('scenario-run-001')).toBeInTheDocument()
+    expect(await screen.findByText('edge1-recon')).toBeInTheDocument()
+    expect(await screen.findByText('dry_run_ready')).toBeInTheDocument()
+  })
+
   it('renders archive as list-plus-detail instead of a shared long control-plane page', async () => {
     render(<App />)
 
@@ -666,8 +730,8 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '威胁归档' }))
 
     expect(await screen.findByText(/case-001/)).toBeInTheDocument()
-    expect(await screen.findByText(/request_more_context/)).toBeInTheDocument()
-    expect(await screen.findByText('纠错记录 2')).toBeInTheDocument()
+    expect((await screen.findAllByText(/request_more_context/)).length).toBeGreaterThan(0)
+    expect((await screen.findAllByText('纠错记录 2')).length).toBeGreaterThan(0)
     expect(await screen.findByText('最近纠错标签: C2-latest')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '刷新并触发复核' }))

@@ -1,4 +1,9 @@
 import type { CaseDetail, CaseSummary, CorrectionRecord } from '../types/api'
+import { getCaseActionCount, getCaseTimelineCount } from '../lib/case-collaboration'
+import { CaseActionLedger } from './CaseActionLedger'
+import { CaseCollaborationTimeline } from './CaseCollaborationTimeline'
+import { CaseCorrectionSummary } from './CaseCorrectionSummary'
+import { CaseDecisionTrace } from './CaseDecisionTrace'
 
 type CaseReviewPanelProps = {
   cases: CaseSummary[]
@@ -71,6 +76,9 @@ export function CaseReviewPanel({
     return (Number.isNaN(rightTime) ? 0 : rightTime) - (Number.isNaN(leftTime) ? 0 : leftTime)
   })
   const latestCorrection = selectedCaseCorrections[0] ?? null
+  const timelineCount = caseForDisplay ? getCaseTimelineCount(caseForDisplay) : 0
+  const actionCount = caseForDisplay ? getCaseActionCount(caseForDisplay) : 0
+  const caseRuntime = caseForDisplay?.runtime ?? null
 
   return (
     <section aria-label="case review panel">
@@ -123,6 +131,12 @@ export function CaseReviewPanel({
               <p>最近决策: {formatLatestDecision(caseForDisplay)}</p>
               <p>纠错记录 {selectedCaseCorrections.length}</p>
               {latestCorrection && <p>最近纠错标签: {latestCorrection.central_label}</p>}
+              <div aria-label="case collaboration summary">
+                <p>{`runtime: ${caseRuntime || '未记录'}`}</p>
+                <p>{`协同事件 ${timelineCount}`}</p>
+                <p>{`动作记录 ${actionCount}`}</p>
+                <p>{`纠错记录 ${selectedCaseCorrections.length}`}</p>
+              </div>
               {signals.length > 0 && (
                 <div>
                   <p>{`跨 Edge 信号 ${signals.length}`}</p>
@@ -133,6 +147,14 @@ export function CaseReviewPanel({
                   ))}
                 </div>
               )}
+              <CaseCollaborationTimeline entries={caseForDisplay.timeline ?? []} />
+              <CaseActionLedger actions={caseForDisplay.actions ?? []} />
+              <CaseDecisionTrace
+                runtime={caseForDisplay.runtime}
+                review={caseForDisplay.review}
+                decisionTrace={caseForDisplay.decision_trace ?? []}
+              />
+              <CaseCorrectionSummary corrections={selectedCaseCorrections} />
               <button
                 type="button"
                 onClick={onRefreshReview}

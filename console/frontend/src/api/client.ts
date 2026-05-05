@@ -12,6 +12,9 @@ import type {
   EdgeSummary,
   NetworkAnalysisResult,
   NetworkAnalyzeRequest,
+  ScenarioDetail,
+  ScenarioRun,
+  ScenarioSummary,
   TaskStatus,
 } from '../types/api'
 
@@ -77,6 +80,62 @@ export async function getDemoSamples(signal?: RequestSignal): Promise<DemoSample
 
   if (!response.ok) {
     throw new Error('Demo sample list unavailable')
+  }
+
+  return response.json()
+}
+
+async function readApiError(response: Response, fallback: string): Promise<Error> {
+  const error = await response.json().catch(() => ({ detail: fallback }))
+  return new Error(error.detail || fallback)
+}
+
+export async function getScenarios(signal?: RequestSignal): Promise<ScenarioSummary[]> {
+  const response = signal
+    ? await fetch(`${API_BASE}/scenarios`, { signal })
+    : await fetch(`${API_BASE}/scenarios`)
+
+  if (!response.ok) {
+    throw await readApiError(response, 'Scenario list unavailable')
+  }
+
+  return response.json()
+}
+
+export async function getScenario(
+  scenarioId: string,
+  signal?: RequestSignal,
+): Promise<ScenarioDetail> {
+  const response = await fetch(`${API_BASE}/scenarios/${scenarioId}`, signal ? { signal } : undefined)
+
+  if (!response.ok) {
+    throw await readApiError(response, 'Scenario detail unavailable')
+  }
+
+  return response.json()
+}
+
+export async function startScenarioDryRun(
+  scenarioId: string,
+  signal?: RequestSignal,
+): Promise<ScenarioRun> {
+  const response = await fetch(`${API_BASE}/scenarios/${scenarioId}/dry-run`, {
+    method: 'POST',
+    signal,
+  })
+
+  if (!response.ok) {
+    throw await readApiError(response, 'Scenario dry-run failed')
+  }
+
+  return response.json()
+}
+
+export async function getScenarioRun(runId: string, signal?: RequestSignal): Promise<ScenarioRun> {
+  const response = await fetch(`${API_BASE}/scenarios/runs/${runId}`, signal ? { signal } : undefined)
+
+  if (!response.ok) {
+    throw await readApiError(response, 'Scenario run unavailable')
   }
 
   return response.json()

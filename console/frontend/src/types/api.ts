@@ -133,6 +133,77 @@ export interface DemoSample {
   size_bytes: number
 }
 
+export interface ScenarioSummary {
+  scenario_id: string
+  title: string
+  summary: string
+  target_edges: string[]
+  step_count: number
+  tags: string[]
+  expected_review_decision?: string | null
+  expected_action_types: string[]
+  requires_context_request: boolean
+}
+
+export interface ScenarioStepDetail {
+  step_id: string
+  edge_id: string
+  sample: string
+  pcap_path?: string | null
+  expected_label: string
+  expected_agent_effect: string
+  delay_seconds: number
+  notes?: string | null
+}
+
+export interface ScenarioExpectations {
+  min_case_count: number
+  min_cross_edge_signal_count: number
+  expected_review_decision?: string | null
+  expected_action_types: string[]
+  requires_context_request: boolean
+  notes?: string | null
+}
+
+export interface ScenarioDetail extends ScenarioSummary {
+  schema_version: string
+  goals: string[]
+  steps: ScenarioStepDetail[]
+  expectations: ScenarioExpectations
+}
+
+export interface ScenarioExpectationReportItem {
+  check_id: string
+  label: string
+  expected: string | number | boolean | string[] | null
+  status: string
+  note: string
+}
+
+export interface ScenarioRunStep {
+  step_id: string
+  edge_id: string
+  sample: string
+  expected_label: string
+  expected_agent_effect: string
+  delay_seconds: number
+  status: string
+  dry_run_note: string
+}
+
+export interface ScenarioRun {
+  run_id: string
+  scenario_id: string
+  status: string
+  created_at: string
+  updated_at: string
+  scenario_title: string
+  summary: string
+  target_edges: string[]
+  steps: ScenarioRunStep[]
+  expectation_report: ScenarioExpectationReportItem[]
+}
+
 export interface EdgeSummary {
   edge_id: string
   display_name: string
@@ -234,6 +305,31 @@ export interface CaseReviewDecision {
   }>
 }
 
+export interface CaseTimelineEntry {
+  entry_id?: string
+  case_id?: string
+  entry_type: string
+  payload: Record<string, unknown>
+  created_at: string
+  agent_role?: string | null
+  runtime?: string | null
+}
+
+export interface CaseActionRecord {
+  action_id: string
+  case_id: string
+  event_id?: string | null
+  edge_id?: string | null
+  action_type: string
+  status: string
+  payload: Record<string, unknown>
+  response?: Record<string, unknown> | null
+  dispatched_at?: string | null
+  acknowledged_at?: string | null
+  applied_at?: string | null
+  runtime?: string | null
+}
+
 export interface CaseSummary {
   case_id: string
   primary_event_id: string
@@ -250,7 +346,10 @@ export interface CaseSummary {
 export interface CaseDetail extends CaseSummary {
   correlation_summary: CorrelationSummary
   events: Array<Record<string, unknown>>
-  timeline: Array<Record<string, unknown>>
+  timeline: CaseTimelineEntry[]
+  actions?: CaseActionRecord[]
+  runtime?: string | null
+  decision_trace?: Array<Record<string, unknown>>
   review: CaseReviewDecision
 }
 

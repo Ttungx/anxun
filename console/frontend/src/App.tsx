@@ -6,6 +6,7 @@ import {
   getDemoSamples,
   getEdges,
   getEdgeReports,
+  getScenarios,
   getActiveTasks,
   getLatestEdgeReport,
   getTaskResult,
@@ -13,6 +14,7 @@ import {
   startDemoDetection,
   startEdgeAnalysis,
   startNetworkAnalysis,
+  startScenarioDryRun,
   triggerCaseReview,
   uploadPcap,
 } from './api/client'
@@ -45,6 +47,8 @@ import type {
   NetworkAnalysisResult,
   PipelineStage,
   SampleSource,
+  ScenarioRun,
+  ScenarioSummary,
   TaskStatus,
 } from './types/api'
 
@@ -333,6 +337,12 @@ export default function App() {
   const [demoSamplesError, setDemoSamplesError] = useState<string | null>(null)
   const [selectedDemoSampleId, setSelectedDemoSampleId] = useState<string | null>(null)
   const [demoSamplesRequestKey, setDemoSamplesRequestKey] = useState(0)
+  const [scenarios, setScenarios] = useState<ScenarioSummary[]>([])
+  const [scenariosLoading, setScenariosLoading] = useState(true)
+  const [scenariosError, setScenariosError] = useState<string | null>(null)
+  const [scenarioRun, setScenarioRun] = useState<ScenarioRun | null>(null)
+  const [scenarioRunBusyId, setScenarioRunBusyId] = useState<string | null>(null)
+  const [scenarioRunError, setScenarioRunError] = useState<string | null>(null)
   const [edges, setEdges] = useState<EdgeSummary[]>([])
   const [edgesLoading, setEdgesLoading] = useState(true)
   const [edgesError, setEdgesError] = useState<string | null>(null)
@@ -699,6 +709,20 @@ export default function App() {
     [broadcastEnabled, clearTaskRuntimeView, demoSamples, edges, invalidateRequests, pollStatus, rememberTaskSession, rememberTaskTopology, selectedEdgeId, syncActiveTask],
   )
 
+  const handleScenarioDryRun = useCallback(async (scenarioId: string) => {
+    setScenarioRunBusyId(scenarioId)
+    setScenarioRunError(null)
+
+    try {
+      const run = await startScenarioDryRun(scenarioId)
+      setScenarioRun(run)
+    } catch (runError) {
+      setScenarioRunError(runError instanceof Error ? runError.message : '场景 dry-run 失败')
+    } finally {
+      setScenarioRunBusyId(null)
+    }
+  }, [])
+
   const handleReset = useCallback(() => {
     invalidateRequests()
     setTaskId(null)
@@ -834,6 +858,33 @@ export default function App() {
   useEffect(() => {
     setSelectedEdgeId((currentSelected) => getValidSelectedEdgeId(currentSelected, edges))
   }, [edges])
+
+  useEffect(() => {
+    let cancelled = false
+
+    setScenariosLoading(true)
+    setScenariosError(null)
+
+    void getScenarios()
+      .then((loadedScenarios) => {
+        if (cancelled) return
+        setScenarios(loadedScenarios)
+      })
+      .catch((loadError) => {
+        if (cancelled) return
+        setScenarios([])
+        setScenariosError(loadError instanceof Error ? loadError.message : '场景加载失败')
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setScenariosLoading(false)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -1357,6 +1408,15 @@ export default function App() {
       error: demoSamplesError,
       onSelect: setSelectedDemoSampleId,
       onStart: handleDemoStart,
+    },
+    scenarios: {
+      items: scenarios,
+      isLoading: scenariosLoading,
+      error: scenariosError,
+      latestRun: scenarioRun,
+      runBusyScenarioId: scenarioRunBusyId,
+      runError: scenarioRunError,
+      onStartDryRun: handleScenarioDryRun,
     },
     broadcast: {
       enabled: broadcastEnabled,
