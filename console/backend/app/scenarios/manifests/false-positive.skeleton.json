@@ -1,0 +1,30 @@
+{
+  "schema_version": "scenario/v1",
+  "scenario_id": "false-positive",
+  "title": "高熵良性流量误报澄清",
+  "summary": "edge-agent 因为 SVM 触发标记一段实际良性的高熵流量，central-agent 复核后驳回，写入 correction。",
+  "goals": [
+    "演示 review-agent 主动驳回 edge 的初判",
+    "演示 correction 列表沉淀供训练回流"
+  ],
+  "target_edges": ["edge1"],
+  "steps": [
+    {
+      "step_id": "edge1-benign-but-high-entropy",
+      "edge_id": "edge1",
+      "sample": "edge1-suspicious-but-benign.pcapng",
+      "expected_label": "Unknown",
+      "expected_agent_effect": "edge-agent 标记可疑，central-agent 复核后将 final_label 改为 Benign 并写 correction。",
+      "delay_seconds": 0.0
+    }
+  ],
+  "expectations": {
+    "min_case_count": 1,
+    "min_cross_edge_signal_count": 0,
+    "expected_review_decision": "correct",
+    "expected_action_types": [],
+    "requires_context_request": false,
+    "notes": "P4 阶段补齐 pcap；correction_recorded 事件由 P5 启用。"
+  },
+  "tags": ["false_positive", "correction"]
+}

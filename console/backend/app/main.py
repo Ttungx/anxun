@@ -23,6 +23,12 @@ from pydantic import BaseModel, Field
 
 from app.central_client import CentralAgentClient
 from app.edge_routing import get_routable_edge_ids, resolve_edge_targets
+from app.scenarios import (
+    ScenarioRunStore,
+    load_all_manifests,
+    scenario_detail,
+    scenario_summary,
+)
 
 
 def create_logger() -> logging.Logger:
@@ -104,6 +110,7 @@ STATIC_DIR = Path("/app/static")
 
 tasks: Dict[str, Dict[str, Any]] = {}
 central_agent_client = CentralAgentClient(CENTRAL_AGENT_URL, logger)
+scenario_run_store = ScenarioRunStore()
 
 
 @asynccontextmanager
@@ -745,8 +752,44 @@ async def get_corrections() -> List[Dict[str, Any]]:
     return central_agent_client.list_corrections()
 
 
+def _scenario_by_id(scenario_id: str):
+    for manifest in load_all_manifests():
+        if manifest.scenario_id == scenario_id:
+            return manifest
+    return None
+
+
+@app.get("/api/scenarios")
+def list_scenarios() -> list[dict[str, Any]]:
+    return [scenario_summary(manifest) for manifest in load_all_manifests()]
+
+
+@app.get("/api/scenarios/{scenario_id}")
+def get_scenario(scenario_id: str) -> dict[str, Any]:
+    manifest = _scenario_by_id(scenario_id)
+    if manifest is None:
+        raise HTTPException(status_code=404, detail="Scenario not found")
+    return scenario_detail(manifest)
+
+
+@app.post("/api/scenarios/{scenario_id}/dry-run")
+def start_scenario_dry_run(scenario_id: str) -> dict[str, Any]:
+    manifest = _scenario_by_id(scenario_id)
+    if manifest is None:
+        raise HTTPException(status_code=404, detail="Scenario not found")
+    return scenario_run_store.create(manifest)
+
+
+@app.get("/api/scenarios/runs/{run_id}")
+def get_scenario_run(run_id: str) -> dict[str, Any]:
+    run = scenario_run_store.get(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Scenario run not found")
+    return run
+
+
 @app.post("/api/detect", response_model=DetectionResponse)
-async def detect_pcap(
+async def upload_pcap(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
 ) -> DetectionResponse:

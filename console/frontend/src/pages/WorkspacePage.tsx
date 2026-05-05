@@ -1,9 +1,18 @@
 import { ActiveTaskRail } from '../components/ActiveTaskRail'
 import { DemoSampleLibrary } from '../components/DemoSampleLibrary'
+import { ScenarioLibrary } from '../components/ScenarioLibrary'
+import { ScenarioRunPanel } from '../components/ScenarioRunPanel'
 import { UploadWorkspace } from '../components/UploadWorkspace'
 import { WorkflowProgressPanel, type WorkflowProgressPanelProps } from '../components/workflow-progress/WorkflowProgressPanel'
 import { WorkspaceSnapshotSection } from '../sections/WorkspaceSnapshotSection'
-import type { ActiveTaskSummary, DemoSample, DetectionResult, SampleSource } from '../types/api'
+import type {
+  ActiveTaskSummary,
+  DemoSample,
+  DetectionResult,
+  SampleSource,
+  ScenarioRun,
+  ScenarioSummary,
+} from '../types/api'
 import styles from './WorkspacePage.module.css'
 
 type WorkspacePageProps = {
@@ -23,6 +32,15 @@ type WorkspacePageProps = {
     error: string | null
     onSelect: (sampleId: string) => void
     onStart: (sampleId: string) => Promise<boolean>
+  }
+  scenarios: {
+    items: ScenarioSummary[]
+    isLoading: boolean
+    error: string | null
+    latestRun: ScenarioRun | null
+    runBusyScenarioId: string | null
+    runError: string | null
+    onStartDryRun: (scenarioId: string) => void
   }
   broadcast: {
     enabled: boolean
@@ -47,6 +65,7 @@ export function WorkspacePage({
   sourceActions,
   upload,
   demo,
+  scenarios,
   broadcast,
   workspaceRuntime,
   workflowProgress,
@@ -144,6 +163,14 @@ export function WorkspacePage({
                 />
               </>
             )}
+            <ScenarioLibrary
+              scenarios={scenarios.items}
+              isLoading={scenarios.isLoading}
+              error={scenarios.error}
+              busyScenarioId={scenarios.runBusyScenarioId}
+              onStartDryRun={scenarios.onStartDryRun}
+            />
+            <ScenarioRunPanel run={scenarios.latestRun} error={scenarios.runError} />
           </div>
 
           <div className={styles.column}>
