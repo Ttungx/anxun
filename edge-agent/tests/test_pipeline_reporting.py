@@ -393,6 +393,27 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response["level"], "correlated_flows")
         self.assertEqual(response["payload"]["correlated_flows"][0]["flow_id"], "flow-002")
 
+    async def test_canonical_context_endpoint_returns_cached_evidence(self):
+        main.evidence_cache.put(
+            event_id="event-001",
+            evidence_id="evidence-001",
+            summary={"headline": "beaconing"},
+            evidence={"tokens": ["dns"]},
+            correlated_flows=[{"flow_id": "flow-002"}],
+            raw_window={"window_seconds": 5, "snippet": "GET /health"},
+        )
+
+        response = await main.get_context_by_evidence_id(
+            "evidence-001",
+            event_id="event-001",
+            level="summary_plus",
+        )
+
+        self.assertEqual(response["event_id"], "event-001")
+        self.assertEqual(response["evidence_id"], "evidence-001")
+        self.assertEqual(response["level"], "summary_plus")
+        self.assertEqual(response["payload"]["summary"]["headline"], "beaconing")
+
     async def test_execute_action_endpoint_accepts_supported_actions(self):
         response = await main.execute_action({"action_type": "increase_observation"})
         self.assertEqual(response["status"], "accepted")
@@ -404,6 +425,24 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response["status"], "accepted")
         self.assertEqual(response["action_type"], "track_entity")
         self.assertEqual(response["tracked_entity"], {"ip": "10.0.0.5"})
+
+    async def test_execute_action_endpoint_updates_observation_policy(self):
+        response = await main.execute_action(
+            {
+                "action_type": "track_entity",
+                "case_id": "case-001",
+                "event_id": "event-001",
+                "entity": "10.0.0.5",
+                "tracking_ttl_seconds": 60,
+            }
+        )
+
+        self.assertEqual(response["status"], "accepted")
+        self.assertTrue(
+            main.observation_policy.should_track_flow(
+                ("10.0.0.5", 50123, "8.8.8.8", 443, "TCP")
+            )
+        )
 
     async def test_execute_action_endpoint_rejects_unsupported_action(self):
         with self.assertRaises(main.HTTPException) as ctx:

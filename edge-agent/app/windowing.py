@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 
 FlowKey = Tuple[str, int, str, int, str]
@@ -30,10 +30,17 @@ class SuspiciousWindow:
 
 
 class SuspiciousWindowManager:
-    def __init__(self, packet_limit: int, time_limit_seconds: float, idle_timeout_seconds: float):
+    def __init__(
+        self,
+        packet_limit: int,
+        time_limit_seconds: float,
+        idle_timeout_seconds: float,
+        observation_policy: Any | None = None,
+    ):
         self.packet_limit = packet_limit
         self.time_limit_seconds = time_limit_seconds
         self.idle_timeout_seconds = idle_timeout_seconds
+        self.observation_policy = observation_policy
         self._active: Dict[FlowKey, SuspiciousWindow] = {}
 
     def active_window_count(self, flow_key: FlowKey) -> int:
@@ -71,16 +78,19 @@ class SuspiciousWindowManager:
 
         if "FIN" in packet.tcp_flags or "RST" in packet.tcp_flags:
             return [self._close(flow_key, "flow_closed")]
-        if window.packet_count >= self.packet_limit:
+        limits = self._effective_limits(flow_key)
+
+        if window.packet_count >= limits["packet_limit"]:
             return [self._close(flow_key, "packet_limit")]
-        if (window.last_seen_at - window.started_at) >= self.time_limit_seconds:
+        if (window.last_seen_at - window.started_at) >= limits["time_limit_seconds"]:
             return [self._close(flow_key, "time_limit")]
         return []
 
     def flush_idle(self, *, now: float) -> List[SuspiciousWindow]:
         closed: List[SuspiciousWindow] = []
         for flow_key, window in list(self._active.items()):
-            if (now - window.last_seen_at) >= self.idle_timeout_seconds:
+            limits = self._effective_limits(flow_key)
+            if (now - window.last_seen_at) >= limits["idle_timeout_seconds"]:
                 closed.append(self._close(flow_key, "idle_timeout"))
         return closed
 
@@ -93,3 +103,17 @@ class SuspiciousWindowManager:
         window = self._active.pop(flow_key)
         window.close_reason = reason
         return window
+
+    def _effective_limits(self, flow_key: FlowKey) -> dict[str, float | int]:
+        if self.observation_policy is None:
+            return {
+                "packet_limit": self.packet_limit,
+                "time_limit_seconds": self.time_limit_seconds,
+                "idle_timeout_seconds": self.idle_timeout_seconds,
+            }
+        return self.observation_policy.effective_window_limits(
+            flow_key,
+            packet_limit=self.packet_limit,
+            time_limit_seconds=self.time_limit_seconds,
+            idle_timeout_seconds=self.idle_timeout_seconds,
+        )

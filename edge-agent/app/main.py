@@ -46,6 +46,7 @@ except ImportError:
     FiveTuple = None
     PacketInfo = Any
 from .incident_aggregator import aggregate_incidents
+from .observation_policy import ObservationPolicy
 from .report_mapper import build_edge_report_payload
 from .report_mapper import build_event_package
 from .traffic_tokenizer import TrafficTokenizer
@@ -218,6 +219,7 @@ central_reporter = CentralReporter(
     timeout_seconds=CENTRAL_AGENT_TIMEOUT_SECONDS,
 )
 evidence_cache = EvidenceCache(default_ttl_seconds=EVIDENCE_CACHE_TTL_SECONDS)
+observation_policy = ObservationPolicy(default_ttl_seconds=EVIDENCE_CACHE_TTL_SECONDS)
 
 
 def utc_now_iso() -> str:
@@ -366,7 +368,17 @@ def record_packet_for_flow(
     *,
     max_packet_count: int,
     max_time_window: int,
+    flow_key: tuple[str, int, str, int, str] | None = None,
+    policy: ObservationPolicy | None = None,
 ) -> bool:
+    if policy is not None and flow_key is not None:
+        limits = policy.effective_flow_limits(
+            flow_key,
+            max_packet_count=max_packet_count,
+            max_time_window=max_time_window,
+        )
+        max_packet_count = int(limits["max_packet_count"])
+        max_time_window = int(limits["max_time_window"])
     if flow.packet_count >= max_packet_count:
         return False
     if flow.packet_count > 0 and (packet_info.timestamp - flow.start_time) > max_time_window:
@@ -732,8 +744,14 @@ async def run_detection_pipeline(task_id: str):
             packet_limit=32,
             time_limit_seconds=2,
             idle_timeout_seconds=1,
+            observation_policy=observation_policy,
         )
-        scheduler = DeepAnalysisScheduler(max_inflight=2, merge_gap_seconds=0.5, promotion_confidence=0.85)
+        scheduler = DeepAnalysisScheduler(
+            max_inflight=2,
+            merge_gap_seconds=0.5,
+            promotion_confidence=0.85,
+            observation_policy=observation_policy,
+        )
         normal_count = 0
         logger.info(f"[Task {task_id}] Stage 1: Packet intake")
         if can_use_strict_streaming_replay(task, flow_processor):
@@ -833,6 +851,8 @@ async def run_detection_pipeline(task_id: str):
                         packet_info,
                         max_packet_count=flow_processor.max_packet_count,
                         max_time_window=flow_processor.max_time_window,
+                        flow_key=flow_key,
+                        policy=observation_policy,
                     ):
                         continue
 
@@ -1378,6 +1398,15 @@ async def start_detection(
 
 @app.get("/api/v1/events/{event_id}/context")
 async def get_event_context(event_id: str, level: str, evidence_id: str) -> dict[str, Any]:
+    return _build_context_response(event_id=event_id, evidence_id=evidence_id, level=level)
+
+
+@app.get("/api/v1/context/{evidence_id}")
+async def get_context_by_evidence_id(evidence_id: str, event_id: str, level: str = "summary_plus") -> dict[str, Any]:
+    return _build_context_response(event_id=event_id, evidence_id=evidence_id, level=level)
+
+
+def _build_context_response(*, event_id: str, evidence_id: str, level: str) -> dict[str, Any]:
     try:
         payload = evidence_cache.get(event_id, evidence_id, level=level)
     except ValueError as exc:
@@ -1407,31 +1436,17 @@ async def get_event_context(event_id: str, level: str, evidence_id: str) -> dict
 
 @app.post("/api/v1/actions")
 async def execute_action(request: dict[str, Any]) -> dict[str, Any]:
-    action_type = str(request.get("action_type") or "").strip()
-
-    if action_type == "increase_observation":
-        return {
-            "status": "accepted",
-            "action_type": action_type,
-            "case_id": request.get("case_id"),
-            "event_id": request.get("event_id"),
-            "tracking_ttl_seconds": evidence_cache.default_ttl_seconds,
-        }
-    if action_type == "track_entity":
-        return {
-            "status": "accepted",
-            "action_type": action_type,
-            "case_id": request.get("case_id"),
-            "event_id": request.get("event_id"),
-            "tracked_entity": request.get("entity"),
-        }
-    raise HTTPException(
-        status_code=400,
-        detail={
-            "error_code": "UNSUPPORTED_ACTION",
-            "message": f"Unsupported action `{action_type}`.",
-        },
-    )
+    try:
+        return observation_policy.apply_action(request)
+    except ValueError as exc:
+        action_type = str(request.get("action_type") or "").strip()
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error_code": "UNSUPPORTED_ACTION",
+                "message": f"Unsupported action `{action_type}`.",
+            },
+        ) from exc
 
 
 @app.get("/api/status/{task_id}")

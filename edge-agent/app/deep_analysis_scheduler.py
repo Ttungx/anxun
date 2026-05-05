@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import List, Tuple
+from typing import Any, List, Tuple
 
 
 FlowKey = Tuple[str, int, str, int, str]
@@ -21,10 +21,17 @@ class ScheduledWindow:
 
 
 class DeepAnalysisScheduler:
-    def __init__(self, max_inflight: int, merge_gap_seconds: float = 0.5, promotion_confidence: float = 0.85):
+    def __init__(
+        self,
+        max_inflight: int,
+        merge_gap_seconds: float = 0.5,
+        promotion_confidence: float = 0.85,
+        observation_policy: Any | None = None,
+    ):
         self.max_inflight = max_inflight
         self.merge_gap_seconds = merge_gap_seconds
         self.promotion_confidence = promotion_confidence
+        self.observation_policy = observation_policy
         self._queue: List[ScheduledWindow] = []
         self._inflight: List[ScheduledWindow] = []
         self._pending_promotion: List[ScheduledWindow] = []
@@ -49,7 +56,8 @@ class DeepAnalysisScheduler:
         }
 
     def enqueue(self, window: ScheduledWindow) -> None:
-        if window.svm_confidence < self.promotion_confidence:
+        limits = self._effective_limits(window.flow_key)
+        if window.svm_confidence < limits["promotion_confidence"]:
             self._pending_promotion.append(window)
             return
 
@@ -74,11 +82,27 @@ class DeepAnalysisScheduler:
 
     def start_available(self) -> List[ScheduledWindow]:
         started: List[ScheduledWindow] = []
-        while self._queue and len(self._inflight) < self.max_inflight:
+        while self._queue:
+            window = self._queue[0]
+            limits = self._effective_limits(window.flow_key)
+            if len(self._inflight) >= limits["max_inflight"]:
+                break
             window = self._queue.pop(0)
             self._inflight.append(window)
             started.append(window)
         return started
+
+    def _effective_limits(self, flow_key: FlowKey) -> dict[str, int | float]:
+        if self.observation_policy is None:
+            return {
+                "max_inflight": self.max_inflight,
+                "promotion_confidence": self.promotion_confidence,
+            }
+        return self.observation_policy.effective_scheduler_limits(
+            flow_key,
+            max_inflight=self.max_inflight,
+            promotion_confidence=self.promotion_confidence,
+        )
 
     def mark_done(self, window_id: str) -> None:
         self._inflight = [item for item in self._inflight if item.window_id != window_id]
