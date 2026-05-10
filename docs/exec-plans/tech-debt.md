@@ -14,12 +14,12 @@ type: project
 |----|------|----------|----------|------|
 | TD-026 | docs | `completed/` 目录移至 .gitignore 后，多个文档仍引用 `2026-04-21-archive-summary.md` | 2026-04-22 | 已修复：CLAUDE.md、docs/README.md、active-plan.md、agents.md |
 | TD-025 | docs | `agent-operating-model.md` 已精简为索引文件，指向 `agent-harness.md` | 2026-04-21 | 合并重叠内容 |
-| TD-015 | docs | Workstream D (central/console presentation) 需最终验证 central/console 对同一 edge 的主风险结论一致性 | 2026-04-18 | incidents 渲染已实现，比赛文档已创建，待最终验收 |
 
 ## 已解决债务
 
 | ID | 模块 | 问题描述 | 解决日期 | 解决方案 |
 |----|------|----------|----------|----------|
+| TD-015 | console | Workstream D (central/console presentation) 需最终验证 central/console 对同一 edge 的主风险结论一致性 | 2026-05-10 | 已新增契约测试锁定 console edge inventory 以 central latest report 的 `risk_level` / `threat_count` 为准，避免 archive summary 与 latest report 漂移 |
 | TD-024 | docs | 文档错误宣称 `docs/superpowers/` 已移除并归档到 `completed/`，与当前仓库现状不符 | 2026-04-23 | 已修复：README、active-plan、tech-debt 同步回当前结构 |
 | TD-021 | docs | `docs/superpowers/` 中旧设计/计划文档状态说明与后续目录治理曾发生漂移 | 2026-04-21 | 已收敛为“执行资料保留在 docs/superpowers，后续按需要再沉淀/归档” |
 | TD-022 | docs | `active-plan.md` 引用已删除的 4-19 文档路径 | 2026-04-21 | 已更新 `active-plan.md`，移除过期引用 |

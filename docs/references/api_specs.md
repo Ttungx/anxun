@@ -227,7 +227,8 @@ central-agent -> edge-agent
 
 #### GET `/api/cases`
 
-返回案件列表。
+返回案件列表。支持可选 `status` 查询参数，用于拉取人工复核队列等状态子集，例如
+`GET /api/cases?status=needs_human_review`。
 
 ```json
 [
@@ -408,6 +409,42 @@ central-agent -> edge-agent
     "created_at": "2026-04-12T10:05:00+00:00"
   }
 ]
+```
+
+#### GET `/api/observability/summary`
+
+返回 central-agent 的 P6 观测摘要，供 console dashboard 或外部控制面读取。该接口代理
+`central-agent` 的 `GET /api/v1/observability/summary`；当 central-agent 不可用时，返回同结构的空计数。
+
+```json
+{
+  "generated_at": "2026-05-01T08:00:00Z",
+  "case_count_by_status": {
+    "resolved": 2,
+    "needs_human_review": 1
+  },
+  "timeline_event_count_by_agent_role": {
+    "edge": 4,
+    "review": 3,
+    "action": 2
+  },
+  "timeline_event_count_by_type": {
+    "event_ingested": 4,
+    "case_reviewed": 3,
+    "action_dispatched": 2
+  },
+  "timeline_event_count_by_role_and_type": {
+    "review": {
+      "case_reviewed": 3
+    }
+  },
+  "action_count_by_status": {
+    "sent": 1,
+    "applied": 1
+  },
+  "action_failure_rate": 0.0,
+  "review_decision_latency_ms_avg": 1200
+}
 ```
 
 ## 3. edge-agent API

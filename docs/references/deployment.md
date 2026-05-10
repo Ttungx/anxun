@@ -132,6 +132,19 @@ central-agent -> edge-agent   (central-to-edge context retrieval / actions)
 - 代理层会把缺失 `model` 或显式请求基础 `MODEL_NAME` 的调用改写为 `DEFAULT_ADAPTER`，这样 edge-agent 无需感知服务侧 adapter mount 细节。
 - 当前代理面向 edge-agent 的非流式 `chat.completions` 调用；若后续需要 `stream=true` 或完整 OpenAI 兼容语义，应单独扩展。
 
+#### P6 观测与 adapter 切换
+
+`central-agent` 暴露两个轻量观测入口，供压测、答辩演示和 dashboard 采集：
+
+- `GET /api/v1/observability/summary`：返回结构化 JSON，包含 case 状态计数、timeline 的 `agent_role` / `entry_type` 计数、action 状态计数、action 失败率、平均 review 决策耗时。
+- `GET /metrics`：返回 Prometheus text format，可采集 `central_agent_case_total`、`central_agent_timeline_event_total`、`central_agent_action_total`、`central_agent_review_decision_latency_ms_avg`、`central_agent_action_failure_rate`。
+
+adapter 热切换默认保持关闭：
+
+- 默认演示与开发环境继续使用 `ENABLE_ADAPTERS=false`。
+- 当 correction 导出和再训练完成后，可显式改为 `ENABLE_ADAPTERS=true`，并设置 `DEFAULT_ADAPTER` 与 `DEFAULT_ADAPTER_PATH` 指向 `artifacts/` 下的 adapter 产物。
+- `edge-agent` 可继续保持 `CLASSIFICATION_MODEL_BASE_URL=http://central-edge-model-service:8090`，必要时通过 `CLASSIFICATION_ADAPTER_NAME` 指定服务侧 adapter 名称。
+
 ### 4.3 central-agent
 
 | 变量 | 默认值 | 说明 |

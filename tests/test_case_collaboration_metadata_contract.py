@@ -48,8 +48,9 @@ def _isolate_app_namespace():
 
 def _load_central_module(name: str):
     """Import an ``app.*`` module from the central-agent service tree."""
-    if str(CENTRAL_AGENT_DIR) not in sys.path:
-        sys.path.insert(0, str(CENTRAL_AGENT_DIR))
+    central_path = str(CENTRAL_AGENT_DIR)
+    sys.path[:] = [path for path in sys.path if path != central_path]
+    sys.path.insert(0, central_path)
     for cached in [mod for mod in sys.modules if mod == "app" or mod.startswith("app.")]:
         sys.modules.pop(cached, None)
     return importlib.import_module(name)

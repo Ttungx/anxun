@@ -26,10 +26,11 @@ COLLABORATION_PATH = ROOT / "central-agent" / "app" / "collaboration.py"
 
 def _load_scenarios_module():
     """Import ``app.scenarios.manifest_schema`` from the console backend tree."""
-    if str(CONSOLE_BACKEND_DIR) not in sys.path:
-        sys.path.insert(0, str(CONSOLE_BACKEND_DIR))
+    console_backend_path = str(CONSOLE_BACKEND_DIR)
+    sys.path[:] = [path for path in sys.path if path != console_backend_path]
+    sys.path.insert(0, console_backend_path)
     # Force a fresh import so other test modules cannot poison this namespace.
-    for cached in [name for name in sys.modules if name.startswith("app.scenarios")]:
+    for cached in [name for name in sys.modules if name == "app" or name.startswith("app.")]:
         sys.modules.pop(cached, None)
     import importlib
 
