@@ -21,16 +21,25 @@ type ArchiveDetailPanelProps = {
     selectedCaseId: string | null
     selectedCase: CaseDetail | null
     selectedCaseSnapshot: CaseDetail | null
+    humanReviewQueue: CaseSummary[]
     corrections: CorrectionRecord[]
     listLoading: boolean
     detailLoading: boolean
     listError: string | null
     detailError: string | null
     reviewBusy: boolean
+    humanReviewBusy: boolean
     caseEdgeFilter: string
     availableEdgeIds: string[]
     onSelectCase: (caseId: string) => void
     onRefreshReview: () => void
+    onRequestHumanReview: (request: { caseId: string; reason: string }) => void
+    onSubmitHumanReview: (request: {
+      caseId: string
+      finalLabel: string
+      reason: string
+      notes: string
+    }) => void
     onCaseEdgeFilterChange: (edgeId: string) => void
   }
 }
@@ -61,16 +70,20 @@ export function ArchiveDetailPanel({
           selectedCaseId={caseReview.selectedCaseId}
           selectedCase={caseReview.selectedCase}
           selectedCaseSnapshot={caseReview.selectedCaseSnapshot}
+          humanReviewQueue={caseReview.humanReviewQueue}
           corrections={caseReview.corrections}
           listLoading={caseReview.listLoading}
           detailLoading={caseReview.detailLoading}
           listError={caseReview.listError}
           detailError={caseReview.detailError}
           reviewBusy={caseReview.reviewBusy}
+          humanReviewBusy={caseReview.humanReviewBusy}
           caseEdgeFilter={caseReview.caseEdgeFilter}
           availableEdgeIds={caseReview.availableEdgeIds}
           onSelectCase={caseReview.onSelectCase}
           onRefreshReview={caseReview.onRefreshReview}
+          onRequestHumanReview={caseReview.onRequestHumanReview}
+          onSubmitHumanReview={caseReview.onSubmitHumanReview}
           onCaseEdgeFilterChange={caseReview.onCaseEdgeFilterChange}
         />
       </section>

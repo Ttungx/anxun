@@ -12,15 +12,23 @@ import type {
   EdgeSummary,
   NetworkAnalysisResult,
   NetworkAnalyzeRequest,
+  ObservabilitySummary,
   ScenarioDetail,
   ScenarioRun,
   ScenarioSummary,
   TaskStatus,
+  HumanReviewRequest,
+  HumanReviewResult,
+  HumanReviewSubmission,
 } from '../types/api'
 
 const API_BASE = '/api'
 
 type RequestSignal = AbortSignal | undefined
+
+type CaseListOptions = {
+  status?: string
+}
 
 export async function uploadPcap(file: File, signal?: RequestSignal): Promise<DetectionResponse> {
   const formData = new FormData()
@@ -230,8 +238,24 @@ export async function startNetworkAnalysis(
   return response.json()
 }
 
-export async function getCases(): Promise<CaseSummary[]> {
-  const response = await fetch(`${API_BASE}/cases`)
+export async function getObservabilitySummary(): Promise<ObservabilitySummary> {
+  const response = await fetch(`${API_BASE}/observability/summary`)
+
+  if (!response.ok) {
+    throw await readApiError(response, 'Observability summary unavailable')
+  }
+
+  return response.json()
+}
+
+export async function getCases(options: CaseListOptions = {}): Promise<CaseSummary[]> {
+  const params = new URLSearchParams()
+  const normalizedStatus = options.status?.trim()
+  if (normalizedStatus) {
+    params.set('status', normalizedStatus)
+  }
+  const query = params.toString()
+  const response = await fetch(`${API_BASE}/cases${query ? `?${query}` : ''}`)
 
   if (!response.ok) {
     throw new Error('Case list unavailable')
@@ -269,6 +293,42 @@ export async function getCorrections(): Promise<CorrectionRecord[]> {
 
   if (!response.ok) {
     throw new Error('Corrections unavailable')
+  }
+
+  return response.json()
+}
+
+export async function requestHumanReview(
+  caseId: string,
+  request: HumanReviewRequest,
+): Promise<HumanReviewResult> {
+  const response = await fetch(`${API_BASE}/cases/${caseId}/human-review/request`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  })
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: 'Human review request failed' }))
+    throw new Error(error.detail || 'Human review request failed')
+  }
+
+  return response.json()
+}
+
+export async function submitHumanReview(
+  caseId: string,
+  request: HumanReviewSubmission,
+): Promise<HumanReviewResult> {
+  const response = await fetch(`${API_BASE}/cases/${caseId}/human-review`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  })
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: 'Human review submission failed' }))
+    throw new Error(error.detail || 'Human review submission failed')
   }
 
   return response.json()

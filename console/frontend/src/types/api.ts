@@ -254,6 +254,17 @@ export interface NetworkAnalysisResult {
   edges: NetworkAnalysisEdge[]
 }
 
+export interface ObservabilitySummary {
+  generated_at: string
+  case_count_by_status: Record<string, number>
+  timeline_event_count_by_agent_role: Record<string, number>
+  timeline_event_count_by_type: Record<string, number>
+  timeline_event_count_by_role_and_type: Record<string, Record<string, number>>
+  action_count_by_status: Record<string, number>
+  action_failure_rate: number
+  review_decision_latency_ms_avg: number | null
+}
+
 export interface CorrelationSignal {
   signal_type: string
   signal_key: string
@@ -364,6 +375,7 @@ export interface CorrectionRecord {
   central_label: string
   central_confidence: number | null
   correction_reason: string
+  review_notes?: string | null
   initial_evidence_summary: Record<string, unknown>
   retrieved_context_summary: Record<string, unknown>
   model_versions: Record<string, unknown>
@@ -378,4 +390,20 @@ export interface CaseReviewResult {
   final_confidence: number | null
   reason: string | null
   context: Record<string, unknown>
+}
+
+export interface HumanReviewRequest {
+  reason: string
+}
+
+export interface HumanReviewSubmission {
+  final_label: string
+  reason: string
+  notes?: string
+}
+
+export interface HumanReviewResult {
+  status: string
+  case: CaseSummary
+  correction?: CorrectionRecord | null
 }

@@ -19,6 +19,9 @@ vi.mock('./api/client', () => ({
   getCase: vi.fn(),
   triggerCaseReview: vi.fn(),
   getCorrections: vi.fn(),
+  getObservabilitySummary: vi.fn(),
+  requestHumanReview: vi.fn(),
+  submitHumanReview: vi.fn(),
   getScenarios: vi.fn(),
   getScenario: vi.fn(),
   startScenarioDryRun: vi.fn(),
@@ -265,6 +268,33 @@ beforeEach(() => {
     context: {},
   })
   vi.mocked(client.getCorrections).mockResolvedValue([])
+  vi.mocked(client.getObservabilitySummary).mockResolvedValue({
+    generated_at: '2026-05-01T08:00:00Z',
+    case_count_by_status: {
+      resolved: 2,
+      needs_human_review: 1,
+    },
+    timeline_event_count_by_agent_role: {
+      edge: 4,
+      review: 3,
+      action: 2,
+    },
+    timeline_event_count_by_type: {
+      event_ingested: 4,
+      case_reviewed: 3,
+    },
+    timeline_event_count_by_role_and_type: {
+      review: {
+        case_reviewed: 3,
+      },
+    },
+    action_count_by_status: {
+      sent: 1,
+      applied: 1,
+    },
+    action_failure_rate: 0.125,
+    review_decision_latency_ms_avg: 1200,
+  })
   vi.mocked(client.getScenarios).mockResolvedValue([
     {
       scenario_id: 'apt-lateral',
@@ -648,12 +678,32 @@ describe('App', () => {
     expect(screen.queryByText('Sample Source')).not.toBeInTheDocument()
   })
 
+  it('loads the human review queue through the status-filtered case API', async () => {
+    render(<App />)
+
+    await waitFor(() => {
+      expect(client.getCases).toHaveBeenCalledWith({ status: 'needs_human_review' })
+    })
+  })
+
   it('renders overview content inside distinct section blocks with readable grouping', async () => {
     const { container } = render(<App />)
 
     await screen.findByRole('heading', { name: '系统总览' })
 
     expect(container.querySelectorAll('[data-section-block="true"]').length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('renders the P6 observability summary on the overview', async () => {
+    render(<App />)
+
+    expect(await screen.findByText('P6 观测摘要')).toBeInTheDocument()
+    expect(screen.getByText('动作失败率')).toBeInTheDocument()
+    expect(screen.getByText('12.5%')).toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(client.getObservabilitySummary).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('renders case review visibility and allows triggering review refresh', async () => {

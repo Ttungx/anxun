@@ -17,6 +17,7 @@ export function CaseCorrectionSummary({ corrections }: CaseCorrectionSummaryProp
               <strong>{`${correction.edge_label} → ${correction.central_label}`}</strong>
               <p>{correction.edge_id}</p>
               <p>{correction.correction_reason}</p>
+              {correction.review_notes && <p>{correction.review_notes}</p>}
               <p>{correction.review_status}</p>
               <p>{correction.created_at}</p>
             </li>

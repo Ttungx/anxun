@@ -2,6 +2,7 @@ import logging
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
+from urllib.parse import urlencode
 
 import httpx
 
@@ -193,9 +194,13 @@ class CentralAgentClient:
             self.logger.warning("central-agent unavailable for network analysis, using fallback data: %s", exc)
             return build_mock_network_analysis()
 
-    def list_cases(self) -> List[Dict[str, Any]]:
+    def list_cases(self, *, status: str | None = None) -> List[Dict[str, Any]]:
         try:
-            payload = self._get("/api/v1/cases")
+            path = "/api/v1/cases"
+            normalized_status = status.strip() if isinstance(status, str) else None
+            if normalized_status:
+                path = f"{path}?{urlencode({'status': normalized_status})}"
+            payload = self._get(path)
             if isinstance(payload, dict):
                 cases = payload.get("cases", [])
                 return cases if isinstance(cases, list) else []
@@ -251,9 +256,72 @@ class CentralAgentClient:
             self.logger.warning("central-agent unavailable for correction list: %s", exc)
             return []
 
+    def get_observability_summary(self) -> Dict[str, Any]:
+        try:
+            payload = self._get("/api/v1/observability/summary")
+            return payload if isinstance(payload, dict) else build_empty_observability_summary()
+        except httpx.HTTPError as exc:
+            self.logger.warning("central-agent unavailable for observability summary: %s", exc)
+            return build_empty_observability_summary()
+
+    def request_case_human_review(self, case_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            return self._post(
+                f"/api/v1/cases/{case_id}/human-review/request",
+                payload=payload,
+            )
+        except httpx.HTTPError as exc:
+            self.logger.warning(
+                "central-agent unavailable for human review request %s: %s",
+                case_id,
+                exc,
+            )
+            return {
+                "status": "unavailable",
+                "case": {
+                    "case_id": case_id,
+                    "status": "unavailable",
+                },
+                "correction": None,
+            }
+
+    def submit_case_human_review(self, case_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            return self._post(
+                f"/api/v1/cases/{case_id}/human-review",
+                payload=payload,
+            )
+        except httpx.HTTPError as exc:
+            self.logger.warning(
+                "central-agent unavailable for human review submission %s: %s",
+                case_id,
+                exc,
+            )
+            return {
+                "status": "unavailable",
+                "case": {
+                    "case_id": case_id,
+                    "status": "unavailable",
+                },
+                "correction": None,
+            }
+
 
 def build_display_name(edge_id: str) -> str:
     return edge_id.replace("_", " ").replace("-", " ").strip().title()
+
+
+def build_empty_observability_summary() -> Dict[str, Any]:
+    return {
+        "generated_at": utc_now_iso(),
+        "case_count_by_status": {},
+        "timeline_event_count_by_agent_role": {},
+        "timeline_event_count_by_type": {},
+        "timeline_event_count_by_role_and_type": {},
+        "action_count_by_status": {},
+        "action_failure_rate": 0.0,
+        "review_decision_latency_ms_avg": None,
+    }
 
 
 def extract_analysis_summary(payload: Any) -> str | None:

@@ -6,15 +6,18 @@ import {
   getDemoSamples,
   getEdges,
   getEdgeReports,
+  getObservabilitySummary,
   getScenarios,
   getActiveTasks,
   getLatestEdgeReport,
   getTaskResult,
   getTaskStatus,
+  requestHumanReview,
   startDemoDetection,
   startEdgeAnalysis,
   startNetworkAnalysis,
   startScenarioDryRun,
+  submitHumanReview,
   triggerCaseReview,
   uploadPcap,
 } from './api/client'
@@ -45,6 +48,7 @@ import type {
   EdgeLatestReport,
   EdgeSummary,
   NetworkAnalysisResult,
+  ObservabilitySummary,
   PipelineStage,
   SampleSource,
   ScenarioRun,
@@ -360,6 +364,9 @@ export default function App() {
   const [networkAnalysis, setNetworkAnalysis] = useState<NetworkAnalysisResult | null>(null)
   const [networkAnalyzeBusy, setNetworkAnalyzeBusy] = useState(false)
   const [networkAnalysisError, setNetworkAnalysisError] = useState<string | null>(null)
+  const [observabilitySummary, setObservabilitySummary] = useState<ObservabilitySummary | null>(null)
+  const [observabilityLoading, setObservabilityLoading] = useState(true)
+  const [observabilityError, setObservabilityError] = useState<string | null>(null)
   const [cases, setCases] = useState<CaseSummary[]>([])
   const [casesLoading, setCasesLoading] = useState(true)
   const [casesError, setCasesError] = useState<string | null>(null)
@@ -369,6 +376,8 @@ export default function App() {
   const [caseDetailLoading, setCaseDetailLoading] = useState(false)
   const [caseDetailError, setCaseDetailError] = useState<string | null>(null)
   const [caseReviewBusy, setCaseReviewBusy] = useState(false)
+  const [humanReviewBusy, setHumanReviewBusy] = useState(false)
+  const [humanReviewQueue, setHumanReviewQueue] = useState<CaseSummary[]>([])
   const [corrections, setCorrections] = useState<CorrectionRecord[]>([])
   const [caseEdgeFilter, setCaseEdgeFilter] = useState<string>('all')
   const [networkScope, setNetworkScope] = useState<'all' | 'selected'>('all')
@@ -862,6 +871,35 @@ export default function App() {
   useEffect(() => {
     let cancelled = false
 
+    setObservabilityLoading(true)
+    setObservabilityError(null)
+
+    void getObservabilitySummary()
+      .then((summary) => {
+        if (cancelled) return
+        setObservabilitySummary(summary)
+      })
+      .catch((loadError) => {
+        if (cancelled) return
+        setObservabilitySummary(null)
+        setObservabilityError(
+          loadError instanceof Error ? loadError.message : '观测摘要加载失败',
+        )
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setObservabilityLoading(false)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+
     setScenariosLoading(true)
     setScenariosError(null)
 
@@ -889,8 +927,12 @@ export default function App() {
   useEffect(() => {
     let cancelled = false
 
-    void Promise.allSettled([getCases(), getCorrections()])
-      .then(([casesResult, correctionsResult]) => {
+    void Promise.allSettled([
+      getCases(),
+      getCases({ status: 'needs_human_review' }),
+      getCorrections(),
+    ])
+      .then(([casesResult, humanReviewQueueResult, correctionsResult]) => {
         if (cancelled) return
 
         if (casesResult.status === 'fulfilled') {
@@ -913,6 +955,12 @@ export default function App() {
               ? casesResult.reason.message
               : 'Case 列表加载失败',
           )
+        }
+
+        if (humanReviewQueueResult.status === 'fulfilled') {
+          setHumanReviewQueue(humanReviewQueueResult.value)
+        } else {
+          setHumanReviewQueue([])
         }
 
         if (correctionsResult.status === 'fulfilled') {
@@ -1157,14 +1205,16 @@ export default function App() {
 
     try {
       await triggerCaseReview(selectedCaseId)
-      const [caseDetail, correctionRows] = await Promise.all([
+      const [caseDetail, correctionRows, humanReviewRows] = await Promise.all([
         getCase(selectedCaseId),
         getCorrections(),
+        getCases({ status: 'needs_human_review' }),
       ])
 
       setSelectedCase(caseDetail)
       setSelectedCaseSnapshot(caseDetail)
       setCorrections(correctionRows)
+      setHumanReviewQueue(humanReviewRows)
       setCases((currentCases) =>
         currentCases.map((caseItem) =>
           caseItem.case_id === selectedCaseId
@@ -1185,6 +1235,74 @@ export default function App() {
       setCaseReviewBusy(false)
     }
   }, [selectedCaseId])
+
+  const refreshCaseReviewState = useCallback(async (caseId: string) => {
+    const [caseRows, humanReviewRows, caseDetail, correctionRows] = await Promise.all([
+      getCases(),
+      getCases({ status: 'needs_human_review' }),
+      getCase(caseId),
+      getCorrections(),
+    ])
+    setCases(caseRows)
+    setHumanReviewQueue(humanReviewRows)
+    setSelectedCase(caseDetail)
+    setSelectedCaseSnapshot(caseDetail)
+    setCorrections(correctionRows)
+  }, [])
+
+  const handleRequestHumanReview = useCallback(async ({
+    caseId,
+    reason,
+  }: {
+    caseId: string
+    reason: string
+  }) => {
+    setHumanReviewBusy(true)
+    setCaseDetailError(null)
+
+    try {
+      await requestHumanReview(caseId, { reason })
+      await refreshCaseReviewState(caseId)
+      setSelectedCaseId(caseId)
+    } catch (reviewError) {
+      setCaseDetailError(
+        reviewError instanceof Error ? reviewError.message : '人工复核申请失败',
+      )
+    } finally {
+      setHumanReviewBusy(false)
+    }
+  }, [refreshCaseReviewState])
+
+  const handleSubmitHumanReview = useCallback(async ({
+    caseId,
+    finalLabel,
+    reason,
+    notes,
+  }: {
+    caseId: string
+    finalLabel: string
+    reason: string
+    notes: string
+  }) => {
+    setHumanReviewBusy(true)
+    setCaseDetailError(null)
+
+    try {
+      await submitHumanReview(caseId, {
+        final_label: finalLabel,
+        reason,
+        notes,
+      })
+      await refreshCaseReviewState(caseId)
+      setSelectedCaseId(caseId)
+    } catch (reviewError) {
+      setCaseDetailError(
+        reviewError instanceof Error ? reviewError.message : '人工复核提交失败',
+      )
+    } finally {
+      setHumanReviewBusy(false)
+    }
+  }, [refreshCaseReviewState])
 
   const currentStage = STAGE_COPY[stage] ?? STAGE_COPY.pending
   const currentRuntimeTask =
@@ -1476,16 +1594,20 @@ export default function App() {
       selectedCaseId,
       selectedCase,
       selectedCaseSnapshot,
+      humanReviewQueue,
       corrections,
       listLoading: casesLoading,
       detailLoading: !!selectedCaseId && caseDetailLoading,
       listError: casesError,
       detailError: caseDetailError,
       reviewBusy: caseReviewBusy,
+      humanReviewBusy,
       caseEdgeFilter,
       availableEdgeIds,
       onSelectCase: setSelectedCaseId,
       onRefreshReview: handleCaseReviewRefresh,
+      onRequestHumanReview: handleRequestHumanReview,
+      onSubmitHumanReview: handleSubmitHumanReview,
       onCaseEdgeFilterChange: (edgeId: string) => {
         setCaseEdgeFilter(edgeId)
         if (edgeId !== 'all') {
@@ -1554,6 +1676,11 @@ export default function App() {
                   setNetworkScope(networkScope === 'all' ? 'selected' : 'all')
                 },
                 onNetworkAnalyze: handleNetworkAnalyze,
+              }}
+              observability={{
+                summary: observabilitySummary,
+                isLoading: observabilityLoading,
+                error: observabilityError,
               }}
               recentActivity={{
                 activeTask: currentRuntimeTask,

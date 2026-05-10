@@ -1,5 +1,6 @@
 import { EdgeInventorySection } from '../sections/EdgeInventorySection'
 import { NetworkInsightSection } from '../sections/NetworkInsightSection'
+import { ObservabilitySection } from '../sections/ObservabilitySection'
 import { RecentActivitySection } from '../sections/RecentActivitySection'
 import { buildConsoleViewModel, buildOverviewViewModel } from '../lib/view-models'
 import type {
@@ -8,6 +9,7 @@ import type {
   EdgeReportHistoryItem,
   EdgeSummary,
   NetworkAnalysisResult,
+  ObservabilitySummary,
 } from '../types/api'
 import styles from './OverviewPage.module.css'
 
@@ -43,6 +45,11 @@ type OverviewPageProps = {
     onToggleNetworkScope: () => void
     onNetworkAnalyze: () => void | Promise<void>
   }
+  observability: {
+    summary: ObservabilitySummary | null
+    isLoading: boolean
+    error: string | null
+  }
   recentActivity: {
     activeTask: ActiveTaskSummary | null
     status: string
@@ -64,6 +71,7 @@ export function OverviewPage({
   hero,
   edgeInventory,
   networkInsight,
+  observability,
   recentActivity,
 }: OverviewPageProps) {
   const metrics = [
@@ -118,6 +126,13 @@ export function OverviewPage({
           hasSelectedEdge={networkInsight.hasSelectedEdge}
           onToggleScope={networkInsight.onToggleNetworkScope}
           onNetworkAnalyze={networkInsight.onNetworkAnalyze}
+        />
+
+        <ObservabilitySection
+          className={styles.spanBoth}
+          summary={observability.summary}
+          isLoading={observability.isLoading}
+          error={observability.error}
         />
 
         <RecentActivitySection

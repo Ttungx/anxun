@@ -15,7 +15,7 @@ from typing import Any, AsyncIterator, Dict, List
 
 import aiofiles
 import httpx
-from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -177,6 +177,16 @@ class DemoDetectRequest(BaseModel):
 
 class NetworkAnalyzeBody(BaseModel):
     edge_ids: list[str] = Field(default_factory=list)
+
+
+class HumanReviewQueueBody(BaseModel):
+    reason: str = Field(..., min_length=1, max_length=4000)
+
+
+class HumanReviewSubmissionBody(BaseModel):
+    final_label: str = Field(..., min_length=1, max_length=256)
+    reason: str = Field(..., min_length=1, max_length=4000)
+    notes: str | None = Field(default=None, max_length=4000)
 
 
 def build_display_name(filename: str) -> str:
@@ -733,8 +743,9 @@ async def analyze_network(request: NetworkAnalyzeBody | None = None) -> Dict[str
 
 
 @app.get("/api/cases")
-async def get_cases() -> List[Dict[str, Any]]:
-    return central_agent_client.list_cases()
+async def get_cases(status: str | None = Query(default=None, max_length=64)) -> List[Dict[str, Any]]:
+    normalized_status = status.strip() if isinstance(status, str) and status.strip() else None
+    return central_agent_client.list_cases(status=normalized_status)
 
 
 @app.get("/api/cases/{case_id}")
@@ -750,6 +761,36 @@ async def review_case(case_id: str) -> Dict[str, Any]:
 @app.get("/api/corrections")
 async def get_corrections() -> List[Dict[str, Any]]:
     return central_agent_client.list_corrections()
+
+
+@app.get("/api/observability/summary")
+async def get_observability_summary() -> Dict[str, Any]:
+    return central_agent_client.get_observability_summary()
+
+
+@app.post("/api/cases/{case_id}/human-review/request")
+async def request_case_human_review(
+    case_id: str,
+    request: HumanReviewQueueBody,
+) -> Dict[str, Any]:
+    return central_agent_client.request_case_human_review(
+        case_id,
+        {"reason": request.reason},
+    )
+
+
+@app.post("/api/cases/{case_id}/human-review")
+async def submit_case_human_review(
+    case_id: str,
+    request: HumanReviewSubmissionBody,
+) -> Dict[str, Any]:
+    payload: Dict[str, Any] = {
+        "final_label": request.final_label,
+        "reason": request.reason,
+    }
+    if request.notes is not None:
+        payload["notes"] = request.notes
+    return central_agent_client.submit_case_human_review(case_id, payload)
 
 
 def _scenario_by_id(scenario_id: str):

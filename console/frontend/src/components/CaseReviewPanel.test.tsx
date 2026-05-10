@@ -95,16 +95,20 @@ describe('CaseReviewPanel collaboration cockpit', () => {
         selectedCaseId="case-001"
         selectedCase={caseDetail}
         selectedCaseSnapshot={caseDetail}
+        humanReviewQueue={[]}
         corrections={corrections}
         listLoading={false}
         detailLoading={false}
         listError={null}
         detailError={null}
         reviewBusy={false}
+        humanReviewBusy={false}
         caseEdgeFilter="all"
         availableEdgeIds={['edge-a']}
         onSelectCase={vi.fn()}
         onRefreshReview={vi.fn()}
+        onRequestHumanReview={vi.fn()}
+        onSubmitHumanReview={vi.fn()}
         onCaseEdgeFilterChange={vi.fn()}
       />,
     )
@@ -127,16 +131,20 @@ describe('CaseReviewPanel collaboration cockpit', () => {
         cases={[caseSummary]}
         selectedCaseId={null}
         selectedCase={null}
+        humanReviewQueue={[]}
         corrections={[]}
         listLoading={false}
         detailLoading={false}
         listError={null}
         detailError={null}
         reviewBusy={false}
+        humanReviewBusy={false}
         caseEdgeFilter="all"
         availableEdgeIds={[]}
         onSelectCase={onSelectCase}
         onRefreshReview={vi.fn()}
+        onRequestHumanReview={vi.fn()}
+        onSubmitHumanReview={vi.fn()}
         onCaseEdgeFilterChange={vi.fn()}
       />,
     )
@@ -144,5 +152,127 @@ describe('CaseReviewPanel collaboration cockpit', () => {
     fireEvent.click(screen.getByRole('button', { name: /case-001/ }))
 
     expect(onSelectCase).toHaveBeenCalledWith('case-001')
+  })
+
+  it('queues a selected case for human review', () => {
+    const onRequestHumanReview = vi.fn()
+
+    render(
+      <CaseReviewPanel
+        cases={[caseSummary]}
+        selectedCaseId="case-001"
+        selectedCase={caseDetail}
+        humanReviewQueue={[]}
+        corrections={[]}
+        listLoading={false}
+        detailLoading={false}
+        listError={null}
+        detailError={null}
+        reviewBusy={false}
+        humanReviewBusy={false}
+        caseEdgeFilter="all"
+        availableEdgeIds={[]}
+        onSelectCase={vi.fn()}
+        onRefreshReview={vi.fn()}
+        onRequestHumanReview={onRequestHumanReview}
+        onSubmitHumanReview={vi.fn()}
+        onCaseEdgeFilterChange={vi.fn()}
+      />,
+    )
+
+    fireEvent.change(screen.getByLabelText('人工复核申请原因'), {
+      target: { value: 'Need analyst confirmation' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '加入人工复核队列' }))
+
+    expect(onRequestHumanReview).toHaveBeenCalledWith({
+      caseId: 'case-001',
+      reason: 'Need analyst confirmation',
+    })
+  })
+
+  it('submits a human review decision when case is queued', () => {
+    const queuedCase = {
+      ...caseDetail,
+      status: 'needs_human_review',
+    }
+    const onSubmitHumanReview = vi.fn()
+
+    render(
+      <CaseReviewPanel
+        cases={[{ ...caseSummary, status: 'needs_human_review' }]}
+        selectedCaseId="case-001"
+        selectedCase={queuedCase}
+        humanReviewQueue={[{ ...caseSummary, status: 'needs_human_review' }]}
+        corrections={corrections}
+        listLoading={false}
+        detailLoading={false}
+        listError={null}
+        detailError={null}
+        reviewBusy={false}
+        humanReviewBusy={false}
+        caseEdgeFilter="all"
+        availableEdgeIds={[]}
+        onSelectCase={vi.fn()}
+        onRefreshReview={vi.fn()}
+        onRequestHumanReview={vi.fn()}
+        onSubmitHumanReview={onSubmitHumanReview}
+        onCaseEdgeFilterChange={vi.fn()}
+      />,
+    )
+
+    fireEvent.change(screen.getByLabelText('人工最终标签'), {
+      target: { value: 'Benign' },
+    })
+    fireEvent.change(screen.getByLabelText('人工复核结论'), {
+      target: { value: 'Known update job' },
+    })
+    fireEvent.change(screen.getByLabelText('人工复核备注'), {
+      target: { value: 'Matched maintenance window.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '提交人工复核' }))
+
+    expect(onSubmitHumanReview).toHaveBeenCalledWith({
+      caseId: 'case-001',
+      finalLabel: 'Benign',
+      reason: 'Known update job',
+      notes: 'Matched maintenance window.',
+    })
+  })
+
+  it('renders the server-backed human review queue separately from the visible case list', () => {
+    const queuedCase: CaseSummary = {
+      ...caseSummary,
+      case_id: 'case-queued',
+      primary_event_id: 'event-queued',
+      status: 'needs_human_review',
+      resolution_reason: 'Needs analyst confirmation',
+    }
+
+    render(
+      <CaseReviewPanel
+        cases={[caseSummary]}
+        selectedCaseId="case-001"
+        selectedCase={caseDetail}
+        humanReviewQueue={[queuedCase]}
+        corrections={[]}
+        listLoading={false}
+        detailLoading={false}
+        listError={null}
+        detailError={null}
+        reviewBusy={false}
+        humanReviewBusy={false}
+        caseEdgeFilter="all"
+        availableEdgeIds={[]}
+        onSelectCase={vi.fn()}
+        onRefreshReview={vi.fn()}
+        onRequestHumanReview={vi.fn()}
+        onSubmitHumanReview={vi.fn()}
+        onCaseEdgeFilterChange={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText('队列案件 1')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'case-queued' })).toBeInTheDocument()
   })
 })

@@ -102,6 +102,56 @@ class ControlPlaneApiTests(unittest.TestCase):
 
         asyncio.run(run_test())
 
+    def test_central_client_list_edges_prefers_latest_report_risk_over_inventory_summary(self):
+        client = central_client.CentralAgentClient("http://central-agent:8003", logging.getLogger("test"))
+        inventory_payload = {
+            "edges": [
+                {
+                    "edge_id": "edge1",
+                    "latest_reported_at": "2026-05-10T09:00:00Z",
+                    "threat_count": 0,
+                    "risk_level": "low",
+                }
+            ]
+        }
+        latest_report_payload = {
+            "edge_id": "edge1",
+            "report_id": "edge1-report-latest",
+            "reported_at": "2026-05-10T09:05:00Z",
+            "report": {
+                "summary": {
+                    "headline": "SMB exploit grouped on edge1",
+                    "risk_level": "high",
+                },
+                "statistics": {
+                    "total_packets": 128,
+                    "total_flows": 12,
+                    "anomaly_flows_detected": 3,
+                },
+                "metrics": {
+                    "bandwidth_saved_percent": 81.4,
+                },
+                "incidents": [
+                    {
+                        "incident_id": "incident-edge1-latest",
+                        "headline": "SMB exploit grouped on edge1",
+                        "final_label": "Exploit",
+                        "risk_level": "high",
+                        "supporting_threat_count": 3,
+                    }
+                ],
+                "threats": [],
+            },
+        }
+
+        with patch.object(client, "_get", side_effect=[inventory_payload, latest_report_payload]):
+            response = client.list_edges()
+
+        self.assertEqual(response[0]["edge_id"], "edge1")
+        self.assertEqual(response[0]["threat_count"], 3)
+        self.assertEqual(response[0]["risk_level"], "high")
+        self.assertEqual(response[0]["last_reported_at"], "2026-05-10T09:05:00Z")
+
     def test_get_latest_edge_report_returns_selected_edge_intel(self):
         async def run_test():
             payload = {
@@ -296,6 +346,33 @@ class ControlPlaneApiTests(unittest.TestCase):
 
         asyncio.run(run_test())
 
+    def test_get_cases_forwards_status_filter(self):
+        async def run_test():
+            payload = [
+                {
+                    "case_id": "case-queued",
+                    "primary_event_id": "event-queued",
+                    "status": "needs_human_review",
+                    "priority": "high",
+                    "edge_ids": ["edge1"],
+                    "opened_at": "2026-05-01T08:00:00Z",
+                    "updated_at": "2026-05-01T08:05:00Z",
+                    "final_label": None,
+                    "final_confidence": None,
+                    "resolution_reason": "Needs analyst confirmation",
+                }
+            ]
+
+            with patch.object(main.central_agent_client, "list_cases", return_value=payload) as mocked:
+                response = await main.get_cases(status="needs_human_review")
+
+            mocked.assert_called_once_with(status="needs_human_review")
+            self.assertEqual(response[0]["status"], "needs_human_review")
+
+        import asyncio
+
+        asyncio.run(run_test())
+
     def test_get_case_returns_case_detail(self):
         async def run_test():
             payload = {
@@ -379,6 +456,139 @@ class ControlPlaneApiTests(unittest.TestCase):
 
         asyncio.run(run_test())
 
+    def test_request_case_human_review_forwards_payload(self):
+        async def run_test():
+            payload = {
+                "status": "queued",
+                "case": {
+                    "case_id": "case-001",
+                    "primary_event_id": "event-001",
+                    "status": "needs_human_review",
+                    "priority": "high",
+                    "edge_ids": ["edge1"],
+                    "opened_at": "2026-05-01T08:00:00Z",
+                    "updated_at": "2026-05-01T08:05:00Z",
+                    "final_label": None,
+                    "final_confidence": None,
+                    "resolution_reason": "Needs analyst confirmation",
+                },
+                "correction": None,
+            }
+
+            with patch.object(
+                main.central_agent_client,
+                "request_case_human_review",
+                return_value=payload,
+            ) as mocked:
+                response = await main.request_case_human_review(
+                    "case-001",
+                    main.HumanReviewQueueBody(reason="Needs analyst confirmation"),
+                )
+
+            mocked.assert_called_once_with(
+                "case-001",
+                {"reason": "Needs analyst confirmation"},
+            )
+            self.assertEqual(response["status"], "queued")
+            self.assertEqual(response["case"]["status"], "needs_human_review")
+
+        import asyncio
+
+        asyncio.run(run_test())
+
+    def test_submit_case_human_review_forwards_payload(self):
+        async def run_test():
+            payload = {
+                "status": "recorded",
+                "case": {
+                    "case_id": "case-001",
+                    "primary_event_id": "event-001",
+                    "status": "dismissed",
+                    "priority": "high",
+                    "edge_ids": ["edge1"],
+                    "opened_at": "2026-05-01T08:00:00Z",
+                    "updated_at": "2026-05-01T08:08:00Z",
+                    "final_label": "Benign",
+                    "final_confidence": 1.0,
+                    "resolution_reason": "Known update job",
+                },
+                "correction": {
+                    "record_id": "corr-001",
+                    "case_id": "case-001",
+                    "event_id": "event-001",
+                    "edge_id": "edge1",
+                    "flow_id": "flow-001",
+                    "edge_label": "Botnet",
+                    "edge_confidence": 0.76,
+                    "central_label": "Benign",
+                    "central_confidence": 1.0,
+                    "correction_reason": "Known update job",
+                    "review_notes": "Matched maintenance window.",
+                    "initial_evidence_summary": {},
+                    "retrieved_context_summary": {},
+                    "model_versions": {"reviewer": "analyst"},
+                    "review_status": "human_reviewed",
+                    "created_at": "2026-05-01T08:08:00Z",
+                },
+            }
+
+            with patch.object(
+                main.central_agent_client,
+                "submit_case_human_review",
+                return_value=payload,
+            ) as mocked:
+                response = await main.submit_case_human_review(
+                    "case-001",
+                    main.HumanReviewSubmissionBody(
+                        final_label="Benign",
+                        reason="Known update job",
+                        notes="Matched maintenance window.",
+                    ),
+                )
+
+            mocked.assert_called_once_with(
+                "case-001",
+                {
+                    "final_label": "Benign",
+                    "reason": "Known update job",
+                    "notes": "Matched maintenance window.",
+                },
+            )
+            self.assertEqual(response["status"], "recorded")
+            self.assertEqual(response["correction"]["review_status"], "human_reviewed")
+
+        import asyncio
+
+        asyncio.run(run_test())
+
+    def test_get_observability_summary_forwards_central_summary(self):
+        async def run_test():
+            payload = {
+                "generated_at": "2026-05-01T08:00:00Z",
+                "case_count_by_status": {"resolved": 2},
+                "timeline_event_count_by_agent_role": {"review": 3},
+                "timeline_event_count_by_type": {"case_reviewed": 3},
+                "timeline_event_count_by_role_and_type": {"review": {"case_reviewed": 3}},
+                "action_count_by_status": {"sent": 1},
+                "action_failure_rate": 0.0,
+                "review_decision_latency_ms_avg": 1200,
+            }
+
+            with patch.object(
+                main.central_agent_client,
+                "get_observability_summary",
+                return_value=payload,
+            ) as mocked:
+                response = await main.get_observability_summary()
+
+            mocked.assert_called_once_with()
+            self.assertEqual(response["case_count_by_status"]["resolved"], 2)
+            self.assertEqual(response["review_decision_latency_ms_avg"], 1200)
+
+        import asyncio
+
+        asyncio.run(run_test())
+
 
 class CentralArchiveMappingTests(unittest.TestCase):
     def test_build_detection_result_from_archive_preserves_central_reporting_meta(self):
@@ -444,6 +654,16 @@ class CentralArchiveMappingTests(unittest.TestCase):
 
         self.assertEqual(cases, payload["cases"])
 
+    def test_list_cases_passes_status_query_to_central(self):
+        client = central_client.CentralAgentClient("http://central-agent:8003", logging.getLogger("test"))
+        payload = {"cases": [{"case_id": "case-queued", "status": "needs_human_review"}]}
+
+        with patch.object(client, "_get", return_value=payload) as mocked:
+            cases = client.list_cases(status="needs_human_review")
+
+        mocked.assert_called_once_with("/api/v1/cases?status=needs_human_review")
+        self.assertEqual(cases, payload["cases"])
+
     def test_list_corrections_accepts_top_level_list_payload(self):
         client = central_client.CentralAgentClient("http://central-agent:8003", logging.getLogger("test"))
         payload = [
@@ -473,6 +693,77 @@ class CentralArchiveMappingTests(unittest.TestCase):
             corrections = client.list_corrections()
 
         self.assertEqual(corrections, payload["records"])
+
+    def test_get_observability_summary_reads_central_endpoint(self):
+        client = central_client.CentralAgentClient("http://central-agent:8003", logging.getLogger("test"))
+        payload = {
+            "generated_at": "2026-05-01T08:00:00Z",
+            "case_count_by_status": {"resolved": 1},
+            "timeline_event_count_by_agent_role": {"edge": 1},
+            "timeline_event_count_by_type": {"event_ingested": 1},
+            "timeline_event_count_by_role_and_type": {"edge": {"event_ingested": 1}},
+            "action_count_by_status": {},
+            "action_failure_rate": 0.0,
+            "review_decision_latency_ms_avg": None,
+        }
+
+        with patch.object(client, "_get", return_value=payload) as mocked:
+            summary = client.get_observability_summary()
+
+        mocked.assert_called_once_with("/api/v1/observability/summary")
+        self.assertEqual(summary, payload)
+
+    def test_get_observability_summary_returns_empty_contract_when_central_unavailable(self):
+        client = central_client.CentralAgentClient("http://central-agent:8003", logging.getLogger("test"))
+
+        with patch.object(client, "_get", side_effect=httpx.ConnectError("down")):
+            summary = client.get_observability_summary()
+
+        self.assertEqual(summary["case_count_by_status"], {})
+        self.assertEqual(summary["timeline_event_count_by_agent_role"], {})
+        self.assertEqual(summary["action_count_by_status"], {})
+        self.assertEqual(summary["action_failure_rate"], 0.0)
+        self.assertIsNone(summary["review_decision_latency_ms_avg"])
+
+    def test_request_case_human_review_posts_expected_payload(self):
+        client = central_client.CentralAgentClient("http://central-agent:8003", logging.getLogger("test"))
+        payload = {"status": "queued"}
+
+        with patch.object(client, "_post", return_value=payload) as mocked:
+            response = client.request_case_human_review(
+                "case-001",
+                {"reason": "Needs analyst confirmation"},
+            )
+
+        mocked.assert_called_once_with(
+            "/api/v1/cases/case-001/human-review/request",
+            payload={"reason": "Needs analyst confirmation"},
+        )
+        self.assertEqual(response["status"], "queued")
+
+    def test_submit_case_human_review_posts_expected_payload(self):
+        client = central_client.CentralAgentClient("http://central-agent:8003", logging.getLogger("test"))
+        payload = {"status": "recorded"}
+
+        with patch.object(client, "_post", return_value=payload) as mocked:
+            response = client.submit_case_human_review(
+                "case-001",
+                {
+                    "final_label": "Benign",
+                    "reason": "Known update job",
+                    "notes": "Matched maintenance window.",
+                },
+            )
+
+        mocked.assert_called_once_with(
+            "/api/v1/cases/case-001/human-review",
+            payload={
+                "final_label": "Benign",
+                "reason": "Known update job",
+                "notes": "Matched maintenance window.",
+            },
+        )
+        self.assertEqual(response["status"], "recorded")
 
     def test_network_analyze_filters_edge_cards_to_selected_edge_ids(self):
         client = central_client.CentralAgentClient("http://central-agent:8003", logging.getLogger("test"))

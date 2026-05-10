@@ -24,16 +24,25 @@ type ArchivePageProps = {
     selectedCaseId: string | null
     selectedCase: CaseDetail | null
     selectedCaseSnapshot: CaseDetail | null
+    humanReviewQueue: CaseSummary[]
     corrections: CorrectionRecord[]
     listLoading: boolean
     detailLoading: boolean
     listError: string | null
     detailError: string | null
     reviewBusy: boolean
+    humanReviewBusy: boolean
     caseEdgeFilter: string
     availableEdgeIds: string[]
     onSelectCase: (caseId: string) => void
     onRefreshReview: () => void
+    onRequestHumanReview: (request: { caseId: string; reason: string }) => void
+    onSubmitHumanReview: (request: {
+      caseId: string
+      finalLabel: string
+      reason: string
+      notes: string
+    }) => void
     onCaseEdgeFilterChange: (edgeId: string) => void
   }
 }

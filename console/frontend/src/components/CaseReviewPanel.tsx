@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import type { CaseDetail, CaseSummary, CorrectionRecord } from '../types/api'
 import { getCaseActionCount, getCaseTimelineCount } from '../lib/case-collaboration'
 import { CaseActionLedger } from './CaseActionLedger'
@@ -10,16 +11,25 @@ type CaseReviewPanelProps = {
   selectedCaseId: string | null
   selectedCase: CaseDetail | null
   selectedCaseSnapshot?: CaseDetail | null
+  humanReviewQueue: CaseSummary[]
   corrections: CorrectionRecord[]
   listLoading: boolean
   detailLoading: boolean
   listError: string | null
   detailError: string | null
   reviewBusy: boolean
+  humanReviewBusy: boolean
   caseEdgeFilter: string
   availableEdgeIds: string[]
   onSelectCase: (caseId: string) => void
   onRefreshReview: () => void
+  onRequestHumanReview: (request: { caseId: string; reason: string }) => void
+  onSubmitHumanReview: (request: {
+    caseId: string
+    finalLabel: string
+    reason: string
+    notes: string
+  }) => void
   onCaseEdgeFilterChange: (edgeId: string) => void
 }
 
@@ -43,16 +53,20 @@ export function CaseReviewPanel({
   selectedCaseId,
   selectedCase,
   selectedCaseSnapshot,
+  humanReviewQueue,
   corrections,
   listLoading,
   detailLoading,
   listError,
   detailError,
   reviewBusy,
+  humanReviewBusy,
   caseEdgeFilter,
   availableEdgeIds,
   onSelectCase,
   onRefreshReview,
+  onRequestHumanReview,
+  onSubmitHumanReview,
   onCaseEdgeFilterChange,
 }: CaseReviewPanelProps) {
   const visibleCases = cases.filter((caseItem) => {
@@ -79,6 +93,48 @@ export function CaseReviewPanel({
   const timelineCount = caseForDisplay ? getCaseTimelineCount(caseForDisplay) : 0
   const actionCount = caseForDisplay ? getCaseActionCount(caseForDisplay) : 0
   const caseRuntime = caseForDisplay?.runtime ?? null
+  const reviewQueue = humanReviewQueue.filter((caseItem) => {
+    if (caseItem.status !== 'needs_human_review') return false
+    if (caseEdgeFilter === 'all') return true
+    return caseItem.edge_ids.includes(caseEdgeFilter)
+  })
+
+  const [queueReason, setQueueReason] = useState('')
+  const [humanFinalLabel, setHumanFinalLabel] = useState('')
+  const [humanReason, setHumanReason] = useState('')
+  const [humanNotes, setHumanNotes] = useState('')
+
+  useEffect(() => {
+    setQueueReason('')
+    setHumanFinalLabel(caseForDisplay?.final_label ?? latestCorrection?.central_label ?? '')
+    setHumanReason(caseForDisplay?.resolution_reason ?? latestCorrection?.correction_reason ?? '')
+    setHumanNotes(latestCorrection?.review_notes ?? '')
+  }, [
+    caseForDisplay?.case_id,
+    caseForDisplay?.final_label,
+    caseForDisplay?.resolution_reason,
+    latestCorrection?.central_label,
+    latestCorrection?.correction_reason,
+    latestCorrection?.review_notes,
+  ])
+
+  const handleQueueRequest = () => {
+    if (!caseForDisplay || !queueReason.trim()) return
+    onRequestHumanReview({
+      caseId: caseForDisplay.case_id,
+      reason: queueReason.trim(),
+    })
+  }
+
+  const handleHumanSubmit = () => {
+    if (!caseForDisplay || !humanFinalLabel.trim() || !humanReason.trim()) return
+    onSubmitHumanReview({
+      caseId: caseForDisplay.case_id,
+      finalLabel: humanFinalLabel.trim(),
+      reason: humanReason.trim(),
+      notes: humanNotes.trim(),
+    })
+  }
 
   return (
     <section aria-label="case review panel">
@@ -137,6 +193,70 @@ export function CaseReviewPanel({
                 <p>{`动作记录 ${actionCount}`}</p>
                 <p>{`纠错记录 ${selectedCaseCorrections.length}`}</p>
               </div>
+              <section aria-label="human review queue">
+                <h4>待人工复核</h4>
+                <p>{`队列案件 ${reviewQueue.length}`}</p>
+                {reviewQueue.length === 0 ? (
+                  <p>暂无待人工复核案件</p>
+                ) : (
+                  <div>
+                    {reviewQueue.map((caseItem) => (
+                      <button
+                        key={caseItem.case_id}
+                        type="button"
+                        onClick={() => onSelectCase(caseItem.case_id)}
+                      >
+                        {caseItem.case_id}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {caseForDisplay.status !== 'needs_human_review' ? (
+                  <div>
+                    <label htmlFor="human-review-request-reason">人工复核申请原因</label>
+                    <textarea
+                      id="human-review-request-reason"
+                      value={queueReason}
+                      onChange={(event) => setQueueReason(event.target.value)}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleQueueRequest}
+                      disabled={humanReviewBusy || !queueReason.trim()}
+                    >
+                      {humanReviewBusy ? '提交中...' : '加入人工复核队列'}
+                    </button>
+                  </div>
+                ) : (
+                  <div>
+                    <label htmlFor="human-review-final-label">人工最终标签</label>
+                    <input
+                      id="human-review-final-label"
+                      value={humanFinalLabel}
+                      onChange={(event) => setHumanFinalLabel(event.target.value)}
+                    />
+                    <label htmlFor="human-review-reason">人工复核结论</label>
+                    <textarea
+                      id="human-review-reason"
+                      value={humanReason}
+                      onChange={(event) => setHumanReason(event.target.value)}
+                    />
+                    <label htmlFor="human-review-notes">人工复核备注</label>
+                    <textarea
+                      id="human-review-notes"
+                      value={humanNotes}
+                      onChange={(event) => setHumanNotes(event.target.value)}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleHumanSubmit}
+                      disabled={humanReviewBusy || !humanFinalLabel.trim() || !humanReason.trim()}
+                    >
+                      {humanReviewBusy ? '提交中...' : '提交人工复核'}
+                    </button>
+                  </div>
+                )}
+              </section>
               {signals.length > 0 && (
                 <div>
                   <p>{`跨 Edge 信号 ${signals.length}`}</p>
@@ -155,11 +275,7 @@ export function CaseReviewPanel({
                 decisionTrace={caseForDisplay.decision_trace ?? []}
               />
               <CaseCorrectionSummary corrections={selectedCaseCorrections} />
-              <button
-                type="button"
-                onClick={onRefreshReview}
-                disabled={reviewBusy}
-              >
+              <button type="button" onClick={onRefreshReview} disabled={reviewBusy}>
                 {reviewBusy ? '复核中...' : '刷新并触发复核'}
               </button>
             </div>
