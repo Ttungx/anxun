@@ -479,7 +479,11 @@ async def submit_case_human_review(
             },
         )
 
-    primary_event = events[0]
+    primary_event_id = case.get("primary_event_id")
+    primary_event = next(
+        (event for event in events if event.get("event_id") == primary_event_id),
+        events[0],
+    )
     event_payload = primary_event.get("event", {})
     edge_assessment = event_payload.get("edge_assessment", {})
     initial_evidence_summary = event_payload.get("lightweight_evidence", {})

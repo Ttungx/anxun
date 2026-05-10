@@ -913,6 +913,7 @@ class ReportStore:
                 JOIN case_timeline ct
                   ON ct.case_id = ce.case_id
                  AND ct.entry_type = 'case_reviewed'
+                 AND json_extract(ct.payload_json, '$.decision') != 'needs_human_review'
                 GROUP BY ce.case_id
                 """
             ).fetchall()

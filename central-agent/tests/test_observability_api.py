@@ -124,3 +124,33 @@ class ObservabilityApiTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn('central_agent_action_total{status="sent"} 1', text)
         self.assertIn("central_agent_review_decision_latency_ms_avg 3000", text)
+
+    async def test_observability_latency_ignores_human_review_queue_entries(self) -> None:
+        created = await self.main.create_event(self.main.EventPackageIn(**build_event_payload()))
+        await self.main.request_case_human_review(
+            created.case_id,
+            self.main.HumanReviewRequestIn(
+                reason="Needs analyst confirmation",
+                requested_by="review-bot",
+            ),
+        )
+        self.main.store.append_timeline_entry(
+            created.case_id,
+            "case_reviewed",
+            {
+                "decision": "confirm",
+                "final_label": "Botnet",
+                "final_confidence": 0.91,
+            },
+            created_at="2026-05-01T08:00:07Z",
+            agent_role="review",
+            runtime="legacy",
+        )
+
+        with TestClient(self.main.app) as client:
+            response = client.get("/api/v1/observability/summary")
+
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["timeline_event_count_by_type"]["case_reviewed"], 2)
+        self.assertEqual(body["review_decision_latency_ms_avg"], 7000)

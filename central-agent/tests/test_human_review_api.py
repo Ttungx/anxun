@@ -147,3 +147,44 @@ class HumanReviewApiTests(unittest.TestCase):
         import asyncio
 
         asyncio.run(run_test())
+
+    def test_submit_human_review_uses_case_primary_event_when_case_has_multiple_events(self):
+        async def run_test():
+            created = await self.main.create_event(
+                self.main.EventPackageIn(
+                    **build_event_payload("edge-b", "event-002"),
+                    reported_at="2026-05-01T08:00:10Z",
+                )
+            )
+            await self.main.create_event(
+                self.main.EventPackageIn(
+                    **build_event_payload("edge-c", "event-003", edge_label="Exploit"),
+                    reported_at="2026-05-01T08:00:00Z",
+                    case_id=created.case_id,
+                )
+            )
+
+            await self.main.request_case_human_review(
+                created.case_id,
+                self.main.HumanReviewRequestIn(
+                    reason="Needs analyst confirmation",
+                    requested_by="review-bot",
+                ),
+            )
+
+            reviewed = await self.main.submit_case_human_review(
+                created.case_id,
+                self.main.HumanReviewSubmissionIn(
+                    final_label="Benign",
+                    reason="Primary event was a known software update",
+                    reviewer="analyst-b",
+                ),
+            )
+
+            self.assertEqual(reviewed.correction.event_id, "event-002")
+            self.assertEqual(reviewed.correction.edge_id, "edge-b")
+            self.assertEqual(reviewed.correction.flow_id, "flow-event-002")
+
+        import asyncio
+
+        asyncio.run(run_test())
