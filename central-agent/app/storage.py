@@ -118,6 +118,7 @@ class ReportStore:
                     central_label TEXT NOT NULL,
                     central_confidence REAL,
                     correction_reason TEXT NOT NULL,
+                    review_notes TEXT,
                     initial_evidence_summary_json TEXT NOT NULL,
                     retrieved_context_summary_json TEXT NOT NULL,
                     model_versions_json TEXT NOT NULL,
@@ -126,6 +127,7 @@ class ReportStore:
                 )
                 """
             )
+            self._ensure_column(connection, "corrections", "review_notes", "TEXT")
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_case_events_case_id ON case_events(case_id, reported_at DESC)"
             )
@@ -275,18 +277,26 @@ class ReportStore:
             row = self._case_row(connection, case_id)
         return self._decode_case_row(row) if row else None
 
-    def list_cases(self, limit: int = 50) -> list[dict[str, Any]]:
+    def list_cases(self, limit: int = 50, *, status: str | None = None) -> list[dict[str, Any]]:
+        normalized_status = self._normalize_optional_label(status, field_name="status")
+        where = ""
+        params: list[Any] = []
+        if normalized_status is not None:
+            where = "WHERE status = ?"
+            params.append(normalized_status)
+        params.append(limit)
         with self._connect() as connection:
             rows = connection.execute(
-                """
+                f"""
                 SELECT
                     case_id, primary_event_id, status, priority, edge_ids_json,
                     opened_at, updated_at, final_label, final_confidence, resolution_reason
                 FROM cases
+                {where}
                 ORDER BY updated_at DESC, case_id DESC
                 LIMIT ?
                 """,
-                (limit,),
+                params,
             ).fetchall()
         return [self._decode_case_row(row) for row in rows]
 
@@ -521,11 +531,13 @@ class ReportStore:
         self,
         case_id: str,
         *,
+        status: str = "resolved",
         final_label: str,
         final_confidence: float,
         resolution_reason: str,
     ) -> None:
         normalized_case_id = self._validate_identifier(case_id, field_name="case_id")
+        normalized_status = self._validate_identifier(status, field_name="status")
         normalized_label = self._validate_identifier(final_label, field_name="final_label")
         normalized_reason = self._validate_identifier(
             resolution_reason,
@@ -544,7 +556,7 @@ class ReportStore:
                 """
                 UPDATE cases
                 SET
-                    status = 'resolved',
+                    status = ?,
                     final_label = ?,
                     final_confidence = ?,
                     resolution_reason = ?,
@@ -552,6 +564,7 @@ class ReportStore:
                 WHERE case_id = ?
                 """,
                 (
+                    normalized_status,
                     normalized_label,
                     final_confidence,
                     normalized_reason,
@@ -560,6 +573,47 @@ class ReportStore:
                 ),
             )
             connection.commit()
+
+    def mark_case_for_human_review(
+        self,
+        case_id: str,
+        *,
+        reason: str,
+        requested_by: str,
+    ) -> dict[str, Any]:
+        normalized_case_id = self._validate_identifier(case_id, field_name="case_id")
+        normalized_reason = self._validate_identifier(reason, field_name="reason")
+        normalized_requested_by = self._validate_identifier(requested_by, field_name="requested_by")
+        now = self._normalize_timestamp(utc_now_iso())
+
+        with self._lock, self._connect() as connection:
+            self._require_case_exists(connection, normalized_case_id)
+            connection.execute(
+                """
+                UPDATE cases
+                SET
+                    status = 'needs_human_review',
+                    resolution_reason = ?,
+                    updated_at = ?
+                WHERE case_id = ?
+                """,
+                (normalized_reason, now, normalized_case_id),
+            )
+            self._append_timeline_entry(
+                connection,
+                case_id=normalized_case_id,
+                entry_type="case_reviewed",
+                payload={
+                    "decision": "needs_human_review",
+                    "reason": normalized_reason,
+                    "requested_by": normalized_requested_by,
+                },
+                created_at=now,
+                agent_role="review",
+            )
+            connection.commit()
+            row = self._case_row(connection, normalized_case_id)
+        return self._decode_case_row(row) if row else {}
 
     def list_case_timeline(
         self,
@@ -750,6 +804,7 @@ class ReportStore:
         edge_label = self._require_identifier(record, "edge_label")
         central_label = self._require_identifier(record, "central_label")
         correction_reason = self._require_identifier(record, "correction_reason")
+        review_notes = self._normalize_optional_label(record.get("review_notes"), field_name="review_notes")
         review_status = self._validate_identifier(
             record.get("review_status", "confirmed"),
             field_name="review_status",
@@ -776,11 +831,11 @@ class ReportStore:
                 INSERT INTO corrections(
                     record_id, case_id, event_id, edge_id, flow_id,
                     edge_label, edge_confidence, central_label, central_confidence,
-                    correction_reason, initial_evidence_summary_json,
+                    correction_reason, review_notes, initial_evidence_summary_json,
                     retrieved_context_summary_json, model_versions_json,
                     review_status, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     record_id,
@@ -793,6 +848,7 @@ class ReportStore:
                     central_label,
                     record.get("central_confidence"),
                     correction_reason,
+                    review_notes,
                     self._encode_json(initial_evidence_summary),
                     self._encode_json(retrieved_context_summary),
                     self._encode_json(model_versions),
@@ -809,7 +865,7 @@ class ReportStore:
                 SELECT
                     record_id, case_id, event_id, edge_id, flow_id,
                     edge_label, edge_confidence, central_label, central_confidence,
-                    correction_reason, initial_evidence_summary_json,
+                    correction_reason, review_notes, initial_evidence_summary_json,
                     retrieved_context_summary_json, model_versions_json,
                     review_status, created_at
                 FROM corrections
@@ -819,6 +875,94 @@ class ReportStore:
                 (limit,),
             ).fetchall()
         return [self._decode_correction_row(row) for row in rows]
+
+    def build_observability_summary(self) -> dict[str, Any]:
+        with self._connect() as connection:
+            case_rows = connection.execute(
+                """
+                SELECT status, COUNT(*) AS count
+                FROM cases
+                GROUP BY status
+                ORDER BY status ASC
+                """
+            ).fetchall()
+            timeline_rows = connection.execute(
+                """
+                SELECT COALESCE(agent_role, 'unknown') AS agent_role,
+                       entry_type,
+                       COUNT(*) AS count
+                FROM case_timeline
+                GROUP BY COALESCE(agent_role, 'unknown'), entry_type
+                ORDER BY agent_role ASC, entry_type ASC
+                """
+            ).fetchall()
+            action_rows = connection.execute(
+                """
+                SELECT status, COUNT(*) AS count
+                FROM case_actions
+                GROUP BY status
+                ORDER BY status ASC
+                """
+            ).fetchall()
+            review_rows = connection.execute(
+                """
+                SELECT ce.case_id,
+                       MIN(ce.reported_at) AS first_reported_at,
+                       MIN(ct.created_at) AS reviewed_at
+                FROM case_events ce
+                JOIN case_timeline ct
+                  ON ct.case_id = ce.case_id
+                 AND ct.entry_type = 'case_reviewed'
+                GROUP BY ce.case_id
+                """
+            ).fetchall()
+
+        case_count_by_status = {row["status"]: row["count"] for row in case_rows}
+        timeline_event_count_by_agent_role: dict[str, int] = {}
+        timeline_event_count_by_type: dict[str, int] = {}
+        timeline_event_count_by_role_and_type: dict[str, dict[str, int]] = {}
+        for row in timeline_rows:
+            role = row["agent_role"]
+            entry_type = row["entry_type"]
+            count = int(row["count"])
+            timeline_event_count_by_agent_role[role] = (
+                timeline_event_count_by_agent_role.get(role, 0) + count
+            )
+            timeline_event_count_by_type[entry_type] = (
+                timeline_event_count_by_type.get(entry_type, 0) + count
+            )
+            timeline_event_count_by_role_and_type.setdefault(role, {})[entry_type] = count
+
+        action_count_by_status = {row["status"]: row["count"] for row in action_rows}
+        failed_actions = sum(
+            count
+            for status, count in action_count_by_status.items()
+            if status in {"failed", "expired", "error"}
+        )
+        total_actions = sum(action_count_by_status.values())
+        latencies = [
+            latency
+            for row in review_rows
+            if (
+                latency := self._milliseconds_between(
+                    row["first_reported_at"],
+                    row["reviewed_at"],
+                )
+            )
+            is not None
+        ]
+        avg_latency = int(round(sum(latencies) / len(latencies))) if latencies else None
+
+        return {
+            "generated_at": self._normalize_timestamp(utc_now_iso()),
+            "case_count_by_status": case_count_by_status,
+            "timeline_event_count_by_agent_role": timeline_event_count_by_agent_role,
+            "timeline_event_count_by_type": timeline_event_count_by_type,
+            "timeline_event_count_by_role_and_type": timeline_event_count_by_role_and_type,
+            "action_count_by_status": action_count_by_status,
+            "action_failure_rate": (failed_actions / total_actions) if total_actions else 0.0,
+            "review_decision_latency_ms_avg": avg_latency,
+        }
 
     def list_edges(self) -> list[dict[str, Any]]:
         with self._connect() as connection:
@@ -1081,12 +1225,33 @@ class ReportStore:
             "central_label": row["central_label"],
             "central_confidence": row["central_confidence"],
             "correction_reason": row["correction_reason"],
+            "review_notes": row["review_notes"] if "review_notes" in row.keys() else None,
             "initial_evidence_summary": json.loads(row["initial_evidence_summary_json"]),
             "retrieved_context_summary": json.loads(row["retrieved_context_summary_json"]),
             "model_versions": json.loads(row["model_versions_json"]),
             "review_status": row["review_status"],
             "created_at": row["created_at"],
         }
+
+    def _milliseconds_between(self, start: str | None, end: str | None) -> int | None:
+        if not start or not end:
+            return None
+        try:
+            start_dt = self._parse_iso_datetime(start)
+            end_dt = self._parse_iso_datetime(end)
+        except ValueError:
+            return None
+        delta_ms = int((end_dt - start_dt).total_seconds() * 1000)
+        return max(0, delta_ms)
+
+    def _parse_iso_datetime(self, value: str) -> datetime:
+        normalized = value.strip()
+        if normalized.endswith("Z"):
+            normalized = f"{normalized[:-1]}+00:00"
+        parsed = datetime.fromisoformat(normalized)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
 
     def _normalize_edge_ids(self, edge_ids: list[Any]) -> list[str]:
         normalized: list[str] = []

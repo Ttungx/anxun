@@ -179,6 +179,7 @@ class CorrectionRecord(BaseModel):
     central_label: str = Field(..., min_length=1, max_length=256)
     central_confidence: float | None = Field(default=None, ge=0, le=1)
     correction_reason: str = Field(..., min_length=1, max_length=4000)
+    review_notes: str | None = Field(default=None, max_length=4000)
     initial_evidence_summary: dict[str, Any] = Field(default_factory=dict)
     retrieved_context_summary: dict[str, Any] = Field(default_factory=dict)
     model_versions: dict[str, Any] = Field(default_factory=dict)
@@ -202,6 +203,14 @@ class CorrectionRecord(BaseModel):
         if not value:
             raise ValueError("Field must not be empty.")
         return value
+
+    @field_validator("review_notes")
+    @classmethod
+    def strip_optional_review_notes(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
 
     @field_validator(
         "initial_evidence_summary",
@@ -379,3 +388,50 @@ class CaseListResponse(BaseModel):
 
 class CorrectionListResponse(BaseModel):
     records: list[CorrectionRecord] = Field(default_factory=list)
+
+
+class HumanReviewRequestIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(..., min_length=1, max_length=4000)
+    requested_by: str = Field(default="analyst", min_length=1, max_length=256)
+
+    @field_validator("reason", "requested_by")
+    @classmethod
+    def strip_request_fields(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Field must not be empty.")
+        return value
+
+
+class HumanReviewSubmissionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    final_label: str = Field(..., min_length=1, max_length=256)
+    reason: str = Field(..., min_length=1, max_length=4000)
+    notes: str | None = Field(default=None, max_length=4000)
+    reviewer: str = Field(default="analyst", min_length=1, max_length=256)
+    final_confidence: float | None = Field(default=1.0, ge=0, le=1)
+
+    @field_validator("final_label", "reason", "reviewer")
+    @classmethod
+    def strip_submission_fields(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Field must not be empty.")
+        return value
+
+    @field_validator("notes")
+    @classmethod
+    def strip_optional_notes(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
+
+
+class HumanReviewResponse(BaseModel):
+    status: str
+    case: CaseRecord
+    correction: CorrectionRecord | None = None

@@ -9,7 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from .edge_client import EdgeClient
@@ -32,9 +32,13 @@ from .models import (
     EdgeReportsResponse,
     EventPackageIn,
     EventStoredResponse,
+    HumanReviewRequestIn,
+    HumanReviewResponse,
+    HumanReviewSubmissionIn,
     NetworkAnalyzeRequest,
     ReportEnvelope,
     ReportStoredResponse,
+    utc_now_iso,
 )
 from .review_runtime import (
     build_langgraph_runtime,
@@ -152,6 +156,20 @@ async def health() -> dict[str, object]:
     }
 
 
+@app.get("/api/v1/observability/summary")
+async def observability_summary() -> dict[str, Any]:
+    return store.build_observability_summary()
+
+
+@app.get("/metrics", response_class=PlainTextResponse)
+async def prometheus_metrics() -> PlainTextResponse:
+    summary = store.build_observability_summary()
+    return PlainTextResponse(
+        _render_prometheus_metrics(summary),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )
+
+
 @app.post("/api/v1/reports", response_model=ReportStoredResponse, status_code=201)
 async def create_report(request: EdgeReportIn) -> ReportStoredResponse:
     record = request.to_record()
@@ -220,8 +238,16 @@ async def create_event(request: EventPackageIn) -> EventStoredResponse:
 @app.get("/api/v1/cases", response_model=CaseListResponse)
 async def list_cases(
     limit: int = Query(default=20, ge=1, le=100),
+    status: str | None = Query(default=None, max_length=64),
 ) -> CaseListResponse:
-    return CaseListResponse(cases=[CaseRecord(**item) for item in store.list_cases(limit=limit)])
+    normalized_limit = limit if isinstance(limit, int) else 20
+    normalized_status = status if isinstance(status, str) and status.strip() else None
+    return CaseListResponse(
+        cases=[
+            CaseRecord(**item)
+            for item in store.list_cases(limit=normalized_limit, status=normalized_status)
+        ]
+    )
 
 
 @app.get("/api/v1/cases/{case_id}", response_model=CaseDetailResponse)
@@ -399,6 +425,121 @@ async def list_corrections(
     )
 
 
+@app.post(
+    "/api/v1/cases/{case_id}/human-review/request",
+    response_model=HumanReviewResponse,
+)
+async def request_case_human_review(
+    case_id: str,
+    request: HumanReviewRequestIn,
+) -> HumanReviewResponse:
+    if not store.get_case(case_id):
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error_code": "CASE_NOT_FOUND",
+                "message": f"Case `{case_id}` does not exist.",
+            },
+        )
+    case = store.mark_case_for_human_review(
+        case_id,
+        reason=request.reason,
+        requested_by=request.requested_by,
+    )
+    return HumanReviewResponse(
+        status="queued",
+        case=CaseRecord(**case),
+    )
+
+
+@app.post(
+    "/api/v1/cases/{case_id}/human-review",
+    response_model=HumanReviewResponse,
+)
+async def submit_case_human_review(
+    case_id: str,
+    request: HumanReviewSubmissionIn,
+) -> HumanReviewResponse:
+    case = store.get_case(case_id)
+    if not case:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error_code": "CASE_NOT_FOUND",
+                "message": f"Case `{case_id}` does not exist.",
+            },
+        )
+    events = store.list_case_events(case_id, limit=200)
+    if not events:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error_code": "CASE_EVENTS_NOT_FOUND",
+                "message": f"Case `{case_id}` has no events to review.",
+            },
+        )
+
+    primary_event = events[0]
+    event_payload = primary_event.get("event", {})
+    edge_assessment = event_payload.get("edge_assessment", {})
+    initial_evidence_summary = event_payload.get("lightweight_evidence", {})
+    retrieved_context_summary = _latest_context_summary(
+        timeline=store.list_case_timeline(case_id, limit=200),
+        event_id=primary_event["event_id"],
+    )
+    correction_payload = {
+        "record_id": str(uuid4()),
+        "case_id": case_id,
+        "event_id": primary_event["event_id"],
+        "edge_id": primary_event["edge_id"],
+        "flow_id": primary_event["flow_id"],
+        "edge_label": edge_assessment.get("edge_label", "Unknown"),
+        "edge_confidence": edge_assessment.get("edge_confidence"),
+        "central_label": request.final_label,
+        "central_confidence": request.final_confidence,
+        "correction_reason": request.reason,
+        "review_notes": request.notes,
+        "initial_evidence_summary": initial_evidence_summary,
+        "retrieved_context_summary": retrieved_context_summary,
+        "model_versions": {
+            "review_source": "human",
+            "reviewer": request.reviewer,
+        },
+        "review_status": "human_reviewed",
+        "created_at": utc_now_iso(),
+    }
+    store.insert_correction(correction_payload)
+
+    final_status = "dismissed" if _is_dismissal_label(request.final_label) else "resolved"
+    store.resolve_case(
+        case_id,
+        status=final_status,
+        final_label=request.final_label,
+        final_confidence=request.final_confidence or 1.0,
+        resolution_reason=request.reason,
+    )
+    store.append_timeline_entry(
+        case_id,
+        "correction_recorded",
+        {
+            "event_id": primary_event["event_id"],
+            "edge_id": primary_event["edge_id"],
+            "final_label": request.final_label,
+            "reason": request.reason,
+            "review_notes": request.notes,
+            "reviewer": request.reviewer,
+            "review_status": "human_reviewed",
+        },
+        agent_role="review",
+    )
+    updated_case = store.get_case(case_id)
+    return HumanReviewResponse(
+        status="recorded",
+        case=CaseRecord(**updated_case),
+        correction=CorrectionRecord(**correction_payload),
+    )
+
+
 @app.get("/api/v1/edges", response_model=EdgeListResponse)
 async def list_edges() -> EdgeListResponse:
     return EdgeListResponse(edges=[EdgeListItem(**item) for item in store.list_edges()])
@@ -524,6 +665,88 @@ def _latest_review_entry(timeline: list[dict[str, Any]]) -> dict[str, Any]:
         if entry_type == "context_requested" and isinstance(payload, dict):
             return {"decision": "request_more_context", **payload}
     return {}
+
+
+def _latest_context_summary(timeline: list[dict[str, Any]], *, event_id: str) -> dict[str, Any]:
+    for item in reversed(timeline):
+        if item.get("entry_type") not in {"context_attached", "context_requested"}:
+            continue
+        payload = item.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        if payload.get("event_id") != event_id:
+            continue
+        context = payload.get("context")
+        if isinstance(context, dict):
+            return {
+                "level": payload.get("level"),
+                **context,
+            }
+        response = payload.get("response")
+        if isinstance(response, dict):
+            return {
+                "level": payload.get("level"),
+                **response,
+            }
+    return {}
+
+
+def _is_dismissal_label(label: str) -> bool:
+    return label.strip().lower() in {"benign", "false_positive", "false-positive", "normal", "dismissed"}
+
+
+def _render_prometheus_metrics(summary: dict[str, Any]) -> str:
+    lines = [
+        "# HELP central_agent_case_total Cases by status.",
+        "# TYPE central_agent_case_total gauge",
+    ]
+    for status, count in sorted(summary.get("case_count_by_status", {}).items()):
+        lines.append(f'central_agent_case_total{{status="{status}"}} {count}')
+
+    lines.extend(
+        [
+            "# HELP central_agent_timeline_event_total Timeline events by agent role and entry type.",
+            "# TYPE central_agent_timeline_event_total counter",
+        ]
+    )
+    by_role = summary.get("timeline_event_count_by_role_and_type", {})
+    if isinstance(by_role, dict):
+        for role, entries in sorted(by_role.items()):
+            if not isinstance(entries, dict):
+                continue
+            for entry_type, count in sorted(entries.items()):
+                lines.append(
+                    "central_agent_timeline_event_total"
+                    f'{{agent_role="{role}",entry_type="{entry_type}"}} {count}'
+                )
+
+    lines.extend(
+        [
+            "# HELP central_agent_action_total Case actions by status.",
+            "# TYPE central_agent_action_total gauge",
+        ]
+    )
+    for status, count in sorted(summary.get("action_count_by_status", {}).items()):
+        lines.append(f'central_agent_action_total{{status="{status}"}} {count}')
+
+    latency = summary.get("review_decision_latency_ms_avg")
+    if latency is not None:
+        lines.extend(
+            [
+                "# HELP central_agent_review_decision_latency_ms_avg Average first-event-to-review latency.",
+                "# TYPE central_agent_review_decision_latency_ms_avg gauge",
+                f"central_agent_review_decision_latency_ms_avg {latency}",
+            ]
+        )
+
+    lines.extend(
+        [
+            "# HELP central_agent_action_failure_rate Failed or expired action ratio.",
+            "# TYPE central_agent_action_failure_rate gauge",
+            f"central_agent_action_failure_rate {summary.get('action_failure_rate', 0.0)}",
+        ]
+    )
+    return "\n".join(lines) + "\n"
 
 
 def _latest_runtime(timeline: list[dict[str, Any]]) -> str | None:
