@@ -230,6 +230,57 @@ class CentralAgentApiTests(unittest.TestCase):
 
         asyncio.run(run_test())
 
+    def test_chat_rejects_when_external_llm_is_not_configured(self):
+        with TestClient(self.main.app) as client:
+            response = client.post(
+                "/api/v1/chat",
+                json={"message": "What is happening?", "scope": "network"},
+            )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["error_code"], "EXTERNAL_LLM_NOT_CONFIGURED")
+
+    def test_chat_uses_edge_reports_and_returns_analysis_summary(self):
+        async def run_setup():
+            await self.main.create_report(
+                self.main.EdgeReportIn(**build_report_payload("edge1", "report-001"))
+            )
+
+        import asyncio
+
+        asyncio.run(run_setup())
+        self.main.llm_client.base_url = "http://llm.example"
+        self.main.llm_client.api_key = "test-key"
+        self.main.llm_client.analyze = AsyncMock(
+            return_value={
+                "provider_response_id": "resp-chat",
+                "model": "mock-chat-model",
+                "analysis": {
+                    "summary": "edge1 shows suspicious beaconing",
+                    "findings": ["beaconing"],
+                    "recommended_actions": ["investigate edge1"],
+                    "confidence_notes": "high confidence",
+                },
+            }
+        )
+
+        with TestClient(self.main.app) as client:
+            response = client.post(
+                "/api/v1/chat",
+                json={"message": "Summarize edge1", "scope": "edge", "edge_id": "edge1"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["reply"], "edge1 shows suspicious beaconing")
+        self.assertEqual(body["analysis"]["findings"], ["beaconing"])
+        self.main.llm_client.analyze.assert_awaited_once()
+        call_kwargs = self.main.llm_client.analyze.await_args.kwargs
+        self.assertEqual(call_kwargs["scope"], "edge")
+        self.assertIn("Summarize edge1", call_kwargs["question"])
+        self.assertEqual(call_kwargs["intel_bundle"]["edge_id"], "edge1")
+        self.assertEqual(call_kwargs["intel_bundle"]["report_count"], 1)
+
     def test_create_event_and_review_case_round_trip(self):
         async def run_test():
             payload = build_event_payload("edge1", "event-100")

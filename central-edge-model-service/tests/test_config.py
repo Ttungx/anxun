@@ -123,3 +123,52 @@ def test_start_script_emits_opt_in_local_smoke_runtime_flags(tmp_path):
     assert "1024" in vllm_args
     assert "--enforce-eager" in vllm_args
     assert uvicorn_args[:3] == ["app.main:app", "--host", "0.0.0.0"]
+
+
+def test_start_script_emits_adapter_flags_when_enabled(tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    vllm_args_path = tmp_path / "vllm-args.txt"
+    uvicorn_args_path = tmp_path / "uvicorn-args.txt"
+
+    for script_name, output_path in (
+        ("vllm", vllm_args_path),
+        ("uvicorn", uvicorn_args_path),
+    ):
+        script_path = bin_dir / script_name
+        script_path.write_text(
+            "#!/bin/sh\n"
+            f"printf '%s\\n' \"$@\" > {output_path}\n",
+            encoding="utf-8",
+        )
+        script_path.chmod(script_path.stat().st_mode | stat.S_IEXEC)
+
+    env = os.environ.copy()
+    env.update(
+        {
+            "PATH": f"{bin_dir}:{env['PATH']}",
+            "ENABLE_ADAPTERS": "true",
+            "DEFAULT_ADAPTER": "qwen3.5-0.8b-competition",
+            "DEFAULT_ADAPTER_PATH": "/models/adapter/qwen3.5-0.8b-competition",
+            "VLLM_MAX_LORA_RANK": "16",
+        }
+    )
+
+    subprocess.run(
+        ["sh", str(SERVICE_DIR / "start.sh")],
+        check=True,
+        cwd=SERVICE_DIR,
+        env=env,
+    )
+
+    vllm_args = vllm_args_path.read_text(encoding="utf-8").splitlines()
+    assert "--enable-lora" in vllm_args
+    assert "--max-lora-rank" in vllm_args
+    assert "16" in vllm_args
+    assert "--lora-modules" in vllm_args
+    assert "qwen3.5-0.8b-competition=/models/adapter/qwen3.5-0.8b-competition" in vllm_args
+    assert uvicorn_args_path.read_text(encoding="utf-8").splitlines()[:3] == [
+        "app.main:app",
+        "--host",
+        "0.0.0.0",
+    ]

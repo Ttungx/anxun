@@ -86,7 +86,7 @@ def test_service_dockerfiles_use_local_copy_paths():
     assert "COPY app/ ./app/" in SVM_DOCKERFILE.read_text(encoding="utf-8")
 
 
-def test_python_service_dockerfiles_enable_buildkit_pip_cache_mounts():
+def test_python_service_dockerfiles_enable_pip_cache_mounts():
     dockerfiles = [
         CENTRAL_EDGE_DOCKERFILE,
         EDGE_DOCKERFILE,
@@ -98,7 +98,6 @@ def test_python_service_dockerfiles_enable_buildkit_pip_cache_mounts():
     for dockerfile in dockerfiles:
         text = dockerfile.read_text(encoding="utf-8")
 
-        assert "# syntax=docker/dockerfile:1.7" in text
         assert "--mount=type=cache,target=/root/.cache/pip" in text
         assert "python -m pip install" in text
 

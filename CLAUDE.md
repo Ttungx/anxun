@@ -34,7 +34,7 @@
 - `docs/design-docs/`: 架构、边界、核心原则
 - `docs/exec-plans/`: 当前计划、归档计划、技术债
 - `docs/references/`: 给 agent 直接消费的手册
-- `docs/superpowers`: superpowers相关文档
+- `docs/demo/`: 演示流程与验收材料
 
 ## Feedback Loops
 

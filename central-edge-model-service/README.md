@@ -17,6 +17,7 @@
 - `ENABLE_ADAPTERS=false` keeps the service on the base model only.
 - `DEFAULT_ADAPTER` names the adapter that should be forwarded by default.
 - `DEFAULT_ADAPTER_PATH` points vLLM at the mounted adapter path.
+- Competition cutover uses `qwen3.5-0.8b-competition` mounted from `./adapter/checkpoint-128793`.
 - `VLLM_MAX_LORA_RANK=32` controls the LoRA rank budget passed to `vllm serve`.
 - When adapters are enabled, requests without a `model` or with the base `MODEL_NAME` are forwarded as `DEFAULT_ADAPTER`.
 - When adapters are disabled and a request omits `model`, the proxy forwards `MODEL_NAME`.

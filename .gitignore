@@ -8,6 +8,7 @@
 docs/superpowers
 docs/比赛文档
 docs/exec-plans/completed
+slides
 
 # env
 .env
@@ -22,6 +23,7 @@ docs/exec-plans/completed
 .windsurf/
 
 # LLM model files (large binary files)
+adapter
 *.gguf
 *.bin
 model/*
@@ -136,3 +138,4 @@ Thumbs.db
 .tmp/
 *.bak
 *.swp
+.superpowers/

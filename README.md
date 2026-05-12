@@ -100,6 +100,20 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up
 ./scripts/dev-down.sh -v
 ```
 
+### 比赛版 adapter 启动
+
+当需要启用已训练好的 Qwen3.5-0.8B adapter 时，使用独立覆盖层：
+
+```bash
+./scripts/competition-up.sh -d
+```
+
+回退到基座模型：
+
+```bash
+./scripts/competition-down.sh
+```
+
 开发模式下：
 
 - `console`、`edge-agent`、`central-agent` 使用源码挂载和 `uvicorn --reload`
