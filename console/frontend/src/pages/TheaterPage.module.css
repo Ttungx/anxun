@@ -1,0 +1,28 @@
+.page {
+  display: grid;
+  gap: 12px;
+  min-height: calc(100vh - 148px);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2.25fr) minmax(328px, 0.8fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.stage {
+  display: grid;
+  gap: 14px;
+  grid-template-rows: minmax(520px, 1.18fr) minmax(250px, 0.82fr);
+}
+
+@media (max-width: 1080px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+
+  .stage {
+    grid-template-rows: auto;
+  }
+}

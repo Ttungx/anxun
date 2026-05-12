@@ -23,12 +23,6 @@ from pydantic import BaseModel, Field
 
 from app.central_client import CentralAgentClient
 from app.edge_routing import get_routable_edge_ids, resolve_edge_targets
-from app.scenarios import (
-    ScenarioRunStore,
-    load_all_manifests,
-    scenario_detail,
-    scenario_summary,
-)
 
 
 def create_logger() -> logging.Logger:
@@ -50,6 +44,14 @@ def create_logger() -> logging.Logger:
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def generate_task_id() -> str:
+    """Generate task ID in YYYYMMDD-HHMMSS-{uuid8} format."""
+    now = datetime.now(timezone.utc)
+    date_part = now.strftime("%Y%m%d-%H%M%S")
+    unique_part = uuid.uuid4().hex[:8]
+    return f"{date_part}-{unique_part}"
 
 
 def resolve_demo_samples_dir(current_file: Path) -> Path:
@@ -110,7 +112,6 @@ STATIC_DIR = Path("/app/static")
 
 tasks: Dict[str, Dict[str, Any]] = {}
 central_agent_client = CentralAgentClient(CENTRAL_AGENT_URL, logger)
-scenario_run_store = ScenarioRunStore()
 
 
 @asynccontextmanager
@@ -160,6 +161,8 @@ class ActiveTaskSummary(BaseModel):
     last_progress_at: str | None = None
     updated_at: str | None = None
     recoverable: bool = True
+    edge_id: str | None = None
+    target_edge_ids: List[str] = Field(default_factory=list)
 
 
 class DetectionResponse(BaseModel):
@@ -177,6 +180,12 @@ class DemoDetectRequest(BaseModel):
 
 class NetworkAnalyzeBody(BaseModel):
     edge_ids: list[str] = Field(default_factory=list)
+
+
+class ChatProxyRequest(BaseModel):
+    message: str
+    scope: str = "network"
+    edge_id: str | None = None
 
 
 class HumanReviewQueueBody(BaseModel):
@@ -289,6 +298,8 @@ def summarize_task(task: dict[str, Any]) -> dict[str, Any]:
         "last_progress_at": task.get("last_progress_at"),
         "updated_at": task.get("updated_at"),
         "recoverable": task.get("recoverable", task.get("status") in active_statuses),
+        "edge_id": task.get("edge_id"),
+        "target_edge_ids": task.get("target_edge_ids", []),
     }
 
 
@@ -793,40 +804,9 @@ async def submit_case_human_review(
     return central_agent_client.submit_case_human_review(case_id, payload)
 
 
-def _scenario_by_id(scenario_id: str):
-    for manifest in load_all_manifests():
-        if manifest.scenario_id == scenario_id:
-            return manifest
-    return None
-
-
-@app.get("/api/scenarios")
-def list_scenarios() -> list[dict[str, Any]]:
-    return [scenario_summary(manifest) for manifest in load_all_manifests()]
-
-
-@app.get("/api/scenarios/{scenario_id}")
-def get_scenario(scenario_id: str) -> dict[str, Any]:
-    manifest = _scenario_by_id(scenario_id)
-    if manifest is None:
-        raise HTTPException(status_code=404, detail="Scenario not found")
-    return scenario_detail(manifest)
-
-
-@app.post("/api/scenarios/{scenario_id}/dry-run")
-def start_scenario_dry_run(scenario_id: str) -> dict[str, Any]:
-    manifest = _scenario_by_id(scenario_id)
-    if manifest is None:
-        raise HTTPException(status_code=404, detail="Scenario not found")
-    return scenario_run_store.create(manifest)
-
-
-@app.get("/api/scenarios/runs/{run_id}")
-def get_scenario_run(run_id: str) -> dict[str, Any]:
-    run = scenario_run_store.get(run_id)
-    if run is None:
-        raise HTTPException(status_code=404, detail="Scenario run not found")
-    return run
+@app.post("/api/chat")
+def chat_proxy(request: ChatProxyRequest) -> dict[str, Any]:
+    return central_agent_client.chat(request.model_dump())
 
 
 @app.post("/api/detect", response_model=DetectionResponse)
@@ -845,7 +825,7 @@ async def upload_pcap(
             detail="Invalid file format. Only .pcap and .pcapng files are accepted",
         )
 
-    task_id = str(uuid.uuid4())
+    task_id = generate_task_id()
     file_path = UPLOAD_DIR / f"{task_id}_{file.filename}"
 
     async with aiofiles.open(file_path, "wb") as output_file:
@@ -892,7 +872,7 @@ async def detect_demo_sample(
     background_tasks: BackgroundTasks,
 ) -> DetectionResponse:
     sample_path = resolve_demo_sample(payload.sample_id)
-    task_id = str(uuid.uuid4())
+    task_id = generate_task_id()
     file_path = UPLOAD_DIR / f"{task_id}_{sample_path.name}"
     original_size = sample_path.stat().st_size
     runtime_edge_url_map = await resolve_runtime_edge_url_map()

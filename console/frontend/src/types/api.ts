@@ -26,6 +26,8 @@ export interface ActiveTaskSummary {
   last_progress_at?: string | null
   updated_at?: string | null
   recoverable: boolean
+  edge_id?: string | null
+  target_edge_ids?: string[]
 }
 
 export interface CentralReportingMeta {
@@ -39,6 +41,7 @@ export type PipelineStage =
   | 'pending'
   | 'packet_intake'
   | 'flow_sketch'
+  | 'flow_reconstruction'
   | 'svm_prefilter'
   | 'windowed_reassembly'
   | 'deep_analysis'
@@ -131,77 +134,6 @@ export interface DemoSample {
   filename: string
   display_name: string
   size_bytes: number
-}
-
-export interface ScenarioSummary {
-  scenario_id: string
-  title: string
-  summary: string
-  target_edges: string[]
-  step_count: number
-  tags: string[]
-  expected_review_decision?: string | null
-  expected_action_types: string[]
-  requires_context_request: boolean
-}
-
-export interface ScenarioStepDetail {
-  step_id: string
-  edge_id: string
-  sample: string
-  pcap_path?: string | null
-  expected_label: string
-  expected_agent_effect: string
-  delay_seconds: number
-  notes?: string | null
-}
-
-export interface ScenarioExpectations {
-  min_case_count: number
-  min_cross_edge_signal_count: number
-  expected_review_decision?: string | null
-  expected_action_types: string[]
-  requires_context_request: boolean
-  notes?: string | null
-}
-
-export interface ScenarioDetail extends ScenarioSummary {
-  schema_version: string
-  goals: string[]
-  steps: ScenarioStepDetail[]
-  expectations: ScenarioExpectations
-}
-
-export interface ScenarioExpectationReportItem {
-  check_id: string
-  label: string
-  expected: string | number | boolean | string[] | null
-  status: string
-  note: string
-}
-
-export interface ScenarioRunStep {
-  step_id: string
-  edge_id: string
-  sample: string
-  expected_label: string
-  expected_agent_effect: string
-  delay_seconds: number
-  status: string
-  dry_run_note: string
-}
-
-export interface ScenarioRun {
-  run_id: string
-  scenario_id: string
-  status: string
-  created_at: string
-  updated_at: string
-  scenario_title: string
-  summary: string
-  target_edges: string[]
-  steps: ScenarioRunStep[]
-  expectation_report: ScenarioExpectationReportItem[]
 }
 
 export interface EdgeSummary {
@@ -406,4 +338,25 @@ export interface HumanReviewResult {
   status: string
   case: CaseSummary
   correction?: CorrectionRecord | null
+}
+
+export interface ChatRequest {
+  message: string
+  scope: 'network' | 'edge'
+  edge_id?: string
+}
+
+export interface ChatMessage {
+  message_id: string
+  role: 'user' | 'assistant'
+  content: string
+  timestamp: string
+}
+
+export interface ChatResponse {
+  message_id: string
+  reply: string
+  analysis: Record<string, unknown> | null
+  timestamp: string
+  degraded?: boolean
 }

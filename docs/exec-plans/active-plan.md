@@ -12,6 +12,8 @@ updated_at: 2026-05-12
 
 端云协同多 Agent 升级计划已推进到 P7 交付验收阶段并成功收口。后续工作以缺陷修复和部署环境校准为主。
 
+维护期仍需守住 case collaboration、context retrieval、console 统一入口等已完成契约；training 流水线继续作为 deferred operational work，不并入默认演示路径。
+
 执行资料：
 
 - API Reference: `docs/references/api_specs.md`
@@ -25,9 +27,9 @@ updated_at: 2026-05-12
 
 | Workstream | 完成日期 | 核心改动 |
 |-----------|----------|----------|
-| P7 Production Handoff Acceptance | 2026-05-10 | Demo Day Checklist 机械化、acceptance JSON 报告 |
-| P6 Performance, Stability, Demo Polish | 2026-05-10 | scenario dry-run pressure gate、central/console observability summary、`/metrics` |
-| P5 Correction and Training Feedback | 2026-05-10 | 人工 review、`correction_recorded`、correction 导出、adapter retrain wrapper |
+| P7 Production Handoff Acceptance | 2026-05-10 | Demo Day Checklist 机械化、`p7_acceptance_check.py`、P7 handoff runbook、acceptance JSON 报告 |
+| P6 Performance, Stability, Demo Polish | 2026-05-10 | 协同态势 readiness gate、central/console observability summary、`/metrics`、demo walkthrough、readiness checklist |
+| P5 Correction and Training Feedback | 2026-05-10 | 人工 review、`correction_recorded`、correction 导出、adapter retrain wrapper、adapter toggle 文档 |
 | P4 Scenario Runner and Demo Library | 2026-05-10 | `apt-lateral`、`evidence-thin`、`false-positive` 三套剧情与 scenario runner dry-run 校验 |
 | P3 Agent Collaboration Cockpit | 2026-05-10 | case timeline、agent role、runtime metadata、decision trace、action ledger、correction summary |
 | P2 Edge Action Implementation | 2026-05-05 | `edge-agent` context API 与 ObservationPolicy 动作真实生效，统一测试通过 |

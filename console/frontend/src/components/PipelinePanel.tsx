@@ -14,6 +14,7 @@ const STAGES: { id: PipelineStage; label: string; detail: string }[] = [
   { id: 'pending', label: '等待处理', detail: '任务进入队列，准备接管样本。' },
   { id: 'packet_intake', label: '报文接入', detail: '接收样本并推进仿真态流式回放。' },
   { id: 'flow_sketch', label: '流草图', detail: '归并轻量流统计，建立粗筛输入。' },
+  { id: 'flow_reconstruction', label: '流重建', detail: '聚合报文时序与五元组上下文。' },
   { id: 'svm_prefilter', label: 'SVM 初筛', detail: '快速丢弃正常流，控制推理开销。' },
   { id: 'windowed_reassembly', label: '窗口重组', detail: '按混合窗口封装下游分析单元。' },
   { id: 'deep_analysis', label: '深度分析', detail: '对窗口候选进行语义推理与标签判定。' },

@@ -100,10 +100,31 @@ class ActionAckResponse(BaseModel):
     action: CaseActionRecord
 
 
+class ChatRequest(BaseModel):
+    message: str
+    scope: str = "network"
+    edge_id: str | None = None
+
+
+class ChatMessageRecord(BaseModel):
+    message_id: str
+    role: str
+    content: str
+    timestamp: str
+
+
+class ChatResponse(BaseModel):
+    message_id: str
+    reply: str
+    analysis: dict[str, Any] | None = None
+    timestamp: str
+
+
 logger = create_logger()
 store = ReportStore(os.getenv("CENTRAL_AGENT_DB_PATH", "/app/data/central-agent.db"))
 llm_client = ExternalLLMClient()
 edge_client = EdgeClient()
+_chat_history: list[dict[str, str]] = []
 
 def get_review_runtime(runtime_override: str | None = None):
     # When an FastAPI endpoint forwards a missing Query(default=None), `runtime_override`
@@ -638,6 +659,66 @@ async def analyze_network(request: NetworkAnalyzeRequest) -> AnalysisResponse:
         model=llm_result["model"],
         analysis=llm_result["analysis"],
         source_reports=_source_refs(flattened_reports),
+    )
+
+
+@app.post("/api/v1/chat", response_model=ChatResponse)
+async def chat(request: ChatRequest) -> ChatResponse:
+    if not llm_client.configured:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error_code": "EXTERNAL_LLM_NOT_CONFIGURED",
+                "message": "External LLM is not configured.",
+            },
+        )
+
+    message = request.message.strip()
+    _chat_history.append({"role": "user", "content": message})
+
+    if request.scope == "edge" and request.edge_id:
+        reports = store.list_reports(edge_id=request.edge_id, limit=5)
+        intel_bundle = {
+            "edge_id": request.edge_id,
+            "report_count": len(reports),
+            "reports": [item["report"] for item in reports],
+        }
+    else:
+        report_map = store.network_reports(max_reports_per_edge=5)
+        intel_bundle = {
+            "edge_count": len(report_map),
+            "edges": {
+                edge_id: [item["report"] for item in reports]
+                for edge_id, reports in report_map.items()
+            },
+        }
+
+    question = (
+        f"Conversation history (recent): {_chat_history[-6:]}\n\n"
+        f"Admin question: {message}"
+    )
+    llm_result = await llm_client.analyze(
+        scope=request.scope,
+        question=question,
+        intel_bundle=intel_bundle,
+    )
+
+    analysis = llm_result.get("analysis")
+    reply_text = ""
+    if isinstance(analysis, dict):
+        reply_text = str(analysis.get("summary") or "")
+    if not reply_text:
+        reply_text = "No summary returned by the external analyst."
+
+    _chat_history.append({"role": "assistant", "content": reply_text})
+    if len(_chat_history) > 50:
+        del _chat_history[: len(_chat_history) - 50]
+
+    return ChatResponse(
+        message_id=str(uuid4()),
+        reply=reply_text,
+        analysis=analysis if isinstance(analysis, dict) else None,
+        timestamp=utc_now_iso(),
     )
 
 

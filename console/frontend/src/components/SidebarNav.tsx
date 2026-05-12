@@ -1,6 +1,6 @@
 import styles from '../App.module.css'
 
-export type AppSection = 'overview' | 'workspace' | 'archive'
+export type AppSection = 'theater' | 'overview' | 'workspace' | 'archive'
 
 type SidebarNavProps = {
   activeSection: AppSection
@@ -9,6 +9,7 @@ type SidebarNavProps = {
 }
 
 const ITEMS: Array<{ id: AppSection; label: string; note: string }> = [
+  { id: 'theater', label: '协同态势', note: '拓扑态势与研判问答' },
   { id: 'overview', label: '系统总览', note: '平台态势与最近活动' },
   { id: 'workspace', label: '检测工作台', note: '样本提交与阶段跟踪' },
   { id: 'archive', label: '威胁归档', note: '归档阅读与案件复核' },
@@ -19,7 +20,7 @@ export function SidebarNav({ activeSection, onSelectSection, statusLabel }: Side
     <aside className={styles.sidebar}>
       <div className={styles.brandBlock}>
         <h1 className={styles.brandTitle}>探微控制台</h1>
-        <p className={styles.brandText}>Overview / Workspace / Archive</p>
+        <p className={styles.brandText}>Operations / Overview / Workspace / Archive</p>
       </div>
 
       <nav className={styles.nav} aria-label="主导航">

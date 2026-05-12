@@ -1,24 +1,12 @@
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 from pathlib import Path
-import sys
 from typing import Any
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-CONSOLE_BACKEND_DIR = REPO_ROOT / "console" / "backend"
-
-
-def _load_scenarios_module():
-    console_backend_path = str(CONSOLE_BACKEND_DIR)
-    sys.path[:] = [path for path in sys.path if path != console_backend_path]
-    sys.path.insert(0, console_backend_path)
-    for cached in [name for name in sys.modules if name == "app" or name.startswith("app.")]:
-        sys.modules.pop(cached, None)
-    return importlib.import_module("app.scenarios")
 
 
 def _read_text(path: Path) -> str:
@@ -38,47 +26,60 @@ def _check(check_id: str, passed: bool, detail: str) -> dict[str, str]:
     }
 
 
-def _scenario_pressure_check(iterations: int) -> tuple[dict[str, str], int, list[str]]:
-    scenarios = _load_scenarios_module()
-    manifests = scenarios.load_all_manifests()
-    store = scenarios.ScenarioRunStore()
-    created_runs: list[dict[str, Any]] = []
+def _paths_absent(paths: tuple[Path, ...]) -> bool:
+    return all(not path.exists() for path in paths)
 
-    for _ in range(iterations):
-        for manifest in manifests:
-            created_runs.append(store.create(manifest))
 
-    scenario_ids = sorted({manifest.scenario_id for manifest in manifests})
-    valid_runs = all(
-        run.get("status") == "completed_dry_run"
-        and run.get("steps")
-        and run.get("expectation_report")
-        for run in created_runs
-    )
-    expected_run_count = len(manifests) * iterations
+def _competition_surface_check() -> tuple[dict[str, str], int, list[str]]:
+    app = REPO_ROOT / "console" / "frontend" / "src" / "App.tsx"
+    sidebar = REPO_ROOT / "console" / "frontend" / "src" / "components" / "SidebarNav.tsx"
+    theater_page = REPO_ROOT / "console" / "frontend" / "src" / "pages" / "TheaterPage.tsx"
+    workspace_page = REPO_ROOT / "console" / "frontend" / "src" / "pages" / "WorkspacePage.tsx"
+    frontend_client = REPO_ROOT / "console" / "frontend" / "src" / "api" / "client.ts"
+    console_backend = REPO_ROOT / "console" / "backend" / "app" / "main.py"
+    central_agent = REPO_ROOT / "central-agent" / "app" / "main.py"
+
+    surface_ids = [
+        "coordination-surface",
+        "ai-chat",
+        "per-edge-assignment",
+        "scenario-code-removed",
+    ]
     passed = (
-        len(manifests) >= 3
-        and len(created_runs) == expected_run_count
-        and valid_runs
-        and {"apt-lateral", "evidence-thin", "false-positive"} <= set(scenario_ids)
+        theater_page.exists()
+        and _contains_all(app, ("TheaterPage", "useState<AppSection>('theater')"))
+        and _contains_all(sidebar, ("theater", "协同态势"))
+        and _contains_all(workspace_page, ("Multi-Edge Assignment", "onAssignAll", "onStartAll"))
+        and _contains_all(frontend_client, ("sendChatMessage", "/chat"))
+        and _contains_all(console_backend, ('@app.post("/api/chat")', "ChatProxyRequest"))
+        and _contains_all(central_agent, ('@app.post("/api/v1/chat"', "ChatRequest", "_chat_history"))
+        and _paths_absent(
+            (
+                REPO_ROOT / "console" / "backend" / "app" / "scenarios",
+                REPO_ROOT / "console" / "frontend" / "src" / "components" / "ScenarioLibrary.tsx",
+                REPO_ROOT / "console" / "frontend" / "src" / "components" / "ScenarioRunPanel.tsx",
+            )
+        )
     )
     detail = (
-        f"created {len(created_runs)} dry-run records from {len(manifests)} manifests "
-        f"with iterations={iterations}"
+        "verified coordination default surface, chat proxy chain, per-edge sample "
+        "assignment, and scenario code removal"
     )
-    return _check("scenario_dry_run_pressure", passed, detail), len(created_runs), scenario_ids
+    return _check("competition_demo_surface", passed, detail), len(surface_ids), surface_ids
 
 
 def build_readiness_report(*, scenario_iterations: int = 5) -> dict[str, Any]:
-    pressure_check, scenario_run_count, scenario_ids = _scenario_pressure_check(scenario_iterations)
+    del scenario_iterations
+
+    surface_check, demo_surface_count, demo_surface_ids = _competition_surface_check()
     test_script = REPO_ROOT / "scripts" / "test.sh"
     deployment_doc = REPO_ROOT / "docs" / "references" / "deployment.md"
     api_specs_doc = REPO_ROOT / "docs" / "references" / "api_specs.md"
-    walkthrough_doc = REPO_ROOT / "docs" / "demo" / "agent-collaboration-walkthrough.md"
+    overhaul_plan = REPO_ROOT / "docs" / "superpowers" / "plans" / "2026-05-12-competition-demo-overhaul.md"
     readiness_doc = REPO_ROOT / "docs" / "demo" / "p6-readiness-checklist.md"
 
     checks = [
-        pressure_check,
+        surface_check,
         _check(
             "full_regression_command",
             _contains_all(test_script, ("pytest", "npm", "run build")),
@@ -96,23 +97,18 @@ def build_readiness_report(*, scenario_iterations: int = 5) -> dict[str, Any]:
             "adapter runtime stays disabled by default and documents explicit opt-in",
         ),
         _check(
-            "demo_walkthrough",
+            "competition_overhaul_plan",
             _contains_all(
-                walkthrough_doc,
+                overhaul_plan,
                 (
-                    "apt-lateral",
-                    "evidence-thin",
-                    "false-positive",
-                    "correction_recorded",
-                    "retrain-edge-adapter.sh",
+                    "TheaterPage",
+                    "协同态势",
+                    "POST /api/v1/chat",
+                    "per-edge sample assignment",
+                    "delete all scenario/dry-run code",
                 ),
             ),
-            "demo walkthrough covers scenario, correction, and retraining loop",
-        ),
-        _check(
-            "runtime_comparison",
-            _contains_all(walkthrough_doc, ("legacy", "langgraph", "runtime comparison")),
-            "demo walkthrough includes legacy/langgraph comparison",
+            "competition overhaul plan covers theater, chat, assignment, and scenario removal",
         ),
         _check(
             "readiness_doc",
@@ -120,7 +116,10 @@ def build_readiness_report(*, scenario_iterations: int = 5) -> dict[str, Any]:
                 readiness_doc,
                 (
                     "./scripts/test.sh",
-                    "scenario dry-run pressure",
+                    "coordination surface",
+                    "协同态势",
+                    "/api/chat",
+                    "/api/v1/chat",
                     "/api/observability/summary",
                     "p6_readiness_check.py",
                 ),
@@ -131,15 +130,20 @@ def build_readiness_report(*, scenario_iterations: int = 5) -> dict[str, Any]:
 
     return {
         "status": "ready" if all(check["status"] == "pass" for check in checks) else "not_ready",
-        "scenario_run_count": scenario_run_count,
-        "scenario_ids": scenario_ids,
+        "demo_surface_count": demo_surface_count,
+        "demo_surface_ids": demo_surface_ids,
         "checks": checks,
     }
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Validate P6 readiness contracts.")
-    parser.add_argument("--scenario-iterations", type=int, default=5)
+    parser.add_argument(
+        "--scenario-iterations",
+        type=int,
+        default=5,
+        help="Deprecated compatibility option; scenario dry-run code was removed.",
+    )
     return parser.parse_args()
 
 

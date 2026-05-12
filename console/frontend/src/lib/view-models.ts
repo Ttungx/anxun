@@ -93,6 +93,12 @@ const PIPELINE: PipelineItem[] = [
     state: 'queued',
   },
   {
+    id: 'flow_reconstruction',
+    label: '流重建',
+    detail: '聚合报文时序与五元组上下文，形成可分析流。',
+    state: 'queued',
+  },
+  {
     id: 'svm_prefilter',
     label: 'SVM 初筛',
     detail: '快速过滤大部分正常流量，压低后续推理成本。',

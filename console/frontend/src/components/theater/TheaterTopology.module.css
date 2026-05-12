@@ -1,0 +1,156 @@
+.panel {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface-panel);
+}
+
+.header {
+  display: grid;
+  gap: 3px;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+}
+
+.header span {
+  grid-column: 1 / -1;
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.header h2 {
+  color: var(--ink-strong);
+  font-size: 19px;
+}
+
+.header p {
+  max-width: 560px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.svgCanvas {
+  width: 100%;
+  height: auto;
+  min-height: 340px;
+  display: block;
+}
+
+/* SVG link styles */
+.link {
+  stroke: #366d64;
+  stroke-width: 2;
+  stroke-dasharray: 8 6;
+  animation: flow 1.8s linear infinite;
+}
+
+.linkMuted {
+  stroke: rgb(54 109 100 / 0.35);
+  stroke-width: 1.5;
+  stroke-dasharray: 8 6;
+  animation: flow 2.4s linear infinite;
+}
+
+.endpoint {
+  fill: #366d64;
+}
+
+.centralPulse {
+  fill: rgb(54 109 100 / 0.08);
+  stroke: rgb(54 109 100 / 0.35);
+  stroke-width: 1;
+}
+
+/* Card styles shared by all foreignObject nodes */
+.card {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.96);
+  box-shadow: 0 4px 12px rgb(20 43 40 / 0.08);
+  box-sizing: border-box;
+  overflow: hidden;
+  font-family: inherit;
+}
+
+.centralCard {
+  border-color: rgb(54 109 100 / 0.38);
+  background: #fbfcf8;
+}
+
+.edgeCard {
+  border-left-width: 4px;
+  border-left-style: solid;
+}
+
+.serviceCard {
+  background: rgb(248 250 245 / 0.96);
+}
+
+.cardTag {
+  color: var(--ink-muted);
+  font-size: 11px;
+}
+
+.cardTitle {
+  color: var(--ink-strong);
+  font-size: 15px;
+}
+
+.cardDesc {
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.cardStatus {
+  color: var(--ink-muted);
+  font-size: 10px;
+  font-style: normal;
+  text-transform: uppercase;
+}
+
+.nodeTopline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.high {
+  border-color: #b84f3c;
+}
+
+.medium {
+  border-color: #b99243;
+}
+
+.low {
+  border-color: #55906a;
+}
+
+.unknown {
+  border-color: var(--border-subtle);
+}
+
+@keyframes flow {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+
+@media (max-width: 760px) {
+  .svgCanvas {
+    min-height: 560px;
+  }
+}

@@ -1,0 +1,134 @@
+.panel {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface-panel);
+}
+
+.header {
+  display: grid;
+  gap: 3px;
+}
+
+.header span {
+  color: var(--ink-muted);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0;
+}
+
+.header h2 {
+  color: var(--ink-strong);
+  font-size: 22px;
+}
+
+.header p {
+  color: var(--ink-soft);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.table {
+  display: grid;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fbfcf8;
+}
+
+.tableHead,
+.lane {
+  display: grid;
+  grid-template-columns: 170px minmax(210px, 1.1fr) minmax(220px, 1fr) 112px;
+  align-items: stretch;
+}
+
+.tableHead {
+  min-height: 42px;
+  background: color-mix(in srgb, var(--surface-raised) 86%, #e9eee7);
+}
+
+.tableHead span {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  border-right: 1px solid var(--border-subtle);
+  color: var(--ink-muted);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0;
+}
+
+.lane {
+  min-height: 68px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+}
+
+.lane h3 {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 14px;
+  border-right: 1px solid var(--border-subtle);
+  color: var(--ink-strong);
+  font-size: 16px;
+  letter-spacing: 0;
+}
+
+.events {
+  display: contents;
+}
+
+.event {
+  display: contents;
+}
+
+.event strong {
+  display: flex;
+  align-items: center;
+  padding: 14px;
+  border-right: 1px solid var(--border-subtle);
+  color: var(--ink-strong);
+  font-size: 16px;
+}
+
+.event span,
+.event small {
+  display: flex;
+  align-items: center;
+  padding: 14px;
+  border-right: 1px solid var(--border-subtle);
+  color: var(--ink-soft);
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.event small {
+  border-right: 0;
+  color: var(--ink-muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 920px) {
+  .tableHead {
+    display: none;
+  }
+
+  .lane {
+    grid-template-columns: 1fr;
+  }
+
+  .lane h3,
+  .event strong,
+  .event span,
+  .event small {
+    border-right: 0;
+  }
+}
+
+@media (max-width: 560px) {
+}

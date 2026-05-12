@@ -1,7 +1,5 @@
 import { ActiveTaskRail } from '../components/ActiveTaskRail'
 import { DemoSampleLibrary } from '../components/DemoSampleLibrary'
-import { ScenarioLibrary } from '../components/ScenarioLibrary'
-import { ScenarioRunPanel } from '../components/ScenarioRunPanel'
 import { UploadWorkspace } from '../components/UploadWorkspace'
 import { WorkflowProgressPanel, type WorkflowProgressPanelProps } from '../components/workflow-progress/WorkflowProgressPanel'
 import { WorkspaceSnapshotSection } from '../sections/WorkspaceSnapshotSection'
@@ -10,10 +8,15 @@ import type {
   DemoSample,
   DetectionResult,
   SampleSource,
-  ScenarioRun,
-  ScenarioSummary,
 } from '../types/api'
 import styles from './WorkspacePage.module.css'
+
+type EdgeAssignmentRow = {
+  edgeId: string
+  displayName: string
+  selectedSampleId: string | null
+  status: string
+}
 
 type WorkspacePageProps = {
   sampleSource: SampleSource
@@ -33,20 +36,19 @@ type WorkspacePageProps = {
     onSelect: (sampleId: string) => void
     onStart: (sampleId: string) => Promise<boolean>
   }
-  scenarios: {
-    items: ScenarioSummary[]
-    isLoading: boolean
-    error: string | null
-    latestRun: ScenarioRun | null
-    runBusyScenarioId: string | null
-    runError: string | null
-    onStartDryRun: (scenarioId: string) => void
-  }
   broadcast: {
     enabled: boolean
     selectedEdgeId: string | null
     edgeIds: string[]
     onToggle: () => void
+  }
+  edgeAssignment: {
+    rows: EdgeAssignmentRow[]
+    samples: DemoSample[]
+    busyEdgeIds: string[]
+    onAssignSample: (edgeId: string, sampleId: string | null) => void
+    onAssignAll: (sampleId: string) => void
+    onStartAll: () => void
   }
   workspaceRuntime: {
     activeTasks: ActiveTaskSummary[]
@@ -65,8 +67,8 @@ export function WorkspacePage({
   sourceActions,
   upload,
   demo,
-  scenarios,
   broadcast,
+  edgeAssignment,
   workspaceRuntime,
   workflowProgress,
   resultSnapshot,
@@ -161,16 +163,90 @@ export function WorkspacePage({
                   onSelect={demo.onSelect}
                   onStart={demo.onStart}
                 />
+                <section className={styles.assignmentPanel} aria-labelledby="edge-assignment-title">
+                  <div className={styles.assignmentHeader}>
+                    <div>
+                      <span className={styles.eyebrow}>Multi-Edge Assignment</span>
+                      <h3 id="edge-assignment-title">逐 edge 样本分配</h3>
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.secondaryButton}
+                      disabled={busy || !demo.selectedSampleId || edgeAssignment.rows.length === 0}
+                      onClick={() => {
+                        if (demo.selectedSampleId) {
+                          edgeAssignment.onAssignAll(demo.selectedSampleId)
+                        }
+                      }}
+                    >
+                      将当前样本分配给全部 edge
+                    </button>
+                  </div>
+
+                  {edgeAssignment.rows.length === 0 ? (
+                    <div className={styles.emptyState}>
+                      <strong>暂无可分配 edge</strong>
+                      <p>等待控制面返回 edge 清单后即可按节点选择样本。</p>
+                    </div>
+                  ) : (
+                    <div className={styles.assignmentRows}>
+                      {edgeAssignment.rows.map((row) => {
+                        const rowBusy = edgeAssignment.busyEdgeIds.includes(row.edgeId)
+                        return (
+                          <div
+                            key={row.edgeId}
+                            className={styles.assignmentRow}
+                            data-testid={`edge-assignment-row-${row.edgeId}`}
+                          >
+                            <div className={styles.assignmentEdge}>
+                              <strong>{row.displayName}</strong>
+                              <span>{row.edgeId}</span>
+                            </div>
+                            <label className={styles.assignmentSelectLabel}>
+                              <span className={styles.visuallyHidden}>{`${row.edgeId} 样本`}</span>
+                              <select
+                                aria-label={`${row.edgeId} 样本`}
+                                value={row.selectedSampleId ?? ''}
+                                disabled={busy || rowBusy || edgeAssignment.samples.length === 0}
+                                onChange={(event) => {
+                                  edgeAssignment.onAssignSample(
+                                    row.edgeId,
+                                    event.target.value || null,
+                                  )
+                                }}
+                              >
+                                <option value="">选择样本</option>
+                                {edgeAssignment.samples.map((sample) => (
+                                  <option key={sample.id} value={sample.id}>
+                                    {sample.display_name}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <span className={styles.assignmentStatus}>{rowBusy ? 'Starting' : row.status}</span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  <div className={styles.assignmentActions}>
+                    <button
+                      type="button"
+                      className={styles.primaryButton}
+                      disabled={
+                        busy ||
+                        edgeAssignment.rows.length === 0 ||
+                        edgeAssignment.rows.every((row) => !row.selectedSampleId)
+                      }
+                      onClick={edgeAssignment.onStartAll}
+                    >
+                      开始检测
+                    </button>
+                  </div>
+                </section>
               </>
             )}
-            <ScenarioLibrary
-              scenarios={scenarios.items}
-              isLoading={scenarios.isLoading}
-              error={scenarios.error}
-              busyScenarioId={scenarios.runBusyScenarioId}
-              onStartDryRun={scenarios.onStartDryRun}
-            />
-            <ScenarioRunPanel run={scenarios.latestRun} error={scenarios.runError} />
           </div>
 
           <div className={styles.column}>
