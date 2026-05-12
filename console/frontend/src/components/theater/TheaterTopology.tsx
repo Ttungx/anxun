@@ -35,15 +35,33 @@ function riskTone(riskLevel: string): string {
 
 export function TheaterTopology({ edges, activeTasks }: TheaterTopologyProps) {
   const visibleEdges = edges.slice(0, 3)
-  const activeByEdge = new Map<string, number>()
+  const activeByEdge = new Map<string, { count: number; progress: number; stage: string }>()
   for (const task of activeTasks) {
-    const targetEdgeIds = task.target_edge_ids?.length
-      ? task.target_edge_ids
-      : task.edge_id
-        ? [task.edge_id]
-        : []
-    for (const edgeId of targetEdgeIds) {
-      activeByEdge.set(edgeId, (activeByEdge.get(edgeId) ?? 0) + 1)
+    const perEdge = task.per_edge_progress
+    if (perEdge && Object.keys(perEdge).length > 0) {
+      for (const [edgeId, snap] of Object.entries(perEdge)) {
+        const prev = activeByEdge.get(edgeId)
+        const p = Number(snap.progress ?? 0)
+        activeByEdge.set(edgeId, {
+          count: (prev?.count ?? 0) + 1,
+          progress: Math.max(prev?.progress ?? 0, p),
+          stage: String(snap.stage ?? prev?.stage ?? 'pending'),
+        })
+      }
+    } else {
+      const targetEdgeIds = task.target_edge_ids?.length
+        ? task.target_edge_ids
+        : task.edge_id
+          ? [task.edge_id]
+          : []
+      for (const edgeId of targetEdgeIds) {
+        const prev = activeByEdge.get(edgeId)
+        activeByEdge.set(edgeId, {
+          count: (prev?.count ?? 0) + 1,
+          progress: task.overall_progress,
+          stage: task.stage,
+        })
+      }
     }
   }
 
@@ -125,15 +143,23 @@ export function TheaterTopology({ edges, activeTasks }: TheaterTopologyProps) {
         {/* Edge nodes */}
         {visibleEdges.map((edge, index) => {
           const slot = EDGE_SLOTS[index] ?? EDGE_SLOTS[0]
+          const active = activeByEdge.get(edge.edge_id)
+          const isActive = !!active
+          const progressLabel = isActive
+            ? `${active.stage} ${active.progress}%`
+            : edge.threat_count > 0
+              ? `${edge.threat_count} 个威胁信号`
+              : '待命'
+          const statusLabel = isActive ? '检测中' : edge.status
           return (
             <foreignObject key={edge.edge_id} x={slot.x} y={slot.y} width={EDGE_W} height={EDGE_H}>
-              <div className={`${styles.card} ${styles.edgeCard} ${riskTone(edge.risk_level)}`}>
+              <div className={`${styles.card} ${styles.edgeCard} ${isActive ? styles.activeEdge : riskTone(edge.risk_level)}`}>
                 <div className={styles.nodeTopline}>
                   <span className={styles.cardTag}>{edge.display_name || edge.edge_id}</span>
-                  <i className={styles.cardStatus}>{edge.status}</i>
+                  <i className={styles.cardStatus}>{statusLabel}</i>
                 </div>
-                <strong className={styles.cardTitle}>{edge.threat_count} 个威胁信号</strong>
-                <small className={styles.cardDesc}>{activeByEdge.get(edge.edge_id) ?? 0} 个活跃任务 · 风险 {edge.risk_level}</small>
+                <strong className={styles.cardTitle}>{progressLabel}</strong>
+                <small className={styles.cardDesc}>{isActive ? `${active.count} 个活跃任务` : `风险 ${edge.risk_level}`}</small>
               </div>
             </foreignObject>
           )

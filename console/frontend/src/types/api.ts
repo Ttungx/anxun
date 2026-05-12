@@ -14,6 +14,7 @@ export interface TaskStatus {
   active_window_count?: number
   queue_depth?: number
   recent_stage_events?: Array<Record<string, unknown>>
+  per_edge_progress?: Record<string, Record<string, unknown>>
 }
 
 export interface ActiveTaskSummary {
@@ -28,6 +29,7 @@ export interface ActiveTaskSummary {
   recoverable: boolean
   edge_id?: string | null
   target_edge_ids?: string[]
+  per_edge_progress?: Record<string, Record<string, unknown>>
 }
 
 export interface CentralReportingMeta {

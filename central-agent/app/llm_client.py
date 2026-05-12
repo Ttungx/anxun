@@ -98,6 +98,8 @@ class ExternalLLMClient:
         trimmed = self.base_url.rstrip("/")
         if trimmed.endswith("/chat/completions"):
             return trimmed
+        if trimmed.endswith("/completions"):
+            return trimmed
         return f"{trimmed}/chat/completions"
 
     def _extract_content(self, data: dict[str, Any]) -> str:

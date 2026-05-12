@@ -149,6 +149,7 @@ class TaskStatus(BaseModel):
     stage_counters: Dict[str, int] = Field(default_factory=dict)
     message: str = ""
     last_progress_at: str | None = None
+    per_edge_progress: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
 
 
 class ActiveTaskSummary(BaseModel):
@@ -163,6 +164,7 @@ class ActiveTaskSummary(BaseModel):
     recoverable: bool = True
     edge_id: str | None = None
     target_edge_ids: List[str] = Field(default_factory=list)
+    per_edge_progress: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
 
 
 class DetectionResponse(BaseModel):
@@ -283,6 +285,7 @@ def initialize_task(task_id: str, filename: str, original_size: int) -> None:
         "filename": filename,
         "original_size": original_size,
         "created_at": now,
+        "per_edge_progress": {},
     }
 
 
@@ -389,33 +392,28 @@ async def _process_single_edge_detection(
     original_size: int,
 ) -> Dict[str, Any]:
     try:
-        tasks[task_id]["status"] = "active"
-        tasks[task_id]["stage"] = "flow_reconstruction"
-        tasks[task_id]["progress"] = 10
-        tasks[task_id]["overall_progress"] = 10
-        tasks[task_id]["stage_progress"] = 10
-        tasks[task_id]["stage_counters"] = {}
-        tasks[task_id]["message"] = "正在提取五元组、重组流"
-        tasks[task_id]["last_progress_at"] = utc_now_iso()
-        mark_task_updated(tasks[task_id])
+        _update_per_edge(task_id, edge_id, {
+            "status": "active",
+            "stage": "flow_reconstruction",
+            "progress": 10,
+            "message": "正在提取五元组、重组流",
+        })
+        _aggregate_multi_edge_status(task_id)
 
         logger.info(
             "[Task %s] Starting detection, edge=%s, file_size=%s, edge_url=%s",
-            task_id,
-            edge_id,
-            original_size,
-            edge_url,
+            task_id, edge_id, original_size, edge_url,
         )
 
         await asyncio.sleep(1)
 
-        tasks[task_id]["stage"] = "svm_prefilter"
-        tasks[task_id]["progress"] = 30
-        tasks[task_id]["overall_progress"] = 30
-        tasks[task_id]["stage_progress"] = 0
-        tasks[task_id]["message"] = "SVM 初筛丢弃正常流量"
-        tasks[task_id]["last_progress_at"] = utc_now_iso()
-        mark_task_updated(tasks[task_id])
+        _update_per_edge(task_id, edge_id, {
+            "status": "active",
+            "stage": "svm_prefilter",
+            "progress": 30,
+            "message": "SVM 初筛丢弃正常流量",
+        })
+        _aggregate_multi_edge_status(task_id)
 
         try:
             files = {
@@ -433,9 +431,7 @@ async def _process_single_edge_detection(
             edge_agent_task_id = result.get("task_id")
             logger.info(
                 "[Task %s] Edge-agent task created for %s: %s",
-                task_id,
-                edge_id,
-                edge_agent_task_id,
+                task_id, edge_id, edge_agent_task_id,
             )
 
             for attempt in range(EDGE_AGENT_POLL_HARD_LIMIT):
@@ -450,19 +446,15 @@ async def _process_single_edge_detection(
                 edge_stage = status_data.get("stage", "pending")
                 live_status = edge_status or "active"
                 overall_progress = int(status_data.get("overall_progress", status_data.get("progress", 0)))
-                stage_progress = int(status_data.get("stage_progress", overall_progress))
-                stage_counters = status_data.get("stage_counters", {}) or {}
                 message = status_data.get("message", "")
-                last_progress_at = status_data.get("last_progress_at")
 
-                tasks[task_id]["stage"] = edge_stage
-                tasks[task_id]["progress"] = overall_progress
-                tasks[task_id]["overall_progress"] = overall_progress
-                tasks[task_id]["stage_progress"] = stage_progress
-                tasks[task_id]["stage_counters"] = stage_counters
-                tasks[task_id]["message"] = message
-                tasks[task_id]["last_progress_at"] = last_progress_at
-                mark_task_updated(tasks[task_id])
+                _update_per_edge(task_id, edge_id, {
+                    "status": live_status,
+                    "stage": edge_stage,
+                    "progress": overall_progress,
+                    "message": message,
+                })
+                _aggregate_multi_edge_status(task_id)
 
                 if live_status == "completed" or edge_stage == "completed":
                     result_response = httpx.get(
@@ -472,8 +464,7 @@ async def _process_single_edge_detection(
                     result_response.raise_for_status()
                     logger.info(
                         "[Task %s] Detection completed successfully for %s",
-                        task_id,
-                        edge_id,
+                        task_id, edge_id,
                     )
                     return {
                         "edge_id": edge_id,
@@ -486,9 +477,7 @@ async def _process_single_edge_detection(
                 if live_status == "failed" or edge_stage == "failed":
                     logger.error(
                         "[Task %s] Detection failed for %s: %s",
-                        task_id,
-                        edge_id,
-                        status_data.get("error", "Unknown error"),
+                        task_id, edge_id, status_data.get("error", "Unknown error"),
                     )
                     return {
                         "edge_id": edge_id,
@@ -498,22 +487,16 @@ async def _process_single_edge_detection(
                         "error": status_data.get("error", "Unknown error"),
                     }
 
-                exceeded_soft_limit = attempt >= EDGE_AGENT_POLL_SOFT_LIMIT and edge_status == "active"
-                if exceeded_soft_limit:
-                    tasks[task_id]["status"] = "stalled"
-                    tasks[task_id]["message"] = message or "当前阶段耗时偏长，但任务仍在运行"
-                else:
-                    tasks[task_id]["status"] = live_status
-                mark_task_updated(tasks[task_id])
+                if attempt >= EDGE_AGENT_POLL_SOFT_LIMIT and edge_status == "active":
+                    _update_per_edge(task_id, edge_id, {
+                        "status": "stalled",
+                        "message": message or "当前阶段耗时偏长，但任务仍在运行",
+                    })
+                    _aggregate_multi_edge_status(task_id)
                 await asyncio.sleep(1)
             else:
                 timeout_error = "Polling timeout: detection did not reach terminal state"
                 logger.error("[Task %s] %s for %s", task_id, timeout_error, edge_id)
-                tasks[task_id]["status"] = "failed"
-                tasks[task_id]["stage"] = tasks[task_id].get("stage", "failed")
-                tasks[task_id]["error"] = "Task hard timeout exceeded"
-                tasks[task_id]["message"] = "检测超时，任务在硬超时内未完成"
-                mark_task_updated(tasks[task_id])
                 return {
                     "edge_id": edge_id,
                     "edge_url": edge_url,
@@ -525,9 +508,7 @@ async def _process_single_edge_detection(
         except httpx.HTTPError as exc:
             logger.warning(
                 "[Task %s] Edge-agent request failed for %s: %s",
-                task_id,
-                edge_id,
-                exc,
+                task_id, edge_id, exc,
             )
             return {
                 "edge_id": edge_id,
@@ -547,6 +528,37 @@ async def _process_single_edge_detection(
         }
 
 
+def _update_per_edge(task_id: str, edge_id: str, snapshot: Dict[str, Any]) -> None:
+    if task_id not in tasks:
+        return
+    per = tasks[task_id].setdefault("per_edge_progress", {})
+    per[edge_id] = snapshot
+
+
+def _aggregate_multi_edge_status(task_id: str) -> None:
+    if task_id not in tasks:
+        return
+    per = tasks[task_id].get("per_edge_progress", {})
+    if not per:
+        return
+    progresses = [s.get("progress", 0) for s in per.values()]
+    tasks[task_id]["overall_progress"] = sum(progresses) // len(progresses)
+    tasks[task_id]["progress"] = tasks[task_id]["overall_progress"]
+    tasks[task_id]["per_edge_progress"] = per
+    any_active = any(s.get("status") not in ("completed", "failed") for s in per.values())
+    all_done = all(s.get("status") in ("completed", "failed") for s in per.values())
+    if all_done:
+        tasks[task_id]["status"] = "completed"
+    elif any_active:
+        tasks[task_id]["status"] = "active"
+    tasks[task_id]["message"] = " | ".join(
+        f"{eid}: {s.get('stage', '?')} {s.get('progress', 0)}%"
+        for eid, s in per.items()
+    )
+    tasks[task_id]["last_progress_at"] = utc_now_iso()
+    mark_task_updated(tasks[task_id])
+
+
 async def process_detection_multi_edge(
     task_id: str,
     file_path: Path,
@@ -561,18 +573,23 @@ async def process_detection_multi_edge(
         edge_agent_task_ids: Dict[str, str] = {}
         primary_edge_id = edge_targets[0][0]
 
-        for edge_id, edge_url in edge_targets:
-            single_result = await _process_single_edge_detection(
-                task_id,
-                file_content,
-                file_path.name,
-                edge_id,
-                edge_url,
-                original_size,
+        coroutines = [
+            _process_single_edge_detection(
+                task_id, file_content, file_path.name, edge_id, edge_url, original_size,
             )
-            edge_results[edge_id] = single_result
-            if single_result.get("edge_agent_task_id"):
-                edge_agent_task_ids[edge_id] = str(single_result["edge_agent_task_id"])
+            for edge_id, edge_url in edge_targets
+        ]
+        gather_results = await asyncio.gather(*coroutines, return_exceptions=True)
+
+        for result in gather_results:
+            if isinstance(result, Exception):
+                logger.error("[Task %s] Edge detection exception: %s", task_id, result)
+                continue
+            if isinstance(result, dict):
+                eid = result.get("edge_id", "unknown")
+                edge_results[eid] = result
+                if result.get("edge_agent_task_id"):
+                    edge_agent_task_ids[eid] = str(result["edge_agent_task_id"])
 
         tasks[task_id]["edge_results"] = edge_results
         tasks[task_id]["edge_agent_task_ids"] = edge_agent_task_ids
@@ -946,6 +963,7 @@ async def get_task_status(task_id: str) -> TaskStatus:
         stage_counters=task.get("stage_counters", {}),
         message=task.get("message", ""),
         last_progress_at=task.get("last_progress_at"),
+        per_edge_progress=task.get("per_edge_progress", {}),
     )
 
 

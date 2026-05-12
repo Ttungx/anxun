@@ -815,7 +815,17 @@ export default function App() {
       setTaskId(primary.response.task_id)
       setTaskFilename(primary.row.sample.filename)
       setMessage(`已向 ${responses.length} 个 edge 分发检测任务。`)
-      await pollStatus(primary.response.task_id, requestVersion, primary.row.sample.filename)
+
+      // Poll all tasks concurrently, not just the first one
+      if (responses.length === 1) {
+        await pollStatus(primary.response.task_id, requestVersion, primary.row.sample.filename)
+      } else {
+        await Promise.all(
+          responses.map(({ response, row }) =>
+            pollStatus(response.task_id, requestVersion, row.sample.filename),
+          ),
+        )
+      }
     } catch (assignmentError) {
       if (isAbortError(assignmentError)) {
         return

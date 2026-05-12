@@ -127,6 +127,11 @@
   gap: 8px;
 }
 
+.activeEdge {
+  border-color: #42a5f5;
+  background: rgb(237 245 255 / 0.96);
+}
+
 .high {
   border-color: #b84f3c;
 }
