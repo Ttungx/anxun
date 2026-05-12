@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Overhaul the Tanwei console for a competition demo: add a Theater Mode page with live topology, agent collaboration timeline, and AI chat; delete all scenario/dry-run code; add per-edge sample assignment; add chat API.
+**Goal:** Overhaul the Tanwei console with a 协同态势 page that presents live topology, agent collaboration timeline, and AI chat; delete all scenario/dry-run code; add per-edge sample assignment; add chat API.
 
 **Architecture:** Additive to existing React app — new `TheaterPage` with `theater/` component folder. Central-agent gains a `POST /api/v1/chat` endpoint. Console backend proxies chat to central-agent. Scenario code is deleted from both frontend and backend.
 
@@ -1340,7 +1340,7 @@ Add to the `ITEMS` array:
 
 ```typescript
 const ITEMS: Array<{ id: AppSection; label: string; note: string }> = [
-  { id: 'theater', label: '大屏演示', note: '实时拓扑与 AI 对话' },
+  { id: 'theater', label: '协同态势', note: '拓扑态势与研判问答' },
   { id: 'overview', label: '系统总览', note: '平台态势与最近活动' },
   { id: 'workspace', label: '检测工作台', note: '样本提交与阶段跟踪' },
   { id: 'archive', label: '威胁归档', note: '归档阅读与案件复核' },
@@ -1360,9 +1360,9 @@ Add to `PAGE_COPY`:
 ```typescript
 const PAGE_COPY: Record<AppSection, { eyebrow: string; title: string; detail: string }> = {
   theater: {
-    eyebrow: 'Theater Mode',
-    title: '大屏演示',
-    detail: '实时网络拓扑、Agent 协作时序、AI 安全助手对话。',
+    eyebrow: 'Operations Surface',
+    title: '协同态势',
+    detail: '汇聚边缘节点、中心研判与协同事件，形成实时运行视图。',
   },
   overview: { ... },
   workspace: { ... },

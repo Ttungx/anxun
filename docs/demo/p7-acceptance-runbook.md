@@ -21,48 +21,44 @@ rtk proxy ./scripts/test.sh
 The handoff is accepted only when `p7_acceptance_check.py` returns
 `status: "accepted"` and `./scripts/test.sh` passes in the same window.
 
-## 2. Scenario Coverage
+## 2. Demo Surface Coverage
 
-The acceptance report must include dry-run pressure coverage for all Demo Day
-stories:
+The acceptance report must cover the coordination surface:
 
-- `apt-lateral`: cross-edge APT lateral movement.
-- `evidence-thin`: thin evidence that must trigger context retrieval.
-- `false-positive`: benign traffic that closes the human correction loop.
+- `协同态势` is the first screen.
+- Live topology and agent collaboration timeline are visible.
+- AI chat reaches `/api/chat` and central-agent `/api/v1/chat`.
+- Per-edge sample assignment replaces the old scenario runner.
+- Scenario/dry-run code is deleted.
 
-## 3. Timeline Chain
+## 3. Theater Storyboard
 
-The cockpit narration must show the full collaboration chain:
+The cockpit narration must show the operations story in one screen:
 
-- `context_requested`
-- `context_attached`
-- `case_reviewed`
-- `action_dispatched`
-- `action_acknowledged`
-- `observation_adjusted`
+- Live topology reflects online edge nodes and central-agent.
+- Agent collaboration timeline shows edge and central lanes.
+- AI chat can answer network or edge-scope questions.
+- Workspace can assign different demo samples per edge before starting detection.
 
-Treat a missing event as a handoff blocker, not a presenter note.
+Treat a missing panel as a handoff blocker, not a presenter note.
 
-## 4. Runtime Comparison
+## 4. Chat Handoff
 
-Use `legacy` as the baseline review runtime, then trigger the same case with
-`langgraph`. The comparison should show the same business decision with a more
-inspectable node or timeline trace.
+The chat path is accepted when the console posts to `/api/chat`, central-agent
+serves `/api/v1/chat`, and LLM degraded mode is visible if provider credentials
+or network access are unavailable.
 
-## 5. Evidence Savings
+## 5. Scenario Replacement
 
-The Evidence Ladder segment must describe raw pcap volume versus uploaded
-structured evidence. The Demo Day target remains at least `80%` savings before
-the raw-window tier is needed.
+Scenario and dry-run code has been deleted. Do not rehearse from the old
+scenario manifest library; rehearse from 协同态势 plus per-edge sample
+assignment.
 
-## 6. Human Correction Loop
+## 6. Operational Notes
 
-The `false-positive` story must close the feedback loop:
-
-1. Submit a human correction and confirm `correction_recorded`.
-2. Export training samples with `export_corrections_to_training.py`.
-3. Keep adapter serving disabled by default.
-4. Use `retrain-edge-adapter.sh` only for the optional adapter training segment.
+1. Keep adapters disabled by default unless an adapter artifact is explicitly selected.
+2. Confirm `/api/observability/summary` and `/metrics` are still documented and reachable.
+3. Keep the old scenario/dry-run route absent from the console backend.
 
 ## 7. Handoff Decision
 

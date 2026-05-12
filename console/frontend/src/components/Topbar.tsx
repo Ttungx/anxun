@@ -12,6 +12,10 @@ type TopbarProps = {
 }
 
 const SECTION_COPY: Record<AppSection, { title: string; detail: string }> = {
+  theater: {
+    title: '协同态势',
+    detail: '呈现边缘节点、中心研判与协同事件的实时运行状态。',
+  },
   overview: {
     title: '边缘检测总览',
     detail: '查看 pcap 检测链路、结构化情报归档和当前任务状态。',

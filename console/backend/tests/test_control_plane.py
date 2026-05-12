@@ -318,6 +318,44 @@ class ControlPlaneApiTests(unittest.TestCase):
 
         asyncio.run(run_test())
 
+    def test_chat_proxy_forwards_request_to_central_agent(self):
+        payload = {
+            "message_id": "chat-001",
+            "reply": "Inspect edge1 first.",
+            "analysis": {"summary": "Inspect edge1 first."},
+            "timestamp": "2026-05-12T08:00:00Z",
+            "degraded": False,
+        }
+
+        with patch.object(main.central_agent_client, "chat", return_value=payload) as mocked:
+            response = main.chat_proxy(
+                main.ChatProxyRequest(
+                    message="What should I inspect?",
+                    scope="edge",
+                    edge_id="edge1",
+                )
+            )
+
+        mocked.assert_called_once_with(
+            {
+                "message": "What should I inspect?",
+                "scope": "edge",
+                "edge_id": "edge1",
+            }
+        )
+        self.assertEqual(response, payload)
+
+    def test_central_client_chat_marks_degraded_http_status_error(self):
+        response = httpx.Response(503, request=httpx.Request("POST", "http://central/api/v1/chat"))
+        error = httpx.HTTPStatusError("503", request=response.request, response=response)
+
+        with patch.object(central_client.CentralAgentClient, "_post", side_effect=error):
+            client = central_client.CentralAgentClient("http://central", logging.getLogger("test"))
+            payload = client.chat({"message": "status?", "scope": "network"})
+
+        self.assertTrue(payload["degraded"])
+        self.assertIn("中心研判服务", payload["reply"])
+
     def test_get_cases_returns_case_summaries(self):
         async def run_test():
             payload = [

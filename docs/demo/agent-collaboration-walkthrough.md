@@ -1,116 +1,68 @@
-# Agent Collaboration Demo Walkthrough
+# 协同态势演练流程
 
-This walkthrough is the demo-day script for the upgraded console, edge-agent,
-central-agent, review-agent, and action-agent loop. Follow the sections in
-order, keep the Cockpit and Archive views visible, and call out the timeline
-event names as they appear.
+This walkthrough is the operator-facing script for the console coordination
+surface. Start on `协同态势`, keep the live topology, agent collaboration
+timeline, and AI chat visible, then move into Workspace only when assigning demo
+samples to individual edges.
 
 ## 1. Preflight
 
 1. Start the stack with the normal dev or compose profile.
-2. Open the console and confirm the archive can load cases and corrections.
+2. Open the console and confirm the default page is `协同态势`.
 3. Check central-agent observability with `GET /api/v1/observability/summary` and `GET /metrics`.
-4. Keep `CENTRAL_AGENT_REVIEW_RUNTIME=legacy` as the default runtime.
-5. Keep `ENABLE_ADAPTERS=false` unless you are explicitly showing a trained adapter cutover.
+4. Keep `ENABLE_ADAPTERS=false` unless you are explicitly showing a trained adapter cutover.
+5. Confirm scenario and dry-run routes are absent; this flow uses 协同态势 plus real demo sample assignment.
 
-## 2. APT Lateral Movement
+## 2. 协同态势
 
-Run the `apt-lateral` scenario from the scenario library. The expected story is
-that multiple edges report partial local evidence, central-agent correlates the
-shared identity and IOC signals, and one cross-edge case is created.
+Narrate the first screen as the operations view:
 
-Narration checkpoints:
+- Live topology shows online edge nodes and the central-agent node.
+- Agent collaboration timeline separates edge lanes from central review activity.
+- Status bar summarizes online edges, active tasks, and threat signals.
+- AI chat is available through console `/api/chat` and central-agent `/api/v1/chat`.
 
-- `event_ingested`: edge-agent submits minimized structured intelligence.
-- `case_created` or `case_updated`: central-agent attaches events into one case.
-- `context_requested`: review-agent asks for evidence only where the case needs it.
-- `context_attached`: edge-agent returns the requested evidence level.
-- `case_reviewed`: review-agent resolves the campaign label.
-- `action_dispatched`: action-agent sends a follow-up observation action.
-- `action_acknowledged`: edge-agent confirms it accepted the action.
-- `observation_adjusted`: edge-agent confirms the observation policy changed.
+Ask one network-scope question in the AI chat panel, then one edge-scope
+question. If the external LLM is unavailable, call out the explicit degraded
+response as expected operational behavior.
 
-Cockpit checks:
+## 3. Per-Edge Sample Assignment
 
-- Timeline shows edge, central, review, and action roles.
-- Evidence Ladder shows summary first, then evidence_plus or correlated_flows.
-- Campaign view highlights at least two edges in the same case.
-- The runtime label shows `legacy`.
+Move to Workspace and use `per-edge sample assignment`:
 
-## 3. Evidence Thin Loop
+1. Select a demo sample from the sample library.
+2. Use `将当前样本分配给全部 edge` for a synchronized run, or choose different samples per edge.
+3. Start detection with `开始检测`.
+4. Watch the active task rail and workflow progress update from real task status.
 
-Run the `evidence-thin` scenario. The first event should be too thin for a
-final decision, so review-agent must request context before resolution.
+This replaces the old scenario manifest and dry-run flow. The demo now creates
+real edge-agent detection tasks instead of in-memory scenario runs.
 
-Expected event sequence:
+## 4. Collaboration Signals
 
-- `event_ingested`
-- `context_requested`
-- `context_attached`
-- `case_reviewed`
-- `action_dispatched`
+Use the topology and timeline together:
 
-Operator checks:
+- Edge lanes show local task progress and evidence flow.
+- Central lane shows review activity and correlation summaries.
+- Overview still exposes the P6 observability summary.
+- Archive still provides case, report, and correction drill-down after detection.
 
-- The case does not resolve before `context_requested`.
-- The timeline explains which evidence level was requested.
-- The action ledger records the observation action status.
+## 5. Chat Handoff
 
-## 4. False Positive Correction
+The chat path is accepted when:
 
-Run the `false-positive` scenario. This shows the correction and training data
-loop from P5.
-
-Steps:
-
-1. Select the generated case.
-2. Put the case into the human review queue if it is not already marked `needs_human_review`.
-3. Submit a final label such as `Benign`.
-4. Add a concise reason and review note.
-5. Confirm the timeline emits `correction_recorded`.
-6. Confirm the corrections list includes the new row.
-
-Training export:
-
-```bash
-rtk proxy python3 scripts/export_corrections_to_training.py \
-  --db-path central-agent/data/central-agent.db \
-  --output-dir model/train/edge_trafficllm_vllm/data/human_corrections
-```
-
-Retraining wrapper:
-
-```bash
-rtk proxy scripts/retrain-edge-adapter.sh \
-  --model-path /root/anxun/model/train/qwen3.5-0.8b \
-  --stage1-adapter /root/anxun/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke
-```
-
-The resulting adapter stays under `artifacts/`. Keep `ENABLE_ADAPTERS=false`
-for the default demo, then switch to `ENABLE_ADAPTERS=true` only when you are
-ready to demonstrate serving an adapter with `DEFAULT_ADAPTER` and
-`DEFAULT_ADAPTER_PATH`.
-
-## 5. Runtime Comparison
-
-Trigger review again with `runtime=langgraph` for the selected case. Compare
-the node trace with `legacy` and point out that the business outcome should
-remain stable while the decision path becomes more inspectable.
-
-Checklist:
-
-- `legacy` and `langgraph` both appear in review metadata.
-- Decision trace contains node-level or timeline-level steps.
-- No raw traffic is required in central-agent for the explanation.
+- frontend calls `sendChatMessage`;
+- console backend handles `POST /api/chat`;
+- central-agent handles `POST /api/v1/chat`;
+- the response is visible in the coordination chat panel;
+- degraded LLM mode returns a clear operator-facing message.
 
 ## 6. Closing Signals
 
-End the demo on the closed loop:
+End the demo on the new surface:
 
-- Edge only uploads minimized evidence by default.
-- Central correlates cross-edge evidence.
-- Review asks for context when confidence is thin.
-- Action dispatch changes edge observation behavior.
-- Human correction creates `correction_recorded`.
-- `export_corrections_to_training.py` produces training JSONL.
-- `retrain-edge-adapter.sh` packages the next adapter training run.
+- `协同态势` is the first-viewport signal.
+- Live topology and agent collaboration timeline show the system shape.
+- AI chat lets an admin ask for network and edge-scope interpretation.
+- Per-edge sample assignment supports multi-edge demo control.
+- Scenario and dry-run code has been deleted from the current product path.

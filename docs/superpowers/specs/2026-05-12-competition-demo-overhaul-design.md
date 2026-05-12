@@ -1,13 +1,13 @@
-# Competition Demo Frontend Overhaul
+# 协同态势 Frontend Overhaul
 
-> 计算机设计大赛 AI 实践赛道演示前端改造设计。受众：技术评委。
+> 面向项目运行态势与技术评审的前端改造设计。
 
 ## Decisions Summary
 
 | Topic | Decision |
 |-------|----------|
-| Audience | Technical judges (计设 AI 实践赛道) |
-| Page structure | New "Theater Mode" page + existing pages as drill-down |
+| Audience | Technical judges and project operators |
+| Page structure | New "协同态势" page + existing pages as drill-down |
 | Topology style | Hybrid topology with per-node metric panels |
 | Chat placement | Right-side fixed panel (1/3 width) |
 | Rendering tech | React + CSS Modules + SVG (existing stack, no new heavy deps) |
@@ -37,9 +37,9 @@ Remove all "剧情演绎" related code:
 - `console/frontend/src/components/ScenarioLibrary.test.tsx`
 - `console/frontend/src/components/ScenarioRunPanel.test.tsx`
 
-## 2. Theater Mode Page (New)
+## 2. 协同态势 Page (New)
 
-New page: `TheaterPage`. Accessible via sidebar nav as "大屏演示".
+New page: `TheaterPage`. Accessible via sidebar nav as "协同态势".
 
 ### Layout (2-column)
 
@@ -136,7 +136,7 @@ Change task ID generation to `YYYYMMDD-HHMMSS-{uuid[:8]}`.
 **Modified files:**
 - `console/frontend/src/App.tsx` — add TheaterPage section, remove scenario code
 - `console/frontend/src/App.module.css` — minor adjustments
-- `console/frontend/src/components/SidebarNav.tsx` — add "大屏演示" nav item
+- `console/frontend/src/components/SidebarNav.tsx` — add "协同态势" nav item
 - `console/frontend/src/pages/WorkspacePage.tsx` — per-edge sample assignment, remove scenario
 - `console/frontend/src/api/client.ts` — add chat API, remove scenario APIs
 - `console/frontend/src/types/api.ts` — add chat types, remove scenario types

@@ -306,6 +306,19 @@ class CentralAgentClient:
                 "correction": None,
             }
 
+    def chat(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            return self._post("/api/v1/chat", payload=payload)
+        except httpx.HTTPError as exc:
+            self.logger.warning("central-agent unavailable for chat: %s", exc)
+            return {
+                "message_id": "unavailable",
+                "reply": "中心研判服务暂不可用，请检查 central-agent 或外部 LLM 配置后重试。",
+                "analysis": None,
+                "timestamp": utc_now_iso(),
+                "degraded": True,
+            }
+
 
 def build_display_name(edge_id: str) -> str:
     return edge_id.replace("_", " ").replace("-", " ").strip().title()

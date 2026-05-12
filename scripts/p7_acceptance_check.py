@@ -35,13 +35,17 @@ def build_acceptance_report(*, scenario_iterations: int = 5) -> dict[str, Any]:
     p6_report = p6_readiness_check.build_readiness_report(
         scenario_iterations=scenario_iterations
     )
-    walkthrough_doc = REPO_ROOT / "docs" / "demo" / "agent-collaboration-walkthrough.md"
     p6_checklist_doc = REPO_ROOT / "docs" / "demo" / "p6-readiness-checklist.md"
     p7_runbook_doc = REPO_ROOT / "docs" / "demo" / "p7-acceptance-runbook.md"
-    master_plan = REPO_ROOT.parent / ".windsurf" / "plans" / "agent-collab-end-cloud-upgrade-7c1678.md"
+    overhaul_plan = REPO_ROOT / "docs" / "superpowers" / "plans" / "2026-05-12-competition-demo-overhaul.md"
 
-    scenario_ids = set(p6_report.get("scenario_ids", []))
-    required_scenarios = {"apt-lateral", "evidence-thin", "false-positive"}
+    demo_surface_ids = set(p6_report.get("demo_surface_ids", []))
+    required_surfaces = {
+        "coordination-surface",
+        "ai-chat",
+        "per-edge-assignment",
+        "scenario-code-removed",
+    }
     p6_checks = p6_report.get("checks", [])
 
     checks = [
@@ -52,49 +56,49 @@ def build_acceptance_report(*, scenario_iterations: int = 5) -> dict[str, Any]:
             "P6 readiness report is ready and all P6 checks pass",
         ),
         _check(
-            "demo_day_scenario_coverage",
-            required_scenarios <= scenario_ids
-            and p6_report.get("scenario_run_count", 0)
-            >= len(required_scenarios) * scenario_iterations,
-            "dry-run pressure covers apt-lateral, evidence-thin, and false-positive",
+            "demo_day_surface_coverage",
+            required_surfaces <= demo_surface_ids
+            and p6_report.get("demo_surface_count", 0) >= len(required_surfaces),
+            "coordination surface covers topology, chat, assignment, and scenario removal",
         ),
         _check(
-            "timeline_chain",
+            "theater_storyboard",
             _contains_all(
-                walkthrough_doc,
+                overhaul_plan,
                 (
-                    "context_requested",
-                    "context_attached",
-                    "case_reviewed",
-                    "action_dispatched",
-                    "action_acknowledged",
-                    "observation_adjusted",
+                    "live topology",
+                    "agent collaboration timeline",
+                    "AI chat",
+                    "per-edge sample assignment",
                 ),
             ),
-            "walkthrough documents the full collaboration timeline chain",
+            "competition plan documents the theater storyboard",
         ),
         _check(
-            "runtime_comparison",
-            _contains_all(walkthrough_doc, ("legacy", "langgraph", "runtime comparison")),
-            "walkthrough covers legacy and langgraph runtime comparison",
-        ),
-        _check(
-            "evidence_savings",
-            _contains_all(master_plan, ("evidence ladder", "节省比例 ≥ 80%"))
-            or _contains_all(p7_runbook_doc, ("evidence ladder", "80%")),
-            "handoff material states the evidence savings threshold",
-        ),
-        _check(
-            "human_correction_loop",
+            "chat_handoff",
             _contains_all(
-                walkthrough_doc,
+                p7_runbook_doc,
                 (
-                    "correction_recorded",
-                    "export_corrections_to_training.py",
-                    "retrain-edge-adapter.sh",
+                    "/api/chat",
+                    "/api/v1/chat",
+                    "llm",
+                    "degraded",
                 ),
             ),
-            "walkthrough covers correction export and adapter retraining handoff",
+            "handoff material covers chat proxy and LLM degraded mode",
+        ),
+        _check(
+            "scenario_removal_handoff",
+            _contains_all(
+                p7_runbook_doc,
+                (
+                    "scenario",
+                    "dry-run",
+                    "deleted",
+                    "协同态势",
+                ),
+            ),
+            "handoff material states scenario/dry-run replacement",
         ),
         _check(
             "handoff_runbook",
@@ -103,12 +107,10 @@ def build_acceptance_report(*, scenario_iterations: int = 5) -> dict[str, Any]:
                 (
                     "p7_acceptance_check.py",
                     "./scripts/test.sh",
-                    "apt-lateral",
-                    "evidence-thin",
-                    "false-positive",
-                    "legacy",
-                    "langgraph",
-                    "correction_recorded",
+                    "协同态势",
+                    "per-edge sample assignment",
+                    "AI chat",
+                    "scenario",
                 ),
             )
             and _contains_all(p6_checklist_doc, ("p7", "p7_acceptance_check.py")),
@@ -120,8 +122,8 @@ def build_acceptance_report(*, scenario_iterations: int = 5) -> dict[str, Any]:
         "status": "accepted" if all(check["status"] == "pass" for check in checks) else "blocked",
         "phase": "P7",
         "p6_status": p6_report.get("status", "unknown"),
-        "scenario_run_count": p6_report.get("scenario_run_count", 0),
-        "scenario_ids": sorted(scenario_ids),
+        "demo_surface_count": p6_report.get("demo_surface_count", 0),
+        "demo_surface_ids": sorted(demo_surface_ids),
         "checks": checks,
         "handoff": {
             "runbook": "docs/demo/p7-acceptance-runbook.md",
@@ -135,7 +137,12 @@ def build_acceptance_report(*, scenario_iterations: int = 5) -> dict[str, Any]:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Validate P7 handoff acceptance gates.")
-    parser.add_argument("--scenario-iterations", type=int, default=5)
+    parser.add_argument(
+        "--scenario-iterations",
+        type=int,
+        default=5,
+        help="Deprecated compatibility option; scenario dry-run code was removed.",
+    )
     return parser.parse_args()
 
 

@@ -26,7 +26,7 @@
 | **端云协同** | `console` 同时驱动 `edge-agent` 检测与 `central-agent` 分析 |
 | **边缘闭环** | `edge-agent -> svm-filter-service / central-edge-model-service` 五阶段检测链路 |
 | **中心研判** | `central-agent` 支持单 Edge 分析与手动全网综合研判 |
-| **场景 Dry-run 编排** | Workspace 场景库可基于 manifest 生成 dry-run 执行计划与 expectation report |
+| **协同态势运行面** | 默认进入协同态势，展示拓扑、协同事件流和中心研判问答 |
 | **带宽压降 > 70%** | 端云之间仅传结构化情报，不上传原始 pcap/payload |
 
 ### 技术栈
@@ -290,7 +290,7 @@ docker-compose up --build -d
 | `edge-agent` | 完成 | 五阶段检测流、证据缓存与端云上报闭环可用 |
 | `central-agent` | 完成 | 归档、案件 review loop、纠错事实库、central-to-edge action dispatch 已可用 |
 | `console` | 完成 | 统一控制台，含案件、纠错与端云协作可视化 |
-| `console` 场景库 | 完成 | Workspace 支持 scenario manifest 列表、dry-run 执行计划和 expectation report |
+| `console` 协同态势 | 完成 | 默认协同态势、中心研判问答与 Workspace per-edge 样本分配已可用 |
 | `train/new_tun` | 增补中 | Qwen-3.5 LoRA 微调流水线 (Colab/ModelScope) |
 | 端云协作闭环 | 完成 | event package 上报 + case review + context retrieval + action dispatch 已全链路打通 |
 

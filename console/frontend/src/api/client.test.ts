@@ -2,11 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   getCases,
   getObservabilitySummary,
-  getScenario,
-  getScenarioRun,
-  getScenarios,
   requestHumanReview,
-  startScenarioDryRun,
+  sendChatMessage,
   submitHumanReview,
 } from './client'
 
@@ -22,50 +19,42 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('scenario api client', () => {
-  it('loads scenario summaries', async () => {
-    mockFetchOnce([{ scenario_id: 'apt-lateral', title: 'APT', step_count: 3 }])
+describe('api client', () => {
+  it('sends chat messages to the console chat proxy', async () => {
+    mockFetchOnce({
+      message_id: 'chat-001',
+      reply: 'edge-2 has the strongest signal',
+      analysis: { edge_id: 'edge-2' },
+      timestamp: '2026-05-12T10:00:00Z',
+      degraded: false,
+    })
 
-    const scenarios = await getScenarios()
+    const response = await sendChatMessage({
+      message: 'Which edge should I inspect?',
+      scope: 'edge',
+      edge_id: 'edge-2',
+    })
 
-    expect(fetch).toHaveBeenCalledWith('/api/scenarios')
-    expect(scenarios[0].scenario_id).toBe('apt-lateral')
-  })
-
-  it('loads scenario detail', async () => {
-    mockFetchOnce({ scenario_id: 'evidence-thin', steps: [] })
-
-    const scenario = await getScenario('evidence-thin')
-
-    expect(fetch).toHaveBeenCalledWith('/api/scenarios/evidence-thin', undefined)
-    expect(scenario.scenario_id).toBe('evidence-thin')
-  })
-
-  it('starts scenario dry-run', async () => {
-    mockFetchOnce({ run_id: 'scenario-run-001', scenario_id: 'false-positive' })
-
-    const run = await startScenarioDryRun('false-positive')
-
-    expect(fetch).toHaveBeenCalledWith('/api/scenarios/false-positive/dry-run', {
+    expect(fetch).toHaveBeenCalledWith('/api/chat', {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'Which edge should I inspect?',
+        scope: 'edge',
+        edge_id: 'edge-2',
+      }),
       signal: undefined,
     })
-    expect(run.run_id).toBe('scenario-run-001')
+    expect(response.reply).toBe('edge-2 has the strongest signal')
+    expect(response.degraded).toBe(false)
   })
 
-  it('loads scenario run', async () => {
-    mockFetchOnce({ run_id: 'scenario-run-001', status: 'completed_dry_run' })
+  it('surfaces chat proxy errors', async () => {
+    mockFetchOnce({ detail: 'central-agent unavailable' }, false)
 
-    const run = await getScenarioRun('scenario-run-001')
-
-    expect(fetch).toHaveBeenCalledWith('/api/scenarios/runs/scenario-run-001', undefined)
-    expect(run.status).toBe('completed_dry_run')
-  })
-
-  it('surfaces scenario errors', async () => {
-    mockFetchOnce({ detail: 'Scenario not found' }, false)
-
-    await expect(getScenario('missing')).rejects.toThrow('Scenario not found')
+    await expect(sendChatMessage({ message: 'status?', scope: 'network' })).rejects.toThrow(
+      'central-agent unavailable',
+    )
   })
 
   it('loads case summaries with an optional status filter', async () => {

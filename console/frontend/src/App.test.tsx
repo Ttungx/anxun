@@ -22,10 +22,7 @@ vi.mock('./api/client', () => ({
   getObservabilitySummary: vi.fn(),
   requestHumanReview: vi.fn(),
   submitHumanReview: vi.fn(),
-  getScenarios: vi.fn(),
-  getScenario: vi.fn(),
-  startScenarioDryRun: vi.fn(),
-  getScenarioRun: vi.fn(),
+  sendChatMessage: vi.fn(),
 }))
 
 function createDeferred<T>() {
@@ -295,49 +292,11 @@ beforeEach(() => {
     action_failure_rate: 0.125,
     review_decision_latency_ms_avg: 1200,
   })
-  vi.mocked(client.getScenarios).mockResolvedValue([
-    {
-      scenario_id: 'apt-lateral',
-      title: '跨边缘 APT 横向移动',
-      summary: 'central-agent 关联多个 edge 并下发动作。',
-      target_edges: ['edge1', 'edge2', 'edge3'],
-      step_count: 3,
-      tags: ['apt', 'cross_edge'],
-      expected_review_decision: 'confirm',
-      expected_action_types: ['track_entity'],
-      requires_context_request: false,
-    },
-  ])
-  vi.mocked(client.startScenarioDryRun).mockResolvedValue({
-    run_id: 'scenario-run-001',
-    scenario_id: 'apt-lateral',
-    status: 'completed_dry_run',
-    created_at: '2026-05-05T10:00:00Z',
-    updated_at: '2026-05-05T10:00:00Z',
-    scenario_title: '跨边缘 APT 横向移动',
-    summary: 'central-agent 关联多个 edge 并下发动作。',
-    target_edges: ['edge1', 'edge2', 'edge3'],
-    steps: [
-      {
-        step_id: 'edge1-recon',
-        edge_id: 'edge1',
-        sample: 'edge1-recon.pcapng',
-        expected_label: 'Scan',
-        expected_agent_effect: 'edge-agent 生成初始扫描事件并上报 central-agent。',
-        delay_seconds: 0,
-        status: 'skipped_no_pcap',
-        dry_run_note: 'Step represented in dry-run only; skipped_no_pcap because the manifest has no pcap_path.',
-      },
-    ],
-    expectation_report: [
-      {
-        check_id: 'expected_review_decision',
-        label: 'Expected review decision',
-        expected: 'confirm',
-        status: 'dry_run_ready',
-        note: 'Dry-run records the review decision expected from a real scenario run.',
-      },
-    ],
+  vi.mocked(client.sendChatMessage).mockResolvedValue({
+    message_id: 'chat-001',
+    reply: 'ready',
+    analysis: null,
+    timestamp: '2026-05-12T10:00:00Z',
   })
 })
 
@@ -597,10 +556,10 @@ describe('App', () => {
     ).toBe('edge1')
   })
 
-  it('opens on 系统总览 by default and hides workspace-only controls', async () => {
+  it('opens on 协同态势 by default and hides workspace-only controls', async () => {
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '系统总览' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '协同态势' })).toBeInTheDocument()
     expect(screen.queryByText('Sample Source')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '本地上传' })).not.toBeInTheDocument()
   })
@@ -622,7 +581,7 @@ describe('App', () => {
   it('uses a non-sticky page header for the active page', async () => {
     const { container } = render(<App />)
 
-    await screen.findByRole('heading', { name: '系统总览' })
+    await screen.findByRole('heading', { name: '协同态势' })
 
     const header = container.querySelector('[data-testid="page-header"]')
     expect(header).toBeInTheDocument()
@@ -632,6 +591,8 @@ describe('App', () => {
 
   it('renders overview as a summary page with edge inventory, recent activity, and no upload form', async () => {
     render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: '系统总览' }))
 
     expect(await screen.findByText('边缘节点列表')).toBeInTheDocument()
     expect(screen.getByText('全网综合研判')).toBeInTheDocument()
@@ -652,20 +613,109 @@ describe('App', () => {
     expect(screen.queryByText('案件复核')).not.toBeInTheDocument()
   })
 
-  it('loads scenarios and starts a workspace dry-run', async () => {
+  it('starts demo detection once for each assigned workspace edge sample', async () => {
+    vi.mocked(client.getEdges).mockResolvedValue([
+      {
+        edge_id: 'edge-1',
+        display_name: 'edge-1',
+        status: 'online',
+        location: 'Singapore Rack A',
+        last_reported_at: '2026-05-12T08:00:00Z',
+        threat_count: 0,
+        risk_level: 'low',
+      },
+      {
+        edge_id: 'edge-2',
+        display_name: 'edge-2',
+        status: 'online',
+        location: 'Singapore Rack B',
+        last_reported_at: '2026-05-12T08:00:00Z',
+        threat_count: 0,
+        risk_level: 'low',
+      },
+      {
+        edge_id: 'edge-3',
+        display_name: 'edge-3',
+        status: 'online',
+        location: 'Singapore Rack C',
+        last_reported_at: '2026-05-12T08:00:00Z',
+        threat_count: 0,
+        risk_level: 'low',
+      },
+    ])
+    vi.mocked(client.getDemoSamples).mockResolvedValue([
+      {
+        id: 'dns-tunnel',
+        filename: 'dns-tunnel.pcapng',
+        display_name: 'DNS 隧道外联',
+        size_bytes: 524_288,
+      },
+      {
+        id: 'http-beacon',
+        filename: 'http-beacon.pcap',
+        display_name: 'HTTP Beacon 回连',
+        size_bytes: 262_144,
+      },
+    ])
+    vi.mocked(client.startDemoDetection)
+      .mockResolvedValueOnce({
+        status: 'accepted',
+        task_id: 'edge-1-task',
+        message: 'edge-1 accepted',
+      })
+      .mockResolvedValueOnce({
+        status: 'accepted',
+        task_id: 'edge-2-task',
+        message: 'edge-2 accepted',
+      })
+      .mockResolvedValueOnce({
+        status: 'accepted',
+        task_id: 'edge-3-task',
+        message: 'edge-3 accepted',
+      })
+
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
-
-    expect(await screen.findByText('跨边缘 APT 横向移动')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Dry-run 跨边缘 APT 横向移动' }))
+    fireEvent.click(screen.getByRole('button', { name: '演示样本' }))
 
     await waitFor(() => {
-      expect(client.startScenarioDryRun).toHaveBeenCalledWith('apt-lateral')
+      expect(client.getDemoSamples).toHaveBeenCalledTimes(1)
     })
-    expect(await screen.findByText('scenario-run-001')).toBeInTheDocument()
-    expect(await screen.findByText('edge1-recon')).toBeInTheDocument()
-    expect(await screen.findByText('dry_run_ready')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '选择 DNS 隧道外联 演示样本' }))
+    fireEvent.click(screen.getByRole('button', { name: '将当前样本分配给全部 edge' }))
+    fireEvent.change(screen.getByLabelText('edge-2 样本'), {
+      target: { value: 'http-beacon' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '开始检测' }))
+
+    await waitFor(() => {
+      expect(client.startDemoDetection).toHaveBeenCalledTimes(3)
+    })
+    expect(client.startDemoDetection).toHaveBeenNthCalledWith(
+      1,
+      'dns-tunnel',
+      'edge-1',
+      false,
+      [],
+      expect.any(AbortSignal),
+    )
+    expect(client.startDemoDetection).toHaveBeenNthCalledWith(
+      2,
+      'http-beacon',
+      'edge-2',
+      false,
+      [],
+      expect.any(AbortSignal),
+    )
+    expect(client.startDemoDetection).toHaveBeenNthCalledWith(
+      3,
+      'dns-tunnel',
+      'edge-3',
+      false,
+      [],
+      expect.any(AbortSignal),
+    )
   })
 
   it('renders archive as list-plus-detail instead of a shared long control-plane page', async () => {
@@ -689,6 +739,7 @@ describe('App', () => {
   it('renders overview content inside distinct section blocks with readable grouping', async () => {
     const { container } = render(<App />)
 
+    fireEvent.click(screen.getByRole('button', { name: '系统总览' }))
     await screen.findByRole('heading', { name: '系统总览' })
 
     expect(container.querySelectorAll('[data-section-block="true"]').length).toBeGreaterThanOrEqual(3)
@@ -697,12 +748,14 @@ describe('App', () => {
   it('renders the P6 observability summary on the overview', async () => {
     render(<App />)
 
+    fireEvent.click(screen.getByRole('button', { name: '系统总览' }))
+
     expect(await screen.findByText('P6 观测摘要')).toBeInTheDocument()
     expect(screen.getByText('动作失败率')).toBeInTheDocument()
     expect(screen.getByText('12.5%')).toBeInTheDocument()
 
     await waitFor(() => {
-      expect(client.getObservabilitySummary).toHaveBeenCalledTimes(1)
+      expect(client.getObservabilitySummary).toHaveBeenCalled()
     })
   })
 
@@ -920,8 +973,10 @@ describe('App', () => {
   it('loads the control plane, selects an edge, and supports manual analyses', async () => {
     render(<App />)
 
+    fireEvent.click(screen.getByRole('button', { name: '系统总览' }))
+
     await waitFor(() => {
-      expect(client.getEdges).toHaveBeenCalledTimes(1)
+      expect(client.getEdges).toHaveBeenCalled()
       expect(client.getLatestEdgeReport).toHaveBeenCalledWith('edge1')
       expect(client.getEdgeReports).toHaveBeenCalledWith('edge1')
     })
@@ -1184,7 +1239,7 @@ describe('App', () => {
       expect(client.getDemoSamples).toHaveBeenCalledTimes(2)
     })
 
-    expect(await screen.findByText('DNS 隧道外联')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '选择 DNS 隧道外联 演示样本' })).toBeInTheDocument()
     expect(screen.queryByText('过期样本')).not.toBeInTheDocument()
   })
 
@@ -1215,20 +1270,20 @@ describe('App', () => {
       expect(client.getDemoSamples).toHaveBeenCalledTimes(2)
     })
 
-    expect(await screen.findByText('HTTP Beacon 回连')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '选择 HTTP Beacon 回连 演示样本' })).toBeInTheDocument()
   })
 
-  it('shows the overview section by default and allows switching shell sections', () => {
+  it('shows the theater section by default and allows switching shell sections', () => {
     vi.mocked(client.getDemoSamples).mockResolvedValue([])
 
     render(<App />)
 
     expect(screen.getByRole('navigation', { name: '主导航' })).toBeInTheDocument()
-    expect(screen.getByTestId('page-header')).toHaveTextContent('系统总览')
+    expect(screen.getByTestId('page-header')).toHaveTextContent('协同态势')
+    expect(screen.getByRole('button', { name: '协同态势' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '系统总览' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '检测工作台' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '威胁归档' })).toBeInTheDocument()
-    expect(screen.getByLabelText('workflow-pending')).toHaveAttribute('aria-current', 'step')
 
     fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
 
@@ -1801,7 +1856,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: /启动演示检测/ }))
 
     expect(await screen.findByText('edge cluster')).toBeInTheDocument()
-    expect(screen.getByText('edge2')).toBeInTheDocument()
+    expect(screen.getAllByText('edge2').length).toBeGreaterThan(0)
     expect(screen.getAllByText('等待同步').length).toBeGreaterThan(0)
   })
 
@@ -1868,6 +1923,37 @@ describe('App', () => {
 
     expect(await screen.findByText('12%')).toBeInTheDocument()
     expect(screen.getByText('120 / 950')).toBeInTheDocument()
+  })
+
+  it('renders backend flow reconstruction stage as an active workflow phase', async () => {
+    vi.mocked(client.getDemoSamples).mockResolvedValue([])
+    vi.mocked(client.uploadPcap).mockResolvedValue({
+      status: 'accepted',
+      task_id: 'task-flow-reconstruction',
+      message: '任务已创建',
+    })
+    vi.mocked(client.getTaskStatus).mockResolvedValue({
+      task_id: 'task-flow-reconstruction',
+      status: 'active',
+      stage: 'flow_reconstruction',
+      progress: 24,
+      overall_progress: 24,
+      stage_progress: 66,
+      stage_counters: { processed: 44, total: 80 },
+      message: '正在重建流',
+      last_progress_at: '2026-04-20T14:21:00Z',
+    })
+
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '检测工作台' }))
+    const input = screen.getByLabelText('上传 Pcap 样本')
+    const file = new File(['pcap'], 'flow-reconstruction.pcap', { type: 'application/octet-stream' })
+    fireEvent.change(input, { target: { files: [file] } })
+    fireEvent.click(screen.getByRole('button', { name: '提交检测任务' }))
+
+    expect(await screen.findByText('流重建')).toBeInTheDocument()
+    expect(screen.getByText('66%')).toBeInTheDocument()
+    expect(screen.queryByText('待命队列')).not.toBeInTheDocument()
   })
 
   it('keeps uploaded filenames visible in the active task rail while polling', async () => {

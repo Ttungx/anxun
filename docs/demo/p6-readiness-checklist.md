@@ -19,17 +19,20 @@ Vitest, and the production frontend build command:
 npm --prefix console/frontend run build
 ```
 
-## 2. Scenario Dry-Run Pressure
+## 2. Coordination Surface
 
-Run the P6 readiness checker with enough scenario iterations to exercise the
-scenario runner store repeatedly:
+Run the P6 readiness checker. The `--scenario-iterations` flag is kept for CLI
+compatibility, but scenario and dry-run code has been intentionally deleted for
+the coordination surface overhaul:
 
 ```bash
 rtk proxy python3 scripts/p6_readiness_check.py --scenario-iterations 5
 ```
 
-The report must mark `scenario dry-run pressure` as passing. The expected demo
-scenario set includes `apt-lateral`, `evidence-thin`, and `false-positive`.
+The report must mark `coordination surface` as passing. The expected demo
+surface includes `协同态势`, live topology, AI chat through `/api/chat` and
+`/api/v1/chat`, per-edge sample assignment, and confirmed removal of the old
+scenario/dry-run path.
 
 ## 3. Observability
 
@@ -40,21 +43,20 @@ the deployment/API reference docs:
 - Console proxy summary: `GET /api/observability/summary`
 - Prometheus metrics: `GET /metrics`
 
-The overview dashboard should show the P6 observability summary without hiding
-the existing case workflow.
+The overview dashboard should still show the P6 observability summary without
+hiding the existing case workflow.
 
 ## 4. Demo Walkthrough
 
-Use `docs/demo/agent-collaboration-walkthrough.md` as the narration script. It
-must cover the full loop: multi-edge detection, cross-edge correlation,
-`context_requested`, `context_attached`, review, action dispatch, edge
-observation adjustment, human correction, correction export, and retraining.
+Use `docs/superpowers/plans/2026-05-12-competition-demo-overhaul.md` as the
+narration contract. It must cover the first-screen `协同态势`, live
+topology, agent collaboration timeline, AI chat, and per-edge sample assignment.
 
-## 5. Runtime Comparison
+## 5. Chat Degraded Mode
 
-Keep `legacy` as the default review runtime for the baseline path, then trigger
-the same case with `langgraph` for the comparison segment. The business outcome
-should stay stable while the node/timeline trace becomes more inspectable.
+The admin chat should call the console proxy `/api/chat`, which forwards to
+central-agent `/api/v1/chat`. If the external LLM is unavailable, treat the
+visible degraded response as demo-ready only when it is explicit and actionable.
 
 ## 6. Adapter Toggle
 

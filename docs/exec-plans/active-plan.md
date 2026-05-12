@@ -32,7 +32,7 @@ updated_at: 2026-05-10
 | Workstream | 完成日期 | 核心改动 |
 |-----------|----------|----------|
 | P7 Production Handoff Acceptance | 2026-05-10 | Demo Day Checklist 机械化、`p7_acceptance_check.py`、P7 handoff runbook、acceptance JSON 报告 |
-| P6 Performance, Stability, Demo Polish | 2026-05-10 | scenario dry-run pressure gate、central/console observability summary、`/metrics`、demo walkthrough、readiness checklist |
+| P6 Performance, Stability, Demo Polish | 2026-05-10 | 协同态势 readiness gate、central/console observability summary、`/metrics`、demo walkthrough、readiness checklist |
 | P5 Correction and Training Feedback | 2026-05-10 | 人工 review、`correction_recorded`、correction 导出、adapter retrain wrapper、adapter toggle 文档 |
 | P4 Scenario Runner and Demo Library | 2026-05-10 | `apt-lateral`、`evidence-thin`、`false-positive` 三套剧情与 scenario runner dry-run 校验 |
 | P3 Agent Collaboration Cockpit | 2026-05-10 | case timeline、agent role、runtime metadata、decision trace、action ledger、correction summary、P6 observability overview |

@@ -39,14 +39,14 @@ Owned:
 - 统一管理员入口
 - 浏览多个 `edge_id` 的状态、报告、案件、纠错记录
 - 触发单 Edge 分析、案件复核和全网综合研判
-- 展示 scenario manifest 库并生成 scenario dry-run 编排结果
+- 展示协同态势、结构化证据流和 per-edge 样本分配入口
 
 Not owned:
 
 - 流量检测流程实现
 - 边缘特征/分类推理实现
 - 中心推理模型内部实现
-- scenario dry-run 不执行真实 pcap 检测，不下发 edge 动作，不调用 central-agent 推理
+- 不重新实现 edge-agent/central-agent 的检测、推理或处置逻辑
 
 ### 3.2 edge-agent（边缘检测智能体）
 
@@ -151,7 +151,7 @@ Not owned:
 | `edge-agent -> central-agent` | ✅ | 上报 `event package` |
 | `central-agent -> edge-agent` | ✅ | context retrieval / action dispatch |
 | `console -> central-agent` | ✅ | Edge/Case/Correction 查询、案件复核、分析触发 |
-| `console -> scenario manifests` | ✅ | 本地 manifest 读取与 dry-run 展示，不触发真实检测 |
+| `console -> central-agent chat` | ✅ | 经 `/api/chat` 代理中心研判问答 |
 
 ### 5.2 Denylist
 
@@ -162,7 +162,7 @@ Not owned:
 | `central-agent <- raw pcap/payload` | ❌ | 隐私与带宽红线 |
 | `central-agent` 自动触发全网分析 | ❌ | 当前阶段仍要求手动触发 |
 | `central-agent` 直接接管 edge 主检测链 | ❌ | 保持边缘实时性与隔离性 |
-| `scenario dry-run -> edge-agent/central-agent` | ❌ | P4 仅做编排预演，不执行真实流量或推理链路 |
+| `console scenario dry-run` | ❌ | 旧 scenario/dry-run 路径已移除，不再作为当前架构契约 |
 
 ## 6. 端云契约边界
 
@@ -260,15 +260,15 @@ central 通过它按需回拉：
 - 单 Edge 报告视图与案件复核视图必须解耦
 - `console` 只展示状态，不创造独立业务状态
 
-### 8.3 scenario dry-run state
+### 8.3 协同态势运行面
 
-P4 scenario dry-run 是 console backend 的进程内演示状态，用于把 `console/backend/app/scenarios/manifests/*.skeleton.json` 转换为可展示的编排计划：
+当前运行面已移除旧 scenario manifest / dry-run 状态，入口改为 console frontend 的 `协同态势` 与 Workspace per-edge sample assignment：
 
-- run status：`completed_dry_run` 或 `failed`
-- step status：`completed_dry_run` 或 `skipped_no_pcap`
-- expectation status：`dry_run_ready` 或 `not_applicable`
+- `协同态势`：默认首屏，展示 live topology、agent collaboration timeline、central-agent AI chat。
+- `Workspace`：使用 demo samples，对每个 edge 独立分配样本并启动真实检测任务。
+- `chat`：console backend `POST /api/chat` 代理到 central-agent `POST /api/v1/chat`。
 
-该状态不进入 central-agent 案件库，不修改 edge-agent task state，不代表真实检测已执行。
+该路径会创建真实 edge-agent 检测任务；旧 scenario API 和 dry-run 只读状态不再是当前架构契约。
 
 ## 9. 失败隔离策略
 

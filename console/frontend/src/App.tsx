@@ -7,7 +7,6 @@ import {
   getEdges,
   getEdgeReports,
   getObservabilitySummary,
-  getScenarios,
   getActiveTasks,
   getLatestEdgeReport,
   getTaskResult,
@@ -16,7 +15,6 @@ import {
   startDemoDetection,
   startEdgeAnalysis,
   startNetworkAnalysis,
-  startScenarioDryRun,
   submitHumanReview,
   triggerCaseReview,
   uploadPcap,
@@ -34,6 +32,7 @@ import {
 } from './components/workflow-progress/workflowProgress'
 import { ArchivePage } from './pages/ArchivePage'
 import { OverviewPage } from './pages/OverviewPage'
+import { TheaterPage } from './pages/TheaterPage'
 import { WorkspacePage } from './pages/WorkspacePage'
 import { clearTaskSession, loadTaskSession, saveTaskSession } from './lib/taskSession'
 import { buildConsoleViewModel, buildOverviewViewModel, type AppState } from './lib/view-models'
@@ -51,8 +50,6 @@ import type {
   ObservabilitySummary,
   PipelineStage,
   SampleSource,
-  ScenarioRun,
-  ScenarioSummary,
   TaskStatus,
 } from './types/api'
 
@@ -64,6 +61,7 @@ const KNOWN_STAGES = new Set<PipelineStage>([
   'pending',
   'packet_intake',
   'flow_sketch',
+  'flow_reconstruction',
   'svm_prefilter',
   'windowed_reassembly',
   'deep_analysis',
@@ -192,6 +190,10 @@ const STAGE_COPY: Record<PipelineStage, { label: string; detail: string }> = {
     label: '流草图',
     detail: '归并轻量流统计，为粗筛建立工作单位。',
   },
+  flow_reconstruction: {
+    label: '流重建',
+    detail: '聚合报文时序与五元组上下文，形成可分析流。',
+  },
   svm_prefilter: {
     label: 'SVM 初筛',
     detail: '快速过滤大部分正常流量，压低后续推理成本。',
@@ -219,6 +221,11 @@ const STAGE_COPY: Record<PipelineStage, { label: string; detail: string }> = {
 }
 
 const PAGE_COPY: Record<AppSection, { eyebrow: string; title: string; detail: string }> = {
+  theater: {
+    eyebrow: 'Operations Surface',
+    title: '协同态势',
+    detail: '汇聚边缘节点、中心研判与协同事件，形成实时运行视图。',
+  },
   overview: {
     eyebrow: 'Platform Overview',
     title: '系统总览',
@@ -322,7 +329,7 @@ export default function App() {
   const [taskTopologyById, setTaskTopologyById] = useState<
     Record<string, { targetEdgeIds: string[]; liveEdgeId: string | null }>
   >(() => loadTaskTopologyMap())
-  const [section, setSection] = useState<AppSection>('overview')
+  const [section, setSection] = useState<AppSection>('theater')
   const [sampleSource, setSampleSource] = useState<SampleSource>('upload')
   const [appState, setAppState] = useState<AppState>('idle')
   const [taskId, setTaskId] = useState<string | null>(null)
@@ -341,12 +348,8 @@ export default function App() {
   const [demoSamplesError, setDemoSamplesError] = useState<string | null>(null)
   const [selectedDemoSampleId, setSelectedDemoSampleId] = useState<string | null>(null)
   const [demoSamplesRequestKey, setDemoSamplesRequestKey] = useState(0)
-  const [scenarios, setScenarios] = useState<ScenarioSummary[]>([])
-  const [scenariosLoading, setScenariosLoading] = useState(true)
-  const [scenariosError, setScenariosError] = useState<string | null>(null)
-  const [scenarioRun, setScenarioRun] = useState<ScenarioRun | null>(null)
-  const [scenarioRunBusyId, setScenarioRunBusyId] = useState<string | null>(null)
-  const [scenarioRunError, setScenarioRunError] = useState<string | null>(null)
+  const [sampleAssignmentsByEdge, setSampleAssignmentsByEdge] = useState<Record<string, string | null>>({})
+  const [assignmentBusyEdgeIds, setAssignmentBusyEdgeIds] = useState<string[]>([])
   const [edges, setEdges] = useState<EdgeSummary[]>([])
   const [edgesLoading, setEdgesLoading] = useState(true)
   const [edgesError, setEdgesError] = useState<string | null>(null)
@@ -718,19 +721,128 @@ export default function App() {
     [broadcastEnabled, clearTaskRuntimeView, demoSamples, edges, invalidateRequests, pollStatus, rememberTaskSession, rememberTaskTopology, selectedEdgeId, syncActiveTask],
   )
 
-  const handleScenarioDryRun = useCallback(async (scenarioId: string) => {
-    setScenarioRunBusyId(scenarioId)
-    setScenarioRunError(null)
+  const handleAssignSampleToEdge = useCallback((edgeId: string, sampleId: string | null) => {
+    setSampleAssignmentsByEdge((current) => ({
+      ...current,
+      [edgeId]: sampleId,
+    }))
+  }, [])
+
+  const handleAssignSampleToAllEdges = useCallback((sampleId: string) => {
+    setSampleAssignmentsByEdge((current) => {
+      const next = { ...current }
+      for (const edge of edges) {
+        next[edge.edge_id] = sampleId
+      }
+      return next
+    })
+  }, [edges])
+
+  const handleAssignedDemoStart = useCallback(async () => {
+    const assignedRows = edges
+      .map((edge) => ({
+        edgeId: edge.edge_id,
+        sampleId: sampleAssignmentsByEdge[edge.edge_id] ?? null,
+        sample: demoSamples.find((item) => item.id === sampleAssignmentsByEdge[edge.edge_id]) ?? null,
+      }))
+      .filter((row): row is { edgeId: string; sampleId: string; sample: DemoSample } => (
+        !!row.sampleId && !!row.sample
+      ))
+
+    if (assignedRows.length === 0) {
+      setError('请至少为一个 edge 分配演示样本')
+      setMessage('请先完成 edge 样本分配。')
+      return
+    }
+
+    invalidateRequests()
+    const requestVersion = requestVersionRef.current
+    setSection('workspace')
+    setSampleSource('demo')
+    setAppState('processing')
+    setTaskId(null)
+    clearTaskRuntimeView()
+    setTaskFilename(`${assignedRows.length} edge assigned samples`)
+    setMessage('正在按 edge 分发演示检测任务。')
+    setAssignmentBusyEdgeIds(assignedRows.map((row) => row.edgeId))
+
+    const startedTaskIds: string[] = []
 
     try {
-      const run = await startScenarioDryRun(scenarioId)
-      setScenarioRun(run)
-    } catch (runError) {
-      setScenarioRunError(runError instanceof Error ? runError.message : '场景 dry-run 失败')
+      const responses = await Promise.all(
+        assignedRows.map(async (row) => {
+          const controller = createRequestController()
+          try {
+            const response = await startDemoDetection(
+              row.sampleId,
+              row.edgeId,
+              false,
+              [],
+              controller.signal,
+            )
+            return { row, response }
+          } finally {
+            releaseRequestController(controller)
+          }
+        }),
+      )
+
+      if (requestVersionRef.current !== requestVersion) return
+
+      for (const { row, response } of responses) {
+        startedTaskIds.push(response.task_id)
+        rememberTaskTopology(response.task_id, {
+          targetEdgeIds: [row.edgeId],
+          liveEdgeId: row.edgeId,
+        })
+        rememberTaskSession(response.task_id, 'pending')
+        syncActiveTask({
+          task_id: response.task_id,
+          status: 'pending',
+          stage: 'pending',
+          overall_progress: 0,
+          stage_progress: 0,
+          filename: row.sample.filename,
+          last_progress_at: null,
+          updated_at: nowIso(),
+          recoverable: true,
+          edge_id: row.edgeId,
+          target_edge_ids: [row.edgeId],
+        })
+      }
+
+      const primary = responses[0]
+      setTaskId(primary.response.task_id)
+      setTaskFilename(primary.row.sample.filename)
+      setMessage(`已向 ${responses.length} 个 edge 分发检测任务。`)
+      await pollStatus(primary.response.task_id, requestVersion, primary.row.sample.filename)
+    } catch (assignmentError) {
+      if (isAbortError(assignmentError)) {
+        return
+      }
+      if (requestVersionRef.current !== requestVersion) return
+
+      setAppState('failed')
+      setError(assignmentError instanceof Error ? assignmentError.message : '多 edge 演示检测启动失败')
+      setMessage('多 edge 演示任务未能全部启动，请检查后端服务或重新尝试。')
     } finally {
-      setScenarioRunBusyId(null)
+      setAssignmentBusyEdgeIds((current) =>
+        current.filter((edgeId) => !assignedRows.some((row) => row.edgeId === edgeId)),
+      )
     }
-  }, [])
+  }, [
+    clearTaskRuntimeView,
+    createRequestController,
+    demoSamples,
+    edges,
+    invalidateRequests,
+    pollStatus,
+    releaseRequestController,
+    rememberTaskSession,
+    rememberTaskTopology,
+    sampleAssignmentsByEdge,
+    syncActiveTask,
+  ])
 
   const handleReset = useCallback(() => {
     invalidateRequests()
@@ -744,6 +856,8 @@ export default function App() {
     setDemoSamplesError(null)
     setSelectedDemoSampleId(null)
     setDemoSamplesRequestKey(0)
+    setSampleAssignmentsByEdge({})
+    setAssignmentBusyEdgeIds([])
     clearTaskSession()
     setActiveTasks([])
   }, [clearTaskRuntimeView, invalidateRequests])
@@ -889,33 +1003,6 @@ export default function App() {
       .finally(() => {
         if (!cancelled) {
           setObservabilityLoading(false)
-        }
-      })
-
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  useEffect(() => {
-    let cancelled = false
-
-    setScenariosLoading(true)
-    setScenariosError(null)
-
-    void getScenarios()
-      .then((loadedScenarios) => {
-        if (cancelled) return
-        setScenarios(loadedScenarios)
-      })
-      .catch((loadError) => {
-        if (cancelled) return
-        setScenarios([])
-        setScenariosError(loadError instanceof Error ? loadError.message : '场景加载失败')
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setScenariosLoading(false)
         }
       })
 
@@ -1527,15 +1614,6 @@ export default function App() {
       onSelect: setSelectedDemoSampleId,
       onStart: handleDemoStart,
     },
-    scenarios: {
-      items: scenarios,
-      isLoading: scenariosLoading,
-      error: scenariosError,
-      latestRun: scenarioRun,
-      runBusyScenarioId: scenarioRunBusyId,
-      runError: scenarioRunError,
-      onStartDryRun: handleScenarioDryRun,
-    },
     broadcast: {
       enabled: broadcastEnabled,
       selectedEdgeId,
@@ -1543,6 +1621,22 @@ export default function App() {
       onToggle: () => {
         setBroadcastEnabled(!broadcastEnabled)
       },
+    },
+    edgeAssignment: {
+      rows: edges.map((edge) => {
+        const selectedSampleId = sampleAssignmentsByEdge[edge.edge_id] ?? null
+        return {
+          edgeId: edge.edge_id,
+          displayName: edge.display_name || edge.edge_id,
+          selectedSampleId,
+          status: selectedSampleId ? 'Ready' : 'Select sample',
+        }
+      }),
+      samples: demoSamples,
+      busyEdgeIds: assignmentBusyEdgeIds,
+      onAssignSample: handleAssignSampleToEdge,
+      onAssignAll: handleAssignSampleToAllEdges,
+      onStartAll: handleAssignedDemoStart,
     },
     workspaceRuntime: {
       activeTasks,
@@ -1698,6 +1792,10 @@ export default function App() {
                 edgeReports,
               }}
             />
+          )}
+
+          {section === 'theater' && (
+            <TheaterPage />
           )}
 
           {section === 'workspace' && (

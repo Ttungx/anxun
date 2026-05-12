@@ -2,6 +2,8 @@ import type {
   CaseDetail,
   CaseReviewResult,
   CaseSummary,
+  ChatRequest,
+  ChatResponse,
   CorrectionRecord,
   DemoSample,
   DetectionResponse,
@@ -13,9 +15,6 @@ import type {
   NetworkAnalysisResult,
   NetworkAnalyzeRequest,
   ObservabilitySummary,
-  ScenarioDetail,
-  ScenarioRun,
-  ScenarioSummary,
   TaskStatus,
   HumanReviewRequest,
   HumanReviewResult,
@@ -98,57 +97,6 @@ async function readApiError(response: Response, fallback: string): Promise<Error
   return new Error(error.detail || fallback)
 }
 
-export async function getScenarios(signal?: RequestSignal): Promise<ScenarioSummary[]> {
-  const response = signal
-    ? await fetch(`${API_BASE}/scenarios`, { signal })
-    : await fetch(`${API_BASE}/scenarios`)
-
-  if (!response.ok) {
-    throw await readApiError(response, 'Scenario list unavailable')
-  }
-
-  return response.json()
-}
-
-export async function getScenario(
-  scenarioId: string,
-  signal?: RequestSignal,
-): Promise<ScenarioDetail> {
-  const response = await fetch(`${API_BASE}/scenarios/${scenarioId}`, signal ? { signal } : undefined)
-
-  if (!response.ok) {
-    throw await readApiError(response, 'Scenario detail unavailable')
-  }
-
-  return response.json()
-}
-
-export async function startScenarioDryRun(
-  scenarioId: string,
-  signal?: RequestSignal,
-): Promise<ScenarioRun> {
-  const response = await fetch(`${API_BASE}/scenarios/${scenarioId}/dry-run`, {
-    method: 'POST',
-    signal,
-  })
-
-  if (!response.ok) {
-    throw await readApiError(response, 'Scenario dry-run failed')
-  }
-
-  return response.json()
-}
-
-export async function getScenarioRun(runId: string, signal?: RequestSignal): Promise<ScenarioRun> {
-  const response = await fetch(`${API_BASE}/scenarios/runs/${runId}`, signal ? { signal } : undefined)
-
-  if (!response.ok) {
-    throw await readApiError(response, 'Scenario run unavailable')
-  }
-
-  return response.json()
-}
-
 export async function startDemoDetection(
   sampleId: string,
   edgeId: string = 'edge1',
@@ -171,6 +119,24 @@ export async function startDemoDetection(
   if (!response.ok) {
     const error = await response.json().catch(() => ({ detail: 'Demo detection failed' }))
     throw new Error(error.detail || 'Demo detection failed')
+  }
+
+  return response.json()
+}
+
+export async function sendChatMessage(
+  request: ChatRequest,
+  signal?: RequestSignal,
+): Promise<ChatResponse> {
+  const response = await fetch(`${API_BASE}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+    signal,
+  })
+
+  if (!response.ok) {
+    throw await readApiError(response, 'Chat request failed')
   }
 
   return response.json()

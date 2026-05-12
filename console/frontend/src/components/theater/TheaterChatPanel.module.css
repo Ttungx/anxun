@@ -1,0 +1,110 @@
+.panel {
+  display: grid;
+  grid-template-rows: auto minmax(320px, 1fr) auto auto;
+  gap: 12px;
+  min-height: 100%;
+  padding: 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: #f8faf5;
+}
+
+.header {
+  display: grid;
+  gap: 4px;
+}
+
+.header span {
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.header h2 {
+  color: var(--ink-strong);
+  font-size: 18px;
+}
+
+.messages {
+  display: grid;
+  align-content: start;
+  gap: 9px;
+  overflow: auto;
+}
+
+.message {
+  display: grid;
+  gap: 6px;
+  padding: 11px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--surface-panel);
+}
+
+.message strong {
+  color: var(--ink-strong);
+  font-size: 12px;
+}
+
+.message p {
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.message time {
+  color: var(--ink-muted);
+  font-size: 11px;
+}
+
+.assistant {
+  border-left: 3px solid #366d64;
+}
+
+.user {
+  border-left: 3px solid #6d6a5f;
+  background: color-mix(in srgb, var(--surface-panel) 88%, #eef1ec);
+}
+
+.error {
+  color: #b84f3c;
+  font-size: 13px;
+}
+
+.composer {
+  display: grid;
+  gap: 10px;
+}
+
+.inputLabel {
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.composer textarea {
+  min-height: 96px;
+  resize: vertical;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--surface-panel);
+  color: var(--ink-strong);
+  line-height: 1.5;
+}
+
+.composer button {
+  min-height: 40px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--ink-strong);
+  color: var(--surface-panel);
+  font-weight: 800;
+}
+
+.composer button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
