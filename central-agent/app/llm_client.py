@@ -124,6 +124,7 @@ class ExternalLLMClient:
         return str(content).strip()
 
     def _parse_content(self, content: str) -> dict[str, Any]:
+        content = self._strip_json_fence(content)
         try:
             parsed = json.loads(content)
         except json.JSONDecodeError:
@@ -148,3 +149,13 @@ class ExternalLLMClient:
             "recommended_actions": parsed.get("recommended_actions", []),
             "confidence_notes": parsed.get("confidence_notes", ""),
         }
+
+    def _strip_json_fence(self, content: str) -> str:
+        stripped = content.strip()
+        if not stripped.startswith("```"):
+            return stripped
+
+        lines = stripped.splitlines()
+        if len(lines) >= 3 and lines[0].strip().lower() in {"```", "```json"} and lines[-1].strip() == "```":
+            return "\n".join(lines[1:-1]).strip()
+        return stripped

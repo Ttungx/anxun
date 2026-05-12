@@ -297,6 +297,59 @@ class CentralAgentApiTests(unittest.TestCase):
             self.assertEqual(kwargs["scope"], "edge")
             self.assertEqual(kwargs["intel_bundle"]["edge_id"], "edge1")
             self.assertEqual(kwargs["intel_bundle"]["report_count"], 1)
+            self.assertEqual(
+                kwargs["intel_bundle"]["reports"][0]["report_id"],
+                "report-chat-001",
+            )
+            self.assertNotIn("context", kwargs["intel_bundle"]["reports"][0])
+
+        import asyncio
+
+        asyncio.run(run_test())
+
+    def test_chat_network_scope_uses_all_recent_reports(self):
+        async def run_test():
+            await self.main.create_report(
+                self.main.EdgeReportIn(**build_report_payload("edge1", "report-chat-network-001"))
+            )
+            await self.main.create_report(
+                self.main.EdgeReportIn(**build_report_payload("edge2", "report-chat-network-002"))
+            )
+            self.main.llm_client.base_url = "http://llm.example"
+            self.main.llm_client.api_key = "test-key"
+            self.main.llm_client.analyze = AsyncMock(
+                return_value={
+                    "provider_response_id": "resp-chat-network",
+                    "model": "mock-chat-model",
+                    "analysis": {
+                        "summary": "Network scope includes edge1 and edge2.",
+                        "findings": ["cross-edge visibility"],
+                        "recommended_actions": ["compare edge timelines"],
+                        "confidence_notes": "based on archived reports",
+                    },
+                }
+            )
+
+            response = await self.main.chat(
+                self.main.ChatRequest(
+                    message="Summarize the network.",
+                    scope="network",
+                )
+            )
+
+            self.assertEqual(response.reply, "Network scope includes edge1 and edge2.")
+            self.main.llm_client.analyze.assert_awaited_once()
+            _, kwargs = self.main.llm_client.analyze.await_args
+            self.assertEqual(kwargs["scope"], "network")
+            self.assertEqual(kwargs["intel_bundle"]["edge_count"], 2)
+            self.assertEqual(
+                sorted(kwargs["intel_bundle"]["edges"].keys()),
+                ["edge1", "edge2"],
+            )
+            first_report = kwargs["intel_bundle"]["edges"]["edge1"][0]
+            self.assertEqual(first_report["report_id"], "report-chat-network-001")
+            self.assertIn("summary", first_report)
+            self.assertNotIn("context", first_report)
 
         import asyncio
 

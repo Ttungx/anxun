@@ -681,14 +681,14 @@ async def chat(request: ChatRequest) -> ChatResponse:
         intel_bundle = {
             "edge_id": request.edge_id,
             "report_count": len(reports),
-            "reports": [item["report"] for item in reports],
+            "reports": [_chat_report_summary(item) for item in reports],
         }
     else:
-        report_map = store.network_reports(max_reports_per_edge=5)
+        report_map = store.network_reports(edge_ids=None, max_reports_per_edge=5)
         intel_bundle = {
             "edge_count": len(report_map),
             "edges": {
-                edge_id: [item["report"] for item in reports]
+                edge_id: [_chat_report_summary(item) for item in reports]
                 for edge_id, reports in report_map.items()
             },
         }
@@ -739,6 +739,95 @@ def _source_refs(reports: list[dict[str, object]]) -> list[dict[str, object]]:
         }
         for report in reports
     ]
+
+
+def _chat_report_summary(report_record: dict[str, Any]) -> dict[str, Any]:
+    report = report_record.get("report")
+    report = report if isinstance(report, dict) else {}
+    incidents = report.get("incidents") if isinstance(report.get("incidents"), list) else []
+    threats = report.get("threats") if isinstance(report.get("threats"), list) else []
+
+    return {
+        "report_id": report_record.get("report_id"),
+        "edge_id": report_record.get("edge_id"),
+        "reported_at": report_record.get("reported_at"),
+        "source": report_record.get("source"),
+        "summary": _compact_value(report.get("summary")),
+        "statistics": _compact_value(report.get("statistics")),
+        "metrics": _compact_value(report.get("metrics")),
+        "tags": _compact_sequence(report.get("tags"), limit=8),
+        "incident_count": len(incidents),
+        "incidents": [_compact_incident(item) for item in incidents[:3] if isinstance(item, dict)],
+        "threat_count": len(threats),
+        "threats": [_compact_threat(item) for item in threats[:6] if isinstance(item, dict)],
+    }
+
+
+def _compact_incident(item: dict[str, Any]) -> dict[str, Any]:
+    keys = (
+        "incident_id",
+        "headline",
+        "final_label",
+        "risk_level",
+        "supporting_threat_count",
+        "rationale",
+        "primary_five_tuples",
+    )
+    compact = {key: _compact_value(item.get(key)) for key in keys if key in item}
+    if isinstance(compact.get("primary_five_tuples"), list):
+        compact["primary_five_tuples"] = compact["primary_five_tuples"][:3]
+    return compact
+
+
+def _compact_threat(item: dict[str, Any]) -> dict[str, Any]:
+    compact = {
+        key: _compact_value(item.get(key))
+        for key in (
+            "threat_id",
+            "id",
+            "title",
+            "category",
+            "severity",
+            "confidence",
+            "summary",
+            "description",
+        )
+        if key in item
+    }
+    evidence = item.get("evidence")
+    if isinstance(evidence, dict):
+        five_tuple = evidence.get("five_tuple")
+        edge_classification = evidence.get("edge_classification")
+        if isinstance(five_tuple, dict):
+            compact["five_tuple"] = _compact_value(five_tuple)
+        if isinstance(edge_classification, dict):
+            compact["edge_classification"] = {
+                key: _compact_value(edge_classification.get(key))
+                for key in ("final_label", "confidence", "model", "parse_status")
+                if key in edge_classification
+            }
+    return compact
+
+
+def _compact_sequence(value: Any, *, limit: int) -> list[Any]:
+    if not isinstance(value, list):
+        return []
+    return [_compact_value(item) for item in value[:limit]]
+
+
+def _compact_value(value: Any) -> Any:
+    if isinstance(value, str):
+        return value[:500]
+    if isinstance(value, (int, float, bool)) or value is None:
+        return value
+    if isinstance(value, list):
+        return [_compact_value(item) for item in value[:8]]
+    if isinstance(value, dict):
+        return {
+            str(key): _compact_value(item)
+            for key, item in list(value.items())[:12]
+        }
+    return str(value)[:500]
 
 
 def _latest_review_entry(timeline: list[dict[str, Any]]) -> dict[str, Any]:
