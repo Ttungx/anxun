@@ -332,14 +332,7 @@ class FlowProcessor:
         return truncated_flow
 
     def extract_statistical_features(self, flow: Flow) -> dict:
-        """
-        提取 32 维统计特征用于 SVM 分类
-
-        参考: docs/references/dataset-feature-engineering.md
-
-        Returns:
-            特征字典，符合 SVM 服务 API 规范 (32 维)
-        """
+        """提取 32 维统计特征用于 SVM 分类。"""
         if not flow.packets:
             return {}
 
@@ -351,57 +344,78 @@ class FlowProcessor:
             iat = flow.packets[i].timestamp - flow.packets[i-1].timestamp
             inter_arrival_times.append(iat)
 
-        # TCP 标志统计
         flag_syn = sum(p.flag_syn for p in flow.packets)
         flag_ack = sum(p.flag_ack for p in flow.packets)
         flag_fin = sum(p.flag_fin for p in flow.packets)
         flag_rst = sum(p.flag_rst for p in flow.packets)
         flag_psh = sum(p.flag_psh for p in flow.packets)
 
-        # 协议判断
         protocol = flow.five_tuple.protocol
         is_tcp = 1 if protocol == "TCP" else 0
         is_udp = 1 if protocol == "UDP" else 0
         ip_proto = 6 if is_tcp else (17 if is_udp else 0)
 
-        # TCP 头长度（假设标准 20 字节 + 选项）
+        ip_ttls = []
         tcp_hdr_lens = []
         window_sizes = []
+        tcp_lens = []
+        df_flags = []
+        ip_ids = []
+
         for p in flow.packets:
-            if is_tcp:
-                # 从原始数据中提取 TCP 头长度（简化：使用默认值）
-                tcp_hdr_lens.append(32)  # 默认 32 字节（含选项）
-                window_sizes.append(65535)  # 默认窗口大小
+            raw = p.raw_data
+            # Find IP header start: skip Ethernet (14 bytes) or raw IP (0 bytes)
+            ip_off = 0
+            if len(raw) >= 14 and (raw[14] & 0xF0) == 0x40:
+                ip_off = 14
+            if len(raw) >= ip_off + 20 and (raw[ip_off] & 0xF0) == 0x40:
+                ip_hdr = raw[ip_off:]
+                ihl = (ip_hdr[0] & 0x0F) * 4
+                ip_id = (ip_hdr[4] << 8) | ip_hdr[5]
+                df = 1 if (ip_hdr[6] & 0x40) else 0
+                ttl = ip_hdr[8]
+                ip_ttls.append(ttl)
+                df_flags.append(df)
+                ip_ids.append(ip_id)
+
+                if is_tcp and len(ip_hdr) >= ihl + 20:
+                    tcp_hdr = ip_hdr[ihl:]
+                    dataofs = ((tcp_hdr[12] >> 4) & 0xF) * 4
+                    tcp_hdr_lens.append(dataofs)
+                    win = (tcp_hdr[14] << 8) | tcp_hdr[15]
+                    window_sizes.append(win)
+                    tcp_payload_len = len(ip_hdr) - ihl - dataofs
+                    tcp_lens.append(max(tcp_payload_len, 0))
+                elif is_udp and len(ip_hdr) >= ihl + 8:
+                    udp_hdr = ip_hdr[ihl:]
+                    udp_len = (udp_hdr[4] << 8) | udp_hdr[5]
+                    tcp_lens.append(max(udp_len - 8, 0))
+                    tcp_hdr_lens.append(0)
+                    window_sizes.append(0)
+                else:
+                    tcp_hdr_lens.append(0)
+                    window_sizes.append(0)
+                    tcp_lens.append(len(ip_hdr) - ihl)
             else:
+                ip_ttls.append(64)
+                df_flags.append(0)
+                ip_ids.append(0)
                 tcp_hdr_lens.append(0)
                 window_sizes.append(0)
+                tcp_lens.append(0)
 
-        # TTL 提取（需要从 IP 层获取，这里使用默认值）
-        ip_ttls = [64] * n  # 默认 TTL
-        ip_lens = packet_sizes  # 简化：使用帧长度
-        tcp_lens = [p.size - 40 for p in flow.packets]  # 简化：减去 IP+TCP 头
+        if not ip_ttls:
+            ip_ttls = [64] * n
+        if not df_flags:
+            df_flags = [0] * n
+        if not ip_ids:
+            ip_ids = [0] * n
 
-        # 流持续时间
         flow_duration = flow.duration if flow.duration > 0 else 0.001
-
-        # 端口熵计算（简化版）
-        def calc_entropy(values):
-            if not values:
-                return 0.0
-            from collections import Counter
-            counter = Counter(values)
-            total = len(values)
-            entropy = 0.0
-            for count in counter.values():
-                if count > 0:
-                    p = count / total
-                    entropy -= p * np.log2(p + 1e-10)
-            return entropy
 
         dst_port = flow.five_tuple.dst_port
         src_port = flow.five_tuple.src_port
 
-        # 内网 IP 判断
         def is_internal_ip(ip: str) -> int:
             if not ip:
                 return 0
@@ -421,25 +435,21 @@ class FlowProcessor:
                 return 0
             return 0
 
-        # 构建 32 维特征字典
+        avg_ip_id_norm = float(np.mean(ip_ids)) / 65535 if ip_ids else 0.5
+
         features = {
-            # A. 基础统计特征 (0-7)
             "avg_packet_len": float(np.mean(packet_sizes)) if packet_sizes else 0.0,
             "std_packet_len": float(np.std(packet_sizes)) if n > 1 else 0.0,
-            "avg_ip_len": float(np.mean(ip_lens)) if ip_lens else 0.0,
-            "std_ip_len": float(np.std(ip_lens)) if n > 1 else 0.0,
+            "avg_ip_len": float(np.mean(packet_sizes)) if packet_sizes else 0.0,
+            "std_ip_len": float(np.std(packet_sizes)) if n > 1 else 0.0,
             "avg_tcp_len": float(np.mean(tcp_lens)) if tcp_lens else 0.0,
             "std_tcp_len": float(np.std(tcp_lens)) if n > 1 else 0.0,
             "total_bytes": float(flow.total_bytes),
-            "avg_ttl": float(np.mean(ip_ttls)) if ip_ttls else 64.0,
-
-            # B. 协议类型特征 (8-11)
+            "avg_ttl": float(np.mean(ip_ttls)),
             "ip_proto": float(ip_proto),
             "tcp_ratio": float(is_tcp),
             "udp_ratio": float(is_udp),
             "other_proto_ratio": float(0 if (is_tcp or is_udp) else 1),
-
-            # C. TCP 行为特征 (12-19)
             "avg_window_size": float(np.mean(window_sizes)) if window_sizes else 0.0,
             "std_window_size": float(np.std(window_sizes)) if n > 1 else 0.0,
             "syn_count": flag_syn,
@@ -448,24 +458,18 @@ class FlowProcessor:
             "fin_count": flag_fin,
             "rst_count": flag_rst,
             "avg_hdr_len": float(np.mean(tcp_hdr_lens)) if tcp_hdr_lens else 0.0,
-
-            # D. 时间特征 (20-23)
             "total_duration": flow_duration,
             "avg_inter_arrival": float(np.mean(inter_arrival_times)) if inter_arrival_times else 0.0,
             "std_inter_arrival": float(np.std(inter_arrival_times)) if len(inter_arrival_times) > 1 else 0.0,
             "packet_rate": n / flow_duration if flow_duration > 0 else 0.0,
-
-            # E. 端口特征 (24-27)
-            "src_port_entropy": float(src_port),  # 简化：直接使用端口值
-            "dst_port_entropy": float(dst_port),
+            "src_port_entropy": 0.0 if src_port == 0 else 1.0,
+            "dst_port_entropy": 0.0 if dst_port == 0 else 1.0,
             "well_known_port_ratio": 1.0 if dst_port <= 1023 else 0.0,
             "high_port_ratio": 1.0 if dst_port > 1023 else 0.0,
-
-            # F. 地址特征 (28-31)
-            "unique_dst_ip_count": 1,  # 单流只有一个目标 IP
+            "unique_dst_ip_count": 1,
             "internal_ip_ratio": float(is_internal_ip(flow.five_tuple.dst_ip)),
-            "df_flag_ratio": 0.5,  # 默认值
-            "avg_ip_id": 0.5  # 默认归一化值
+            "df_flag_ratio": float(np.mean(df_flags)),
+            "avg_ip_id": avg_ip_id_norm,
         }
 
         return features

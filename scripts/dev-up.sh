@@ -7,6 +7,33 @@ cd "${ROOT_DIR}"
 # 默认值
 MULTI_EDGE=false
 BACKEND_ONLY=false
+FAST=false
+INFRA_ONLY=false
+RESET=false
+
+usage() {
+  cat <<'EOF'
+Usage: ./scripts/dev-up.sh [options] [docker compose args...]
+
+Development defaults keep stable infrastructure services running and only
+recreate the services that are commonly edited during development.
+
+Options:
+  -m, --multi-edge   Enable multi-edge profile and edge2/edge3 services
+      --backend-only Start backend development services only
+      --fast         Run compose up without --build
+      --infra        Start only stable infrastructure services
+      --reset        Stop/remove the compose project before starting
+  -h, --help         Show this help
+
+Examples:
+  ./scripts/dev-up.sh --infra
+  ./scripts/dev-up.sh -m
+  ./scripts/dev-up.sh -m -d
+  ./scripts/dev-up.sh --reset -m
+  ./scripts/dev-up.sh config --services
+EOF
+}
 
 # 解析参数
 args=()
@@ -19,6 +46,22 @@ while [ "$#" -gt 0 ]; do
     --backend-only)
       BACKEND_ONLY=true
       shift
+      ;;
+    --fast)
+      FAST=true
+      shift
+      ;;
+    --infra|--stable)
+      INFRA_ONLY=true
+      shift
+      ;;
+    --reset)
+      RESET=true
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
       ;;
     *)
       args+=("$1")
@@ -43,7 +86,7 @@ if [ "${#args[@]}" -eq 0 ] || [ "${args[0]}" = "up" ] || [[ "${args[0]}" == -* ]
   should_run_up=true
 fi
 
-if [ "$should_run_up" = true ]; then
+if [ "$should_run_up" = true ] && [ "$RESET" = true ] && [ "${DEV_UP_PRINT_CMD:-}" != "1" ]; then
   cleanup_cmd=("${cmd[@]}" down --remove-orphans)
   "${cleanup_cmd[@]}" >/dev/null 2>&1 || true
   stale_containers="$(docker ps -aq --filter label=com.docker.compose.project=anxun)"
@@ -63,32 +106,70 @@ if [ "$should_run_up" = true ]; then
   fi
 fi
 
-backend_services=()
-if [ "$BACKEND_ONLY" = true ]; then
-  backend_services=(
-    central-edge-model-service
-    svm-filter-service
-    edge-agent
-    central-agent
+stable_services=(
+  central-edge-model-service
+  svm-filter-service
+)
+
+backend_dev_services=(
+  edge-agent
+  central-agent
+)
+
+if [ "$MULTI_EDGE" = true ]; then
+  backend_dev_services+=(
+    edge-agent-edge2
+    edge-agent-edge3
   )
-  if [ "$MULTI_EDGE" = true ]; then
-    backend_services+=(
-      edge-agent-edge2
-      edge-agent-edge3
+fi
+
+frontend_dev_services=(
+  console
+  console-frontend-dev
+)
+
+selected_services=()
+if [ "$should_run_up" = true ]; then
+  if [ "$INFRA_ONLY" = true ]; then
+    selected_services=("${stable_services[@]}")
+  elif [ "$BACKEND_ONLY" = true ]; then
+    selected_services=("${backend_dev_services[@]}")
+  else
+    selected_services=(
+      "${backend_dev_services[@]}"
+      "${frontend_dev_services[@]}"
     )
   fi
 fi
 
 if [ "${#args[@]}" -eq 0 ]; then
-  cmd+=(up --build)
+  if [ "$FAST" = true ]; then
+    cmd+=(up)
+  else
+    cmd+=(up --build)
+  fi
 elif [[ "${args[0]}" == -* ]]; then
-  cmd+=(up --build "${args[@]}")
+  if [ "$FAST" = true ]; then
+    cmd+=(up "${args[@]}")
+  else
+    cmd+=(up --build "${args[@]}")
+  fi
 else
   cmd+=("${args[@]}")
 fi
 
-if [ "${#backend_services[@]}" -gt 0 ]; then
-  cmd+=("${backend_services[@]}")
+if [ "$should_run_up" = true ] && [ "$INFRA_ONLY" = false ] && [ "$RESET" = false ]; then
+  cmd+=(--no-deps)
+fi
+
+if [ "${#selected_services[@]}" -gt 0 ]; then
+  cmd+=("${selected_services[@]}")
+fi
+
+if [ "${DEV_UP_PRINT_CMD:-}" = "1" ]; then
+  printf '%q ' "${cmd[@]}"
+  printf '\n'
+  exit 0
 fi
 
 exec "${cmd[@]}"

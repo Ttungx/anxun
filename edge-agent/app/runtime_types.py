@@ -26,3 +26,4 @@ class TaskRuntimeSnapshot:
     active_window_count: int = 0
     queue_depth: int = 0
     recent_stage_events: list[dict[str, Any]] = field(default_factory=list)
+    per_edge_progress: dict[str, dict[str, Any]] = field(default_factory=dict)

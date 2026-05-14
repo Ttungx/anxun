@@ -258,6 +258,7 @@ def build_runtime_snapshot(task: Task) -> TaskRuntimeSnapshot:
         active_window_count=task.active_window_count,
         queue_depth=task.queue_depth,
         recent_stage_events=list(task.recent_stage_events),
+        per_edge_progress={},
     )
 
 
@@ -812,6 +813,7 @@ async def run_detection_pipeline(task_id: str):
             evaluated_flows: set[tuple[str, int, str, int, str]] = set()
             suspicious_flows: set[tuple[str, int, str, int, str]] = set()
             last_packet_timestamp = 0.0
+            total_windows_submitted = 0
 
             for replay_batch in driver.iter_batches(packet_stream, total_packets=total_packets):
                 replay_cursor = {
@@ -821,20 +823,8 @@ async def run_detection_pipeline(task_id: str):
                 packet_progress = int(
                     (replay_batch.cursor.packets_ingested / max(replay_batch.cursor.total_packets, 1)) * 100
                 )
-                update_task_progress(
-                    task,
-                    stage=TaskStage.PACKET_INTAKE,
-                    overall_progress=min(20, packet_progress),
-                    stage_progress=packet_progress,
-                    counters={
-                        "packets_ingested": replay_batch.cursor.packets_ingested,
-                        "total_packets": replay_batch.cursor.total_packets,
-                    },
-                    message="仿真态流式回放中",
-                    replay_cursor=replay_cursor,
-                    active_window_count=window_manager.snapshot_counts()["active_windows"],
-                    queue_depth=scheduler.queued_count + scheduler.inflight_count,
-                )
+                safe_total_packets = max(replay_batch.cursor.total_packets, 1)
+                batch_evaluated_before = len(evaluated_flows)
 
                 for replay_packet in replay_batch.packets:
                     flow_key = replay_packet["flow_key"]
@@ -863,39 +853,7 @@ async def run_detection_pipeline(task_id: str):
                         tcp_flags=packet_flags_to_names(packet_info.tcp_flags),
                     )
 
-                    update_task_progress(
-                        task,
-                        stage=TaskStage.FLOW_SKETCH,
-                        overall_progress=min(40, 20 + int((len(flow_cache) / max(total_packets, 1)) * 20)),
-                        stage_progress=min(100, int((len(flow_cache) / max(total_packets, 1)) * 100)),
-                        counters={
-                            "flows_observed": len(flow_cache),
-                            "prefilter_ready": len(evaluated_flows),
-                            "packets_ingested": replay_batch.cursor.packets_ingested,
-                        },
-                        message="正在构建流草图",
-                        replay_cursor=replay_cursor,
-                        active_window_count=window_manager.snapshot_counts()["active_windows"],
-                        queue_depth=scheduler.queued_count + scheduler.inflight_count,
-                    )
-
                     if ready and flow_key not in evaluated_flows:
-                        update_task_progress(
-                            task,
-                            stage=TaskStage.SVM_PREFILTER,
-                            overall_progress=min(55, 40 + int((len(evaluated_flows) / max(len(flow_cache), 1)) * 15)),
-                            stage_progress=int((len(evaluated_flows) / max(len(flow_cache), 1)) * 100),
-                            counters={
-                                "evaluated": len(evaluated_flows),
-                                "total_candidates": len(flow_cache),
-                                "flows_marked_normal": normal_count,
-                                "flows_marked_suspicious": len(suspicious_flows),
-                            },
-                            message="SVM 粗筛中",
-                            replay_cursor=replay_cursor,
-                            active_window_count=window_manager.snapshot_counts()["active_windows"],
-                            queue_depth=scheduler.queued_count + scheduler.inflight_count,
-                        )
                         features = flow_processor.extract_statistical_features(flow)
                         svm_result = await call_svm_service(features)
                         evaluated_flows.add(flow_key)
@@ -932,22 +890,64 @@ async def run_detection_pipeline(task_id: str):
                 for window in window_manager.flush_idle(now=last_packet_timestamp):
                     enqueue_window(scheduler, window)
 
-                update_task_progress(
-                    task,
-                    stage=TaskStage.WINDOWED_REASSEMBLY,
-                    overall_progress=min(60, 45 + int((scheduler.queued_count / max(len(flow_cache), 1)) * 15)),
-                    stage_progress=min(100, int((scheduler.queued_count / max(len(flow_cache), 1)) * 100)),
-                    counters={
-                        "flows_marked_normal": normal_count,
-                        "flows_marked_suspicious": len(suspicious_flows),
-                        "windows_queued": scheduler.queued_count,
-                        "active_windows": window_manager.snapshot_counts()["active_windows"],
-                    },
-                    message="正在封装窗口分析单元",
-                    replay_cursor=replay_cursor,
-                    active_window_count=window_manager.snapshot_counts()["active_windows"],
-                    queue_depth=scheduler.queued_count + scheduler.inflight_count,
-                )
+                new_windows = scheduler.queued_count + scheduler.inflight_count - total_windows_submitted
+                total_windows_submitted = scheduler.queued_count + scheduler.inflight_count
+                batch_evaluated = len(evaluated_flows) - batch_evaluated_before
+                safe_total_flows = max(len(flow_cache), 1)
+
+                if batch_evaluated > 0:
+                    eval_ratio = len(evaluated_flows) / safe_total_flows
+                    update_task_progress(
+                        task,
+                        stage=TaskStage.SVM_PREFILTER,
+                        overall_progress=min(50, 30 + int(eval_ratio * 20)),
+                        stage_progress=min(100, int(eval_ratio * 100)),
+                        counters={
+                            "evaluated": len(evaluated_flows),
+                            "prefilter_ready": len(evaluated_flows),
+                            "total_candidates": len(flow_cache),
+                            "flows_marked_normal": normal_count,
+                            "flows_marked_suspicious": len(suspicious_flows),
+                        },
+                        message="SVM 粗筛中",
+                        replay_cursor=replay_cursor,
+                        active_window_count=window_manager.snapshot_counts()["active_windows"],
+                        queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                    )
+                elif total_windows_submitted > 0:
+                    window_ratio = min(1.0, total_windows_submitted / max(safe_total_flows, 1))
+                    update_task_progress(
+                        task,
+                        stage=TaskStage.WINDOWED_REASSEMBLY,
+                        overall_progress=min(65, 50 + int(window_ratio * 15)),
+                        stage_progress=min(100, int(window_ratio * 100)),
+                        counters={
+                            "flows_marked_normal": normal_count,
+                            "flows_marked_suspicious": len(suspicious_flows),
+                            "windows_completed": total_windows_submitted,
+                            "active_windows": window_manager.snapshot_counts()["active_windows"],
+                        },
+                        message="正在封装窗口分析单元",
+                        replay_cursor=replay_cursor,
+                        active_window_count=window_manager.snapshot_counts()["active_windows"],
+                        queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                    )
+                else:
+                    update_task_progress(
+                        task,
+                        stage=TaskStage.PACKET_INTAKE,
+                        overall_progress=min(15, int(packet_progress * 0.15)),
+                        stage_progress=packet_progress,
+                        counters={
+                            "packets_ingested": replay_batch.cursor.packets_ingested,
+                            "total_packets": replay_batch.cursor.total_packets,
+                            "flows_observed": len(flow_cache),
+                        },
+                        message="仿真态流式回放中",
+                        replay_cursor=replay_cursor,
+                        active_window_count=window_manager.snapshot_counts()["active_windows"],
+                        queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                    )
 
             for flow_key in list(suspicious_flows):
                 trailing_window = window_manager.close_flow(flow_key)
@@ -1015,7 +1015,7 @@ async def run_detection_pipeline(task_id: str):
                 update_task_progress(
                     task,
                     stage=TaskStage.SVM_PREFILTER,
-                    overall_progress=min(55, 20 + int((i / max(total_flows, 1)) * 35)),
+                    overall_progress=min(50, 15 + int((i / max(total_flows, 1)) * 35)),
                     stage_progress=int((i / max(total_flows, 1)) * 100),
                     counters={
                         "processed": i,
@@ -1075,7 +1075,7 @@ async def run_detection_pipeline(task_id: str):
             update_task_progress(
                 task,
                 stage=TaskStage.WINDOWED_REASSEMBLY,
-                overall_progress=60,
+                overall_progress=65,
                 stage_progress=100,
                 counters={
                     "processed": total_flows,
@@ -1097,6 +1097,8 @@ async def run_detection_pipeline(task_id: str):
 
         logger.info(f"[Task {task_id}] Stage 5: LLM inference")
         threats = []
+        analyzed_window_count = 0
+        llm_normal_count = 0
         total_windows = max(
             scheduler.queued_count + scheduler.inflight_count + scheduler.pending_promotion_count,
             1,
@@ -1149,6 +1151,7 @@ async def run_detection_pipeline(task_id: str):
                     svm_confidence=scheduled.svm_confidence,
                     policy=GUARDRAIL_POLICY,
                 )
+                analyzed_window_count += 1
 
                 threat = {
                     "id": f"threat-{len(threats) + 1:03d}",
@@ -1185,10 +1188,13 @@ async def run_detection_pipeline(task_id: str):
                         "truncated": was_truncated,
                     },
                 }
-                threats.append(threat)
+                if classification.get("final_label") == "Normal":
+                    llm_normal_count += 1
+                else:
+                    threats.append(threat)
                 scheduler.mark_done(scheduled.window_id)
                 progress_snapshot = build_deep_analysis_snapshot(
-                    completed_count=len(threats),
+                    completed_count=analyzed_window_count,
                     total_windows=total_windows,
                     scheduler=scheduler,
                     replay_cursor=task.replay_cursor,
@@ -1213,7 +1219,8 @@ async def run_detection_pipeline(task_id: str):
             overall_progress=90,
             stage_progress=100,
             counters={
-                "windows_completed": len(threats),
+                "windows_completed": analyzed_window_count,
+                "llm_normal_windows": llm_normal_count,
                 "threats_generated": len(threats),
                 "incidents_generated": len(incidents),
             },
@@ -1236,6 +1243,8 @@ async def run_detection_pipeline(task_id: str):
                 "total_flows": total_flows,
                 "normal_flows_dropped": normal_count,
                 "anomaly_flows_detected": len(threats),
+                "llm_windows_analyzed": analyzed_window_count,
+                "llm_normal_windows": llm_normal_count,
                 "svm_filter_rate": f"{svm_filter_rate:.2f}%",
                 "bandwidth_reduction": "0.0%"
             },
@@ -1482,6 +1491,7 @@ async def get_task_status(task_id: str):
         "active_window_count": snapshot.active_window_count,
         "queue_depth": snapshot.queue_depth,
         "recent_stage_events": snapshot.recent_stage_events,
+        "per_edge_progress": snapshot.per_edge_progress,
     }
 
 
@@ -1503,6 +1513,7 @@ async def get_active_tasks():
                 "last_progress_at": snapshot.last_progress_at,
                 "updated_at": snapshot.updated_at,
                 "recoverable": snapshot.recoverable,
+                "per_edge_progress": snapshot.per_edge_progress,
             }
         )
     items.sort(key=lambda item: item["updated_at"] or "", reverse=True)

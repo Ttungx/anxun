@@ -224,6 +224,46 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["stage_counters"]["processed"], 120)
         self.assertEqual(payload["last_progress_at"], "2026-04-20T14:21:00Z")
 
+    async def test_streaming_svm_prefilter_progress_uses_stable_candidate_denominator(self):
+        task = main.Task(task_id="task-streaming-svm", pcap_path="/tmp/fake.pcap", pcap_size=512)
+        main.tasks[task.task_id] = task
+
+        task.status = "active"
+        task.stage = main.TaskStage.SVM_PREFILTER
+        task.progress = 44
+        task.overall_progress = 44
+        task.stage_progress = 38
+        task.stage_counters = {
+            "evaluated": 3,
+            "prefilter_ready": 5,
+            "total_candidates": 11,
+        }
+        task.last_progress_at = "2026-04-20T14:22:00Z"
+        task.replay_cursor = {
+            "packets_ingested": 380,
+            "total_packets": 1000,
+        }
+
+        payload = await main.get_task_status(task.task_id)
+
+        self.assertEqual(payload["stage"], "svm_prefilter")
+        self.assertEqual(payload["stage_progress"], 38)
+        self.assertEqual(
+            payload["stage_counters"],
+            {
+                "evaluated": 3,
+                "prefilter_ready": 5,
+                "total_candidates": 11,
+            },
+        )
+        self.assertEqual(
+            payload["replay_cursor"],
+            {
+                "packets_ingested": 380,
+                "total_packets": 1000,
+            },
+        )
+
     async def test_active_task_summary_exposes_recoverable_runtime_snapshot(self):
         task = main.Task(task_id="task-runtime", pcap_path="/tmp/fake.pcap", pcap_size=128)
         task.status = "active"
@@ -330,6 +370,63 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(deep_updates[0]["completed"], 0)
         self.assertIn(1, [update["completed"] for update in deep_updates])
         self.assertEqual(deep_updates[-1]["completed"], 2)
+
+    async def test_pipeline_does_not_count_normal_llm_verdict_as_threat(self):
+        task = main.Task(task_id="task-normal-verdict", pcap_path="/tmp/fake.pcap", pcap_size=512)
+        main.tasks[task.task_id] = task
+
+        flow = SimpleNamespace(
+            src="10.0.0.1",
+            sport=50123,
+            dst="8.8.8.8",
+            dport=443,
+            proto="TCP",
+            five_tuple=SimpleNamespace(
+                to_dict=lambda: {
+                    "src_ip": "10.0.0.1",
+                    "src_port": 50123,
+                    "dst_ip": "8.8.8.8",
+                    "dst_port": 443,
+                    "protocol": "TCP",
+                }
+            ),
+            packet_count=5,
+            total_bytes=2500,
+            start_time=1.0,
+            end_time=1.5,
+        )
+        flow_processor = SimpleNamespace(
+            process_pcap=lambda _: ([flow], {"total_packets": 5}),
+            extract_statistical_features=lambda _: {"feature": 1},
+            flow_to_text=lambda _: "benign gmail flow",
+        )
+        tokenizer = SimpleNamespace(
+            tokenize_flow=lambda **_: ("prompt", 12, False),
+            parse_llm_response=lambda _: {
+                "primary_label": "Normal",
+                "final_label": "Normal",
+                "llm_raw_label": "Normal",
+                "llm_confidence": 0.98,
+                "final_reason": "benign application traffic",
+                "guardrail_candidate": True,
+                "evidence_signals": [],
+            },
+        )
+        model_client = SimpleNamespace(classify=AsyncMock(return_value='{"label":"Normal"}'))
+
+        with patch.object(main, "FlowProcessor", return_value=flow_processor), patch.object(
+            main, "TrafficTokenizer", return_value=tokenizer
+        ), patch.object(main, "call_svm_service", AsyncMock(return_value={"prediction": 1, "confidence": 0.91})), patch.object(
+            main, "build_classification_model_client", return_value=model_client
+        ):
+            await main.run_detection_pipeline(task.task_id)
+
+        self.assertEqual(task.status, main.TaskStage.COMPLETED)
+        self.assertEqual(task.result["threats"], [])
+        self.assertEqual(task.result["incidents"], [])
+        self.assertEqual(task.result["statistics"]["anomaly_flows_detected"], 0)
+        self.assertEqual(task.result["statistics"]["llm_windows_analyzed"], 1)
+        self.assertEqual(task.result["statistics"]["llm_normal_windows"], 1)
 
     async def test_pipeline_marks_task_failed_without_reraising_service_http_exception(self):
         task = main.Task(task_id="task-http-failure", pcap_path="/tmp/fake.pcap", pcap_size=512)
