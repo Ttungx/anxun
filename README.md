@@ -215,24 +215,20 @@ Response: { "threats": [...], "metrics": {...} }
 | `console-developer` | `console/` 管理员流、展示与触发交互 |
 | `docker-expert` | 容器编排与部署边界（涉及 central 外部 LLM 依赖时必需） |
 
-完整 roster 与统一范式见 [`.claude/agents/README.md`](.claude/agents/README.md)。
+完整 roster 与统一范式见 `AGENTS.md`。
 
 ---
 
 ## 文档目录
 
-| 文档                                                                                             | 说明                         |
-| ------------------------------------------------------------------------------------------------ | ---------------------------- |
-| [CLAUDE.md](CLAUDE.md)                                                                           | 项目全局指引与 AI Agent 路由 |
-| [docs/design-docs/architecture.md](docs/design-docs/architecture.md)                             | Console-Edge-Central 架构与边界规范 |
-| [docs/design-docs/core-beliefs.md](docs/design-docs/core-beliefs.md)                             | 核心信仰与物理约束红线       |
-| [docs/design-docs/traffic-tokenization.md](docs/design-docs/traffic-tokenization.md)             | 流量分词规范                 |
-| [docs/references/api_specs.md](docs/references/api_specs.md)                                     | API 接口规范                 |
-| [docs/references/deployment.md](docs/references/deployment.md)                                   | 部署指南                     |
-| [docs/references/dataset-feature-engineering.md](docs/references/dataset-feature-engineering.md) | 数据集与特征工程             |
-| [docs/exec-plans/active-plan.md](docs/exec-plans/active-plan.md)                                 | 当前执行计划                 |
-| [docs/exec-plans/tech-debt.md](docs/exec-plans/tech-debt.md)                                     | 技术债务追踪                 |
-| [docs/questions/why-svm-for-traffic-filtering.md](docs/questions/why-svm-for-traffic-filtering.md) | SVM 流量初筛技术选型调研报告 |
+| 文档 | 说明 |
+| ---- | ---- |
+| [AGENTS.md](AGENTS.md) | 项目导航入口与核心约束 |
+| [docs/design-docs/architecture.md](docs/design-docs/architecture.md) | 架构、核心信仰、端云契约、流量分词 |
+| [docs/references/api_specs.md](docs/references/api_specs.md) | API 接口规范 |
+| [docs/references/deployment.md](docs/references/deployment.md) | 部署指南 |
+| [docs/exec-plans/active-plan.md](docs/exec-plans/active-plan.md) | 当前执行计划 |
+| [docs/exec-plans/tech-debt.md](docs/exec-plans/tech-debt.md) | 技术债务追踪 |
 
 ---
 
@@ -240,14 +236,14 @@ Response: { "threats": [...], "metrics": {...} }
 
 ```
 /root/anxun/
+├── AGENTS.md                   # 项目导航入口
+├── CLAUDE.md                   # → @AGENTS.md
 ├── docker-compose.yml          # 容器编排配置
-├── CLAUDE.md                   # 项目全局指引
 ├── README.md                   # 本文档
 │
 ├── docs/                       # 文档目录
-│   ├── design-docs/            # 架构设计
+│   ├── design-docs/            # 架构设计（含核心信仰与分词）
 │   ├── exec-plans/             # 执行计划与技术债
-│   ├── questions/              # 技术选型调研（面向人类）
 │   └── references/             # API 规范与部署指南
 │
 ├── central-edge-model-service/ # 共享 edge 分类模型服务
@@ -255,10 +251,7 @@ Response: { "threats": [...], "metrics": {...} }
 ├── edge-agent/                 # 边缘智能体编排与情报生产
 ├── central-agent/              # 中心智能体归档与分析
 ├── console/                    # 统一控制台与管理员入口
-├── train/                      # 训练流水线
-│   └── new_tun/                # Qwen-3.5 LoRA 微调 (Colab/ModelScope)
-│
-├── model/                      # HuggingFace 权重与训练流水线
+├── model/                      # HuggingFace 权重与训练流水线（本地资产）
 └── data/                       # 数据与训练集
 ```
 

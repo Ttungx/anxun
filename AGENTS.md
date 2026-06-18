@@ -1,50 +1,43 @@
-# 探微 (Tanwei) - Console + Edge-Agent + Central-Agent
+# 探微 (Tanwei) — 开发路书
 
-> `CLAUDE.md` 是导航图，不是巨型说明书。详细知识在 `docs/`。
+> 本文件是项目导航入口。详细知识在 `docs/`，代码契约在测试里。
 
-## Start Here
+## 架构总览
 
-执行任何任务前，按需阅读：
+```
+console → edge-agent → svm-filter-service / central-edge-model-service
+console → central-agent
+edge-agent ⇄ central-agent（仅结构化情报，禁止原始 pcap/payload 上云）
+```
 
-| 场景 | 必读文档 |
-|------|----------|
-| 任何跨服务任务 | `docs/references/agent-harness.md` |
-| 架构与边界判断 | `docs/design-docs/architecture.md` |
-| 架构红线与资源约束 | `docs/design-docs/core-beliefs.md` |
-| 处理流量重组/分词 | `docs/design-docs/traffic-tokenization.md` |
-| 调整 API 或提示词契约 | `docs/references/api_specs.md` |
-| 调整部署与容器 | `docs/references/deployment.md` |
-| 查看当前执行重点 | `docs/exec-plans/active-plan.md` |
-| 查看已完成的工作 | `docs/exec-plans/active-plan.md` (最近完成表格) |
+## 必读文档（按场景）
 
-## Core Constraints
+| 场景 | 文档 |
+|------|------|
+| 架构、边界、红线、分词 | `docs/design-docs/architecture.md` |
+| API 契约 | `docs/references/api_specs.md` |
+| 部署与运行 | `docs/references/deployment.md` |
+| 当前计划 | `docs/exec-plans/active-plan.md` |
+| 技术债 | `docs/exec-plans/tech-debt.md` |
+| SVM 训练与特征 | `svm-filter-service/feature_extractor.py`（代码即文档） |
 
-1. 拓扑方向：
-   - `console -> edge-agent -> svm-filter-service / central-edge-model-service`
-   - `console -> central-agent`
-   - `edge-agent -> central-agent`（仅结构化情报）
-   - `central-agent -> edge-agent`（按需回拉 context + 下发 `increase_observation` / `track_entity` 动作）
-2. 禁止 `console` 绕过 `edge-agent` 直接调用 `svm-filter-service` / `central-edge-model-service`
-3. `central-agent` 不能本地加载巨型模型；仅允许通过环境变量配置外部 LLM
-4. `central-agent` 不可用时，不得阻断 `edge-agent` 本地检测闭环
+## 核心约束
 
-## Documentation System
+1. `console` 是唯一控制台，不绕过 `edge-agent` 直接调用模型服务。
+2. `central-agent` 仅用外部 LLM API，不本地常驻巨型模型。
+3. `central-agent` 不可用时不阻断 `edge-agent` 本地闭环。
+4. 端云只传结构化情报，带宽压降 > 70%。
+5. 禁止 torch/transformers/pandas 进运行时。
 
-- `docs/项目约束.md`: 执行前必读的项目文档
-- `docs/design-docs/`: 架构、边界、核心原则
-- `docs/exec-plans/`: 当前计划、归档计划、技术债
-- `docs/references/`: 给 agent 直接消费的手册
-- `docs/demo/`: 演示流程与验收材料
+## 开发流程
 
-## Feedback Loops
+- **小 bug**：复现 → 定位根因 → 最小修改 → 验证。
+- **新功能**：先 brainstorming 确认需求，再写代码。
+- **复杂改动**：先列影响范围、服务边界、API 变化、验证命令。
+- 完成前必须跑 `./scripts/test.sh`，不允许只凭代码阅读宣称完成。
 
-- 行为变化必须同步更新 architecture / api / deployment / harness 文档
-- 不要无限重试同一失败；超过合理次数应补脚本、harness 或计划
-- 发现 AI slop、坏模式或未完成设计，记录到 `docs/exec-plans/tech-debt.md`
+## 验证
 
-## Key Paths
-
-```text
-TrafficLLM tokenizer: /root/anxun/TrafficLLM-master
-Base model:          /root/anxun/model/qwen3.5-0.8b
+```bash
+./scripts/test.sh   # 全量回归（pytest + npm test + build）
 ```
