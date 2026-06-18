@@ -4,7 +4,6 @@
 """
 
 import os
-import sys
 from typing import List, Optional, Tuple
 from loguru import logger
 
@@ -13,39 +12,9 @@ from .classification_contract import (
     parse_classification_response as _parse_contract_response,
     ClassificationParseResult,
 )
+from .logging_config import setup_logger
 
-
-# 日志配置
-LOG_FORMAT = (
-    "<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | "
-    "<level>{level: <8}</level> | "
-    "<cyan>edge-agent</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> | "
-    "<level>{message}</level>"
-)
-
-
-def setup_logger():
-    """配置 logger"""
-    logger.remove()
-    log_level = os.environ.get("LOG_LEVEL", "INFO").upper()
-    log_format = os.environ.get("LOG_FORMAT", "console").lower()
-
-    if log_format == "json":
-        format_str = '{"timestamp": "{time:YYYY-MM-DDTHH:mm:ss.SSSZ}", "level": "{level}", "service": "edge-agent", "function": "{function}", "line": {line}, "message": "{message}"}'
-    else:
-        format_str = LOG_FORMAT
-
-    logger.add(
-        sink=sys.stdout,
-        format=format_str,
-        level=log_level,
-        colorize=(log_format != "json"),
-        enqueue=True,
-    )
-    return logger.bind(service="edge-agent")
-
-
-logger = setup_logger()
+logger = setup_logger("edge-agent")
 
 
 class TrafficTokenizer:

@@ -62,46 +62,24 @@ from .streaming_replay import StreamingReplayDriver
 # 日志配置
 # ============================================================
 
-LOG_FORMAT = (
-    "<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | "
-    "<level>{level: <8}</level> | "
-    "<cyan>edge-agent</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> | "
-    "<level>{message}</level>"
-)
+from .logging_config import setup_logger as _setup_logger
 
 
 def setup_logger():
-    """配置 logger"""
-    logger.remove()
-    log_level = os.environ.get("LOG_LEVEL", "INFO").upper()
-    log_format = os.environ.get("LOG_FORMAT", "console").lower()
-
-    if log_format == "json":
-        format_str = '{"timestamp": "{time:YYYY-MM-DDTHH:mm:ss.SSSZ}", "level": "{level}", "service": "edge-agent", "function": "{function}", "line": {line}, "message": "{message}"}'
-    else:
-        format_str = LOG_FORMAT
-
-    logger.add(
-        sink=sys.stdout,
-        format=format_str,
-        level=log_level,
-        colorize=(log_format != "json"),
-        enqueue=True,
-    )
-
+    """配置 logger（委托给 logging_config 模块）"""
+    log = _setup_logger("edge-agent")
     log_file = os.environ.get("LOG_FILE")
     if log_file:
         logger.add(
             sink=log_file,
             format='{"timestamp": "{time:YYYY-MM-DDTHH:mm:ss.SSSZ}", "level": "{level}", "service": "edge-agent", "function": "{function}", "line": {line}, "message": "{message}"}',
-            level=log_level,
+            level=os.environ.get("LOG_LEVEL", "INFO").upper(),
             rotation="10 MB",
             retention="7 days",
             compression="gz",
             enqueue=True,
         )
-
-    return logger.bind(service="edge-agent")
+    return log
 
 
 logger = setup_logger()
@@ -495,50 +473,14 @@ app = FastAPI(
 # 服务调用客户端
 # ============================================================
 
+from .svm_client import classify as _svm_classify, close_client as _svm_close_client
+
+
 async def call_svm_service(features: dict) -> dict:
     """
-    调用 SVM 过滤服务
-
-    Args:
-        features: 流量统计特征
-
-    Returns:
-        分类结果
+    调用 SVM 过滤服务（委托给 svm_client 模块，复用连接池）
     """
-    url = f"{SVM_SERVICE_URL}/api/classify"
-
-    try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
-            response = await client.post(url, json={"features": features})
-            response.raise_for_status()
-            return response.json()
-    except httpx.TimeoutException:
-        logger.error(f"SVM service timeout: {url}")
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error_code": "SVM_SERVICE_UNAVAILABLE",
-                "message": "SVM service timeout"
-            }
-        )
-    except httpx.HTTPStatusError as e:
-        logger.error(f"SVM service error: {e}")
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error_code": "SVM_SERVICE_UNAVAILABLE",
-                "message": f"SVM service returned error: {e.response.status_code}"
-            }
-        )
-    except Exception as e:
-        logger.error(f"SVM service call failed: {e}")
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error_code": "SVM_SERVICE_UNAVAILABLE",
-                "message": str(e)
-            }
-        )
+    return await _svm_classify(features)
 
 
 def build_classification_model_client() -> ClassificationModelClient:
@@ -1661,6 +1603,9 @@ async def shutdown_event():
                 os.remove(task.pcap_path)
     except Exception as e:
         logger.warning(f"Error cleaning up: {e}")
+
+    # 关闭 SVM 客户端连接池
+    await _svm_close_client()
 
     logger.info("Edge Agent shutdown complete")
 

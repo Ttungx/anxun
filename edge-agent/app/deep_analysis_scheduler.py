@@ -90,6 +90,19 @@ class DeepAnalysisScheduler:
             window = self._queue.pop(0)
             self._inflight.append(window)
             started.append(window)
+
+        # Drain pending_promotion into the main queue when there is spare
+        # capacity.  Previously these low-confidence windows were enqueued
+        # into ``_pending_promotion`` but never consumed, causing silent
+        # window loss.  They are still analysed — just at lower priority.
+        if self._pending_promotion and len(self._inflight) < self.max_inflight:
+            spare = self.max_inflight - len(self._inflight)
+            promoted = self._pending_promotion[:spare]
+            self._pending_promotion = self._pending_promotion[spare:]
+            for window in promoted:
+                self._inflight.append(window)
+                started.append(window)
+
         return started
 
     def _effective_limits(self, flow_key: FlowKey) -> dict[str, int | float]:
