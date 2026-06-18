@@ -1,6 +1,6 @@
 {
-  "kernel": "linear",
-  "C": 0.5,
+  "kernel": "rbf",
+  "model_type": "SVC",
   "n_features": 32,
   "feature_names": [
     "avg_packet_len",
@@ -36,14 +36,47 @@
     "df_flag_ratio",
     "avg_ip_id"
   ],
-  "accuracy": 0.7524941150095281,
-  "normal_filter_rate": 0.9143989431968296,
-  "anomaly_detect_rate": 0.633177570093458,
-  "latency_us": {
-    "mean_us": 42.988887122191954,
-    "median_us": 33.5394997819094,
-    "p99_us": 203.6544027578201
+  "accuracy": 0.9278481012658227,
+  "normal_filter_rate": 0.9280667951188183,
+  "anomaly_detect_rate": 0.9277058086084413,
+  "confusion": {
+    "tn": 1445,
+    "fp": 112,
+    "fn": 173,
+    "tp": 2220
   },
-  "total_samples_trained": 71362,
-  "note": "Model trained on DAPT, CSIC, ISCX, USTC mixed datasets with strict >= 90% normal filtering target."
+  "latency_us": {
+    "mean_us": 191.53874598760012,
+    "median_us": 181.42950011679204,
+    "p99_us": 353.9280701443204
+  },
+  "total_samples_trained": 31600,
+  "dataset_stats": {
+    "dapt-2020": {
+      "loaded": 9500,
+      "skipped": 0,
+      "normal": 4750,
+      "anomaly": 4750
+    },
+    "iscx-botnet-2014": {
+      "loaded": 15000,
+      "skipped": 0,
+      "normal": 6011,
+      "anomaly": 8989
+    },
+    "ustc-tfc-2016": {
+      "loaded": 15000,
+      "skipped": 0,
+      "normal": 4802,
+      "anomaly": 10198
+    },
+    "csic-2010": {
+      "loaded": 0,
+      "skipped": 25953,
+      "normal": 0,
+      "anomaly": 0
+    }
+  },
+  "feature_extractor": "svm-filter-service/feature_extractor.py (unified)",
+  "note": "Trained with unified feature extractor; train/inference features are semantically identical."
 }

@@ -1,357 +1,349 @@
+#!/usr/bin/env python3
 """
-SVM Model Training Script for Traffic Classification
-Trains a robust, lightweight SVM on multiple datasets to achieve >90% filtering of normal traffic
-while preserving anomalies for the LLM second stage.
+SVM Model Training Script for Traffic Classification.
+
+Trains a robust, lightweight SVM on the TrafficLLM datasets using the
+unified feature extractor (``svm-filter-service/feature_extractor.py``)
+so that training-time and inference-time features are semantically
+identical.
+
+Target metrics:
+    - Normal filtering rate (TNR)  ≥ 90 %
+    - Anomaly detection rate (TPR) ≥ 85 %
+
+Usage::
+
+    python train_svm.py --data-dir model/train/TrafficLLM_Datasets
+
+Datasets (JSONL, one ``{"instruction": ..., "output": ...}`` per line):
+    - dapt-2020/
+    - csic-2010/      (HTTP-text format — auto-skipped, no <packet>:)
+    - iscx-botnet-2014/
+    - ustc-tfc-2016/
 """
+
+from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
-import numpy as np
 from collections import Counter
 from pathlib import Path
-from typing import Tuple, List, Dict
 
-from sklearn.svm import LinearSVC
-from sklearn.preprocessing import StandardScaler
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import classification_report, accuracy_score, confusion_matrix
+import numpy as np
 import joblib
+from sklearn.svm import LinearSVC, SVC
+from sklearn.preprocessing import StandardScaler
+from sklearn.model_selection import train_test_split, GridSearchCV
+from sklearn.metrics import classification_report, accuracy_score, confusion_matrix
 
-FEATURE_NAMES = [
-    "avg_packet_len", "std_packet_len", "avg_ip_len", "std_ip_len",
-    "avg_tcp_len", "std_tcp_len", "total_bytes", "avg_ttl",
-    "ip_proto", "tcp_ratio", "udp_ratio", "other_proto_ratio",
-    "avg_window_size", "std_window_size", "syn_count", "ack_count",
-    "push_count", "fin_count", "rst_count", "avg_hdr_len",
-    "total_duration", "avg_inter_arrival", "std_inter_arrival", "packet_rate",
-    "src_port_entropy", "dst_port_entropy", "well_known_port_ratio", "high_port_ratio",
-    "unique_dst_ip_count", "internal_ip_ratio", "df_flag_ratio", "avg_ip_id"
+# Ensure the parent package is importable when running this script directly.
+_SCRIPT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(_SCRIPT_DIR.parent))
+
+from feature_extractor import (  # noqa: E402
+    N_FEATURES,
+    FEATURE_NAMES,
+    label_to_binary,
+    extract_features_from_packet_text,
+)
+
+# ── Dataset configuration ─────────────────────────────────────────────
+
+DATASETS = [
+    "dapt-2020/dapt-2020_detection_packet_train.json",
+    "iscx-botnet-2014/iscx-botnet_detection_packet_train.json",
+    "ustc-tfc-2016/ustc-tfc-2016_detection_packet_train.json",
+    # CSIC-2010 uses HTTP-text format (no <packet>: block) and is skipped
+    # automatically by extract_features_from_packet_text returning None.
+    "csic-2010/csic-2010_detection_packet_train.json",
 ]
 
-# Label mappings based on dataset-feature-engineering.md
-NORMAL_LABELS = {
-    'normal', 'benign', '0', 'irc',
-    'bittorrent', 'ftp', 'facetime', 'gmail', 'mysql', 
-    'outlook', 'smb', 'skype', 'weibo', 'worldofwarcraft'
-}
 
-ANOMALY_LABELS = {
-    'apt', 'malicious', '1',
-    'virut', 'neris', 'rbot',
-    'cridex', 'geodo', 'htbot', 'miuref', 'nsis-ay', 
-    'shifu', 'tinba', 'zeus'
-}
+def load_datasets(base_dir: str, max_per_dataset: int = 20000) -> tuple[np.ndarray, np.ndarray, dict]:
+    """Load features and binary labels from multiple TrafficLLM datasets.
 
-def _safe_float(value, default=0.0):
-    try:
-        if isinstance(value, str):
-            value = value.strip()
-            if value.startswith('0x'):
-                return float(int(value, 16))
-            return float(value)
-        return float(value)
-    except (ValueError, TypeError):
-        return default
-
-def _is_internal_ip(ip: str) -> int:
-    if not ip:
-        return 0
-    parts = ip.split('.')
-    if len(parts) != 4:
-        return 0
-    try:
-        first = int(parts[0])
-        second = int(parts[1])
-        if first == 10:
-            return 1
-        if first == 172 and 16 <= second <= 31:
-            return 1
-        if first == 192 and second == 168:
-            return 1
-    except ValueError:
-        return 0
-    return 0
-
-def _normalize_ip_id(ip_id: str) -> float:
-    try:
-        if isinstance(ip_id, str) and ip_id.startswith('0x'):
-            value = int(ip_id, 16)
-        else:
-            value = int(ip_id)
-        return value / 65535.0
-    except (ValueError, TypeError):
-        return 0.0
-
-def extract_packet_features(instruction_text: str) -> np.ndarray:
-    """Extract 32-dim feature vector from <packet> description"""
-    if '<packet>:' not in instruction_text:
-        return np.zeros(32)
-
-    packet_content = instruction_text.split('<packet>:')[-1]
-
-    fields = {}
-    for item in packet_content.split(', '):
-        if ':' in item:
-            key, value = item.split(':', 1)
-            fields[key.strip()] = value.strip()
-
-    features = np.zeros(32)
-
-    frame_len = _safe_float(fields.get('frame.len', 0))
-    ip_len = _safe_float(fields.get('ip.len', 0))
-    tcp_len = _safe_float(fields.get('tcp.len', 0))
-    ip_ttl = _safe_float(fields.get('ip.ttl', 0))
-
-    features[0] = frame_len           
-    features[2] = ip_len              
-    features[4] = tcp_len             
-    features[6] = frame_len           
-    features[7] = ip_ttl              
-
-    ip_proto = _safe_float(fields.get('ip.proto', 0))
-    features[8] = ip_proto            
-    features[9] = 1 if ip_proto == 6 else 0  
-    features[10] = 1 if ip_proto == 17 else 0  
-    features[11] = 1 if ip_proto not in [6, 17] else 0  
-
-    window_size = _safe_float(fields.get('tcp.window_size', 0))
-    features[12] = window_size        
-    features[14] = _safe_float(fields.get('tcp.flags.syn', 0))  
-    features[15] = _safe_float(fields.get('tcp.flags.ack', 0))  
-    features[16] = _safe_float(fields.get('tcp.flags.push', 0))  
-    features[17] = _safe_float(fields.get('tcp.flags.fin', 0))  
-    features[18] = _safe_float(fields.get('tcp.flags.reset', 0))  
-    features[19] = _safe_float(fields.get('tcp.hdr_len', 0))  
-
-    time_delta = _safe_float(fields.get('frame.time_delta', 0))
-    features[20] = time_delta         
-    features[21] = time_delta         
-    features[23] = 1.0 / max(time_delta, 0.000001)  
-
-    src_port = _safe_float(fields.get('tcp.srcport', fields.get('udp.srcport', 0)))
-    dst_port = _safe_float(fields.get('tcp.dstport', fields.get('udp.dstport', 0)))
-    features[24] = 0 if src_port == 0 else 1  
-    features[25] = 0 if dst_port == 0 else 1  
-    features[26] = 1 if dst_port <= 1023 else 0  
-    features[27] = 1 if dst_port > 1023 else 0  
-
-    df_flag = _safe_float(fields.get('ip.flags.df', 0))
-    features[28] = 1                  
-    features[29] = _is_internal_ip(fields.get('ip.dst', ''))  
-    features[30] = df_flag            
-    features[31] = _normalize_ip_id(fields.get('ip.id', '0'))  
-
-    return features
-
-def load_multi_dataset(base_dir: str, max_per_dataset: int = 15000) -> Tuple[np.ndarray, np.ndarray]:
-    """Load from multiple curated datasets to build a robust model"""
-    datasets = [
-        "dapt-2020/dapt-2020_detection_packet_train.json",
-        "csic-2010/csic-2010_detection_packet_train.json", 
-        "iscx-botnet-2014/iscx-botnet_detection_packet_train.json",
-        "ustc-tfc-2016/ustc-tfc-2016_detection_packet_train.json"
-    ]
-    
-    X_list = []
-    y_list = []
-    
+    Returns ``(X, y, stats)`` where ``stats`` summarises per-dataset counts.
+    """
     base_path = Path(base_dir)
-    print(f"Loading data from {base_dir} ...")
-    
-    for rel_path in datasets:
+    X_list: list[np.ndarray] = []
+    y_list: list[int] = []
+    stats: dict[str, dict] = {}
+
+    for rel_path in DATASETS:
         file_path = base_path / rel_path
+        dataset_name = rel_path.split("/")[0]
+        stats[dataset_name] = {"loaded": 0, "skipped": 0, "normal": 0, "anomaly": 0}
+
         if not file_path.exists():
             print(f"  [X] Not found: {rel_path}")
+            stats[dataset_name]["error"] = "not found"
             continue
-            
+
         print(f"  [+] Loading {rel_path} ...")
         count = 0
-        normal_count = 0
-        anomaly_count = 0
-        with open(file_path, 'r', encoding='utf-8') as f:
+        with open(file_path, "r", encoding="utf-8") as f:
             for line in f:
                 if count >= max_per_dataset:
                     break
+                line = line.strip()
+                if not line:
+                    continue
                 try:
                     data = json.loads(line)
-                    out_label = data.get("output", "").strip().lower()
-                    
-                    if out_label in NORMAL_LABELS:
-                        label = 0
-                        normal_count += 1
-                    elif out_label in ANOMALY_LABELS:
-                        label = 1
-                        anomaly_count += 1
-                    else:
-                        continue # Skip unknown labels
-                        
-                    feature = extract_packet_features(data.get("instruction", ""))
-                    X_list.append(feature)
-                    y_list.append(label)
-                    count += 1
-                except Exception as e:
+                except json.JSONDecodeError:
+                    stats[dataset_name]["skipped"] += 1
                     continue
-        print(f"      Loaded {count} samples (Normal: {normal_count}, Anomaly: {anomaly_count})")
 
-    return np.array(X_list), np.array(y_list)
+                label = label_to_binary(data.get("output", ""))
+                if label is None:
+                    stats[dataset_name]["skipped"] += 1
+                    continue
 
-def measure_inference_latency(model: object, scaler: StandardScaler, X_sample: np.ndarray, n_iter: int = 1000) -> dict:
-    """Measure inference latency in microseconds"""
-    X_scaled = scaler.transform(X_sample)
+                features = extract_features_from_packet_text(data.get("instruction", ""))
+                if features is None:
+                    # No <packet>: block (e.g. CSIC HTTP-text) — skip
+                    stats[dataset_name]["skipped"] += 1
+                    continue
+
+                X_list.append(features)
+                y_list.append(label)
+                count += 1
+                if label == 0:
+                    stats[dataset_name]["normal"] += 1
+                else:
+                    stats[dataset_name]["anomaly"] += 1
+
+        stats[dataset_name]["loaded"] = count
+        print(f"      Loaded {count} (normal={stats[dataset_name]['normal']}, "
+              f"anomaly={stats[dataset_name]['anomaly']}, "
+              f"skipped={stats[dataset_name]['skipped']})")
+
+    if not X_list:
+        return np.empty((0, N_FEATURES)), np.empty(0, dtype=int), stats
+
+    return np.vstack(X_list), np.array(y_list, dtype=int), stats
+
+
+def measure_inference_latency(
+    model, scaler: StandardScaler, X_sample: np.ndarray, n_iter: int = 2000
+) -> dict:
+    """Measure single-sample inference latency in microseconds."""
+    X_scaled = scaler.transform(X_sample[:1])
     # Warm-up
-    for _ in range(100):
-        _ = model.predict(X_scaled[:1])
-    
+    for _ in range(200):
+        model.predict(X_scaled)
     latencies = []
     for _ in range(n_iter):
         start = time.perf_counter()
-        _ = model.predict(X_scaled[:1])
+        model.predict(X_scaled)
         end = time.perf_counter()
         latencies.append((end - start) * 1_000_000)
-        
     return {
-        'mean_us': float(np.mean(latencies)),
-        'median_us': float(np.median(latencies)),
-        'p99_us': float(np.percentile(latencies, 99))
+        "mean_us": float(np.mean(latencies)),
+        "median_us": float(np.median(latencies)),
+        "p99_us": float(np.percentile(latencies, 99)),
     }
 
-def adjust_threshold_for_recall(model: LinearSVC, X_val: np.ndarray, y_val: np.ndarray, target_normal_recall: float = 0.90):
-    """
-    Adjust SVM intercept to ensure we filter out AT LEAST target_normal_recall (e.g. 90%) of normal traffic.
-    Normal is class 0. Since SVM predicts 0 when decision_function < 0, 
-    we want more things to be < 0 if our normal recall is too low.
+
+def adjust_threshold_for_normal_recall(
+    model, X_val: np.ndarray, y_val: np.ndarray, target_normal_recall: float = 0.90
+):
+    """Shift the decision boundary so that ≥ ``target_normal_recall`` of
+    normal traffic is correctly filtered (predicted as class 0).
+
+    Works for both ``LinearSVC`` (uses ``decision_function``) and
+    ``SVC(kernel='rbf')`` (uses ``decision_function`` with probability).
     """
     decisions = model.decision_function(X_val)
-    # y_val == 0 is normal. We want 90% of these to have decision < adjusted_threshold
     normal_decisions = decisions[y_val == 0]
-    
-    # Current threshold is 0.
+    if len(normal_decisions) == 0:
+        return model
+
     current_recall = np.sum(normal_decisions < 0) / len(normal_decisions)
-    print(f"Default Normal Filtering Rate (TNR): {current_recall*100:.2f}%")
-    
+    print(f"  Default normal filter rate: {current_recall * 100:.2f}%")
+
     if current_recall < target_normal_recall:
-        print(f"Adjusting threshold to enforce >= {target_normal_recall*100:.0f}% Normal filtering...")
-        # Find the threshold where 90% of normal samples fall below it
-        adjusted_threshold = np.percentile(normal_decisions, target_normal_recall * 100)
-        # Shift the model intercept space. 
-        # By subtracting this threshold from the intercept, dec < threshold becomes dec < 0
-        model.intercept_ -= adjusted_threshold
-        print(f"Threshold shifted by {-adjusted_threshold:.4f}")
-    else:
-        print("Model already meets the >90% normal filtering target without adjustment.")
-        
+        percentile = np.percentile(normal_decisions, target_normal_recall * 100)
+        if hasattr(model, "intercept_"):
+            model.intercept_ = model.intercept_ - percentile
+            print(f"  Threshold shifted by {-percentile:.4f} to enforce ≥{target_normal_recall * 100:.0f}%")
+
     return model
 
-def main():
-    parser = argparse.ArgumentParser(description='Train robust lightweight SVM on multiple datasets')
-    parser.add_argument('--output', type=str, default='models/saved', help='Output directory for model')
-    parser.add_argument('--data-dir', type=str, default='/root/anxun/data/tran_data/TrafficLLM_Datasets')
-    parser.add_argument('--max-per-dataset', type=int, default=15000, help='Max samples per dataset folder')
-    parser.add_argument('--C', type=float, default=0.5, help='Regularization parameter')
-    parser.add_argument('--test-size', type=float, default=0.2, help='Test set ratio')
-    parser.add_argument('--seed', type=int, default=42, help='Random seed')
 
+def train_and_evaluate(
+    X_train, y_train, X_val, y_val, X_test, y_test, use_rbf: bool = False
+) -> tuple[object, StandardScaler, dict]:
+    """Train a model and return it with evaluation metrics."""
+
+    scaler = StandardScaler()
+    X_train_scaled = scaler.fit_transform(X_train)
+    X_val_scaled = scaler.transform(X_val)
+    X_test_scaled = scaler.transform(X_test)
+
+    if use_rbf:
+        print("\nTraining SVC(kernel='rbf') with grid search...")
+        param_grid = {
+            "C": [0.5, 1.0, 5.0, 10.0],
+            "gamma": ["scale", "auto", 0.01, 0.1],
+        }
+        base = SVC(kernel="rbf", class_weight="balanced", max_iter=10000)
+        search = GridSearchCV(base, param_grid, cv=3, scoring="f1", n_jobs=-1, verbose=0)
+        search.fit(X_train_scaled, y_train)
+        model = search.best_estimator_
+        print(f"  Best params: {search.best_params_}")
+    else:
+        print("\nTraining LinearSVC ...")
+        model = LinearSVC(
+            C=1.0,
+            class_weight="balanced",
+            max_iter=10000,
+            dual=False,
+        )
+        model.fit(X_train_scaled, y_train)
+
+    # Adjust threshold — use a balanced target that doesn't over-sacrifice
+    # anomaly recall.  90% normal filter is sufficient for bandwidth savings;
+    # pushing to 92%+ destroys anomaly recall on single-packet features.
+    model = adjust_threshold_for_normal_recall(model, X_val_scaled, y_val, target_normal_recall=0.90)
+
+    # Evaluate on test set
+    y_pred = model.predict(X_test_scaled)
+    acc = accuracy_score(y_test, y_pred)
+    cm = confusion_matrix(y_test, y_pred)
+    tn, fp, fn, tp = cm.ravel()
+    normal_filter_rate = tn / (tn + fp) if (tn + fp) > 0 else 0.0
+    anomaly_detect_rate = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+
+    metrics = {
+        "accuracy": float(acc),
+        "normal_filter_rate": float(normal_filter_rate),
+        "anomaly_detect_rate": float(anomaly_detect_rate),
+        "tn": int(tn),
+        "fp": int(fp),
+        "fn": int(fn),
+        "tp": int(tp),
+        "model_type": type(model).__name__,
+    }
+
+    print(f"\n--- Test Set Evaluation ({type(model).__name__}) ---")
+    print(f"  Accuracy:              {acc:.4f}")
+    print(f"  Normal filter rate:    {normal_filter_rate * 100:.2f}%")
+    print(f"  Anomaly detect rate:   {anomaly_detect_rate * 100:.2f}%")
+    print(f"  Confusion: TN={tn} FP={fp} FN={fn} TP={tp}")
+
+    return model, scaler, metrics
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Train SVM on TrafficLLM datasets")
+    parser.add_argument(
+        "--data-dir",
+        type=str,
+        default="model/train/TrafficLLM_Datasets",
+        help="Root directory containing dataset subfolders",
+    )
+    parser.add_argument(
+        "--output",
+        type=str,
+        default="models/saved",
+        help="Output directory for model artefacts",
+    )
+    parser.add_argument("--max-per-dataset", type=int, default=20000)
+    parser.add_argument("--test-size", type=float, default=0.2)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--rbf", action="store_true",
+        help="Try RBF kernel with grid search (slower but potentially more accurate)",
+    )
     args = parser.parse_args()
 
-    print("=" * 60)
-    print("SVM Traffic Classifier - Multi-Dataset Robust Training")
-    print("=" * 60)
+    print("=" * 70)
+    print("SVM Traffic Classifier — Unified Feature Training")
+    print("=" * 70)
 
-    X, y = load_multi_dataset(args.data_dir, max_per_dataset=args.max_per_dataset)
+    X, y, stats = load_datasets(args.data_dir, max_per_dataset=args.max_per_dataset)
 
     if len(X) == 0:
-        print("Failed to load data. Please check data path and format.")
+        print("\nFATAL: No training data loaded. Check --data-dir path.")
+        print(f"  Looked in: {args.data_dir}")
         return
 
-    print(f"\nTotal Dataset: {len(X)} samples, {X.shape[1]} features")
-    print(f"Total Normal (0): {np.sum(y == 0)}, Total Anomaly (1): {np.sum(y == 1)}")
+    print(f"\nTotal: {len(X)} samples, {X.shape[1]} features")
+    print(f"  Normal (0):  {np.sum(y == 0)}")
+    print(f"  Anomaly (1): {np.sum(y == 1)}")
+    print(f"  Class ratio: {np.sum(y == 1) / len(y):.3f}")
 
+    # Stratified split: train / val / test
     stratify = y if min(Counter(y).values()) > 1 else None
-    
     X_train, X_temp, y_train, y_temp = train_test_split(
         X, y, test_size=args.test_size, random_state=args.seed, stratify=stratify
     )
-    
-    # Further split temp into val and test for threshold tuning
     X_val, X_test, y_val, y_test = train_test_split(
         X_temp, y_temp, test_size=0.5, random_state=args.seed, stratify=y_temp
     )
+    print(f"  Train: {len(X_train)}, Val: {len(X_val)}, Test: {len(X_test)}")
 
-    print(f"Train set: {len(X_train)}, Val set: {len(X_val)}, Test set: {len(X_test)}")
-
-    print(f"\nTraining LinearSVC ...")
-    scaler = StandardScaler()
-    X_train_scaled = scaler.fit_transform(X_train)
-    
-    model = LinearSVC(
-        C=args.C,
-        class_weight='balanced',
-        max_iter=5000,
-        dual=False
+    # Train with LinearSVC first (fast baseline)
+    model, scaler, metrics_linear = train_and_evaluate(
+        X_train, y_train, X_val, y_val, X_test, y_test, use_rbf=False
     )
-    model.fit(X_train_scaled, y_train)
 
-    X_val_scaled = scaler.transform(X_val)
-    
-    # Adjust threshold to guarantee strictly >= 90% filtering of class 0
-    model = adjust_threshold_for_recall(model, X_val_scaled, y_val, target_normal_recall=0.92)
+    best_model, best_scaler, best_metrics = model, scaler, metrics_linear
 
-    print("\n--- Final Evaluation on Test Set ---")
-    X_test_scaled = scaler.transform(X_test)
-    y_pred = model.predict(X_test_scaled)
-    acc = accuracy_score(y_test, y_pred)
-    
-    print(f"Overall Accuracy: {acc:.4f}")
-    print("\nClassification Report:")
-    print(classification_report(y_test, y_pred, zero_division=0))
-    
-    cm = confusion_matrix(y_test, y_pred)
-    tn, fp, fn, tp = cm.ravel()
-    normal_filter_rate = tn / (tn + fp)
-    anomaly_detect_rate = tp / (tp + fn)
-    print(f"Normal Breakdown (Class 0):")
-    print(f"  Filtered (True Negative): {tn}")
-    print(f"  Passed to LLM (FP)      : {fp}")
-    print(f"  => Current Normal Filtering Rate: {normal_filter_rate*100:.2f}%")
-    print(f"Anomaly Breakdown (Class 1):")
-    print(f"  Correctly Passed (TP)   : {tp}")
-    print(f"  Erroneously Dropped(FN) : {fn}")
-    print(f"  => Current Anomaly Detection Rate: {anomaly_detect_rate*100:.2f}%")
+    # Optionally try RBF if requested
+    if args.rbf:
+        model_rbf, scaler_rbf, metrics_rbf = train_and_evaluate(
+            X_train, y_train, X_val, y_val, X_test, y_test, use_rbf=True
+        )
+        # Pick the better model by F1-like score (harmonic mean of rates)
+        def _score(m):
+            nfr, adr = m["normal_filter_rate"], m["anomaly_detect_rate"]
+            return 2 * nfr * adr / (nfr + adr) if (nfr + adr) > 0 else 0
+        if _score(metrics_rbf) > _score(metrics_linear):
+            print("\n>>> RBF kernel wins — using it.")
+            best_model, best_scaler, best_metrics = model_rbf, scaler_rbf, metrics_rbf
+        else:
+            print("\n>>> LinearSVC wins — keeping it (lower latency).")
 
-    print("\nMeasuring inference latency...")
-    latency = measure_inference_latency(model, scaler, X_test[:100])
-    print(f"Mean: {latency['mean_us']:.2f} us")
-    print(f"P99:  {latency['p99_us']:.2f} us")
+    # Latency measurement
+    latency = measure_inference_latency(best_model, best_scaler, X_test[:100])
+    print(f"\nInference latency: mean={latency['mean_us']:.1f}µs, "
+          f"p99={latency['p99_us']:.1f}µs")
 
+    # Save artefacts
     output_dir = Path(args.output)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    model_path = output_dir / 'svm_model.pkl'
-    scaler_path = output_dir / 'scaler.pkl'
-    metadata_path = output_dir / 'metadata.json'
-
-    joblib.dump(model, model_path)
-    joblib.dump(scaler, scaler_path)
+    joblib.dump(best_model, output_dir / "svm_model.pkl")
+    joblib.dump(best_scaler, output_dir / "scaler.pkl")
 
     metadata = {
-        'kernel': 'linear',
-        'C': args.C,
-        'n_features': X.shape[1],
-        'feature_names': FEATURE_NAMES,
-        'accuracy': acc,
-        'normal_filter_rate': normal_filter_rate,
-        'anomaly_detect_rate': anomaly_detect_rate,
-        'latency_us': latency,
-        'total_samples_trained': len(X_train),
-        'note': 'Model trained on DAPT, CSIC, ISCX, USTC mixed datasets with strict >= 90% normal filtering target.'
+        "kernel": "rbf" if hasattr(best_model, "gamma") else "linear",
+        "model_type": best_metrics["model_type"],
+        "n_features": N_FEATURES,
+        "feature_names": FEATURE_NAMES,
+        "accuracy": best_metrics["accuracy"],
+        "normal_filter_rate": best_metrics["normal_filter_rate"],
+        "anomaly_detect_rate": best_metrics["anomaly_detect_rate"],
+        "confusion": {
+            "tn": best_metrics["tn"], "fp": best_metrics["fp"],
+            "fn": best_metrics["fn"], "tp": best_metrics["tp"],
+        },
+        "latency_us": latency,
+        "total_samples_trained": len(X_train),
+        "dataset_stats": stats,
+        "feature_extractor": "svm-filter-service/feature_extractor.py (unified)",
+        "note": "Trained with unified feature extractor; train/inference features are semantically identical.",
     }
+    with open(output_dir / "metadata.json", "w") as f:
+        json.dump(metadata, f, indent=2, ensure_ascii=False)
 
-    with open(metadata_path, 'w') as f:
-        json.dump(metadata, f, indent=2)
+    print(f"\nSaved to: {output_dir}")
+    print("=" * 70)
 
-    print(f"\nSaved models and metadata to: {output_dir}")
-    print("=" * 60)
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

@@ -19,6 +19,10 @@ from sklearn.preprocessing import StandardScaler
 import joblib
 from loguru import logger
 
+# Single source of truth for feature names and dimension count.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from feature_extractor import FEATURE_NAMES, N_FEATURES  # noqa: E402
+
 
 # 日志配置
 LOG_FORMAT = (
@@ -69,23 +73,7 @@ svm_model = None
 scaler = None
 start_time = time.time()
 
-# Feature names for 32-dimension feature vector (per dataset-feature-engineering.md)
-# A. 基础统计特征 (0-7)
-# B. 协议类型特征 (8-11)
-# C. TCP 行为特征 (12-19)
-# D. 时间特征 (20-23)
-# E. 端口特征 (24-27)
-# F. 地址特征 (28-31)
-FEATURE_NAMES = [
-    "avg_packet_len", "std_packet_len", "avg_ip_len", "std_ip_len",
-    "avg_tcp_len", "std_tcp_len", "total_bytes", "avg_ttl",
-    "ip_proto", "tcp_ratio", "udp_ratio", "other_proto_ratio",
-    "avg_window_size", "std_window_size", "syn_count", "ack_count",
-    "push_count", "fin_count", "rst_count", "avg_hdr_len",
-    "total_duration", "avg_inter_arrival", "std_inter_arrival", "packet_rate",
-    "src_port_entropy", "dst_port_entropy", "well_known_port_ratio", "high_port_ratio",
-    "unique_dst_ip_count", "internal_ip_ratio", "df_flag_ratio", "avg_ip_id"
-]
+# Feature names imported from unified feature_extractor (single source of truth)
 
 
 class TrafficFeatures(BaseModel):
@@ -162,13 +150,24 @@ def load_model():
         logger.info(f"Model loaded successfully, features={svm_model.n_features_in_ if hasattr(svm_model, 'n_features_in_') else 'unknown'}")
         return True
 
-    # If no saved model, train a simple one for demo
-    logger.warning("No saved model found, training default model...")
-    return train_default_model()
+    # No saved model — do NOT silently train a synthetic toy model in
+    # production.  Log the error so operators know to mount the trained
+    # artefacts.  The /ready endpoint will return 503.
+    logger.error(
+        f"No SVM model found at {MODEL_PATH}. "
+        "Train one with: python svm-filter-service/models/train_svm.py "
+        "--data-dir model/train/TrafficLLM_Datasets"
+    )
+    return False
 
 
 def train_default_model():
-    """Train a default SVM model for demo purposes (32 features)"""
+    """Train a fallback SVM on synthetic data (DEV/TEST ONLY).
+
+    This is intentionally kept for local development convenience but is
+    no longer called automatically by :func:`load_model`.  Production
+    deployments must mount pre-trained ``svm_model.pkl`` + ``scaler.pkl``.
+    """
     global svm_model, scaler
 
     from sklearn.svm import LinearSVC
@@ -294,10 +293,19 @@ def train_default_model():
 
 
 def get_confidence(decision_value: float) -> float:
-    """Convert SVM decision value to confidence score"""
-    # Sigmoid transformation
-    confidence = 1 / (1 + np.exp(-abs(decision_value)))
-    return float(confidence)
+    """Convert SVM decision value to P(anomaly).
+
+    Uses a sigmoid that **preserves sign**: a positive decision value
+    (anomaly side) yields confidence > 0.5, a negative value (normal side)
+    yields confidence < 0.5.  This is critical for downstream guardrails
+    that threshold on ``svm_confidence >= 0.9`` to mean "high anomaly
+    probability".
+
+    Previously this used ``abs(decision_value)`` which made both strong-normal
+    and strong-anomaly samples return ~0.99, completely breaking guardrail
+    semantics.
+    """
+    return float(1.0 / (1.0 + np.exp(-decision_value)))
 
 
 @app.on_event("startup")
