@@ -446,12 +446,16 @@ async def _process_single_edge_detection(
                 edge_stage = status_data.get("stage", "pending")
                 live_status = edge_status or "active"
                 overall_progress = int(status_data.get("overall_progress", status_data.get("progress", 0)))
+                stage_progress = int(status_data.get("stage_progress", 0))
+                stage_counters = status_data.get("stage_counters", {})
                 message = status_data.get("message", "")
 
                 _update_per_edge(task_id, edge_id, {
                     "status": live_status,
                     "stage": edge_stage,
                     "progress": overall_progress,
+                    "stage_progress": stage_progress,
+                    "stage_counters": stage_counters,
                     "message": message,
                 })
                 _aggregate_multi_edge_status(task_id)
@@ -551,6 +555,13 @@ def _aggregate_multi_edge_status(task_id: str) -> None:
         tasks[task_id]["status"] = "completed"
     elif any_active:
         tasks[task_id]["status"] = "active"
+    # Propagate stage-level detail from the most progressed edge so the
+    # console can surface granular progress (stage_progress, stage_counters).
+    most_advanced = max(per.values(), key=lambda s: s.get("progress", 0), default={})
+    if "stage_progress" in most_advanced:
+        tasks[task_id]["stage_progress"] = most_advanced["stage_progress"]
+    if "stage_counters" in most_advanced:
+        tasks[task_id]["stage_counters"] = most_advanced["stage_counters"]
     tasks[task_id]["message"] = " | ".join(
         f"{eid}: {s.get('stage', '?')} {s.get('progress', 0)}%"
         for eid, s in per.items()

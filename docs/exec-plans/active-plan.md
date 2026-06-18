@@ -33,6 +33,11 @@ updated_at: 2026-06-18
 - LLM adapter 训练（纳入计划但不实际更改）
 - langgraph 运行时去留（当前形同虚设，待评估）
 
+### 维护期守则
+
+- case collaboration、context retrieval、console 统一入口等既有契约必须守住
+- training 流水线继续作为 deferred operational work
+
 ## 回归验证
 
 ```bash

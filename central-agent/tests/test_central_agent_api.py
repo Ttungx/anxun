@@ -231,14 +231,23 @@ class CentralAgentApiTests(unittest.TestCase):
         asyncio.run(run_test())
 
     def test_chat_rejects_when_external_llm_is_not_configured(self):
-        with TestClient(self.main.app) as client:
-            response = client.post(
-                "/api/v1/chat",
-                json={"message": "What is happening?", "scope": "network"},
-            )
+        # Force unconfigured state regardless of .env
+        original_base = self.main.llm_client.base_url
+        original_key = self.main.llm_client.api_key
+        self.main.llm_client.base_url = ""
+        self.main.llm_client.api_key = ""
+        try:
+            with TestClient(self.main.app) as client:
+                response = client.post(
+                    "/api/v1/chat",
+                    json={"message": "What is happening?", "scope": "network"},
+                )
 
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json()["error_code"], "EXTERNAL_LLM_NOT_CONFIGURED")
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.json()["error_code"], "EXTERNAL_LLM_NOT_CONFIGURED")
+        finally:
+            self.main.llm_client.base_url = original_base
+            self.main.llm_client.api_key = original_key
 
     def test_chat_requires_configured_external_llm(self):
         async def run_test():
