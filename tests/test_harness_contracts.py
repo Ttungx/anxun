@@ -1,0 +1,202 @@
+"""
+Harness contract tests — mechanically enforce architectural red lines.
+
+These tests turn the principles in ``architecture.md`` and ``AGENTS.md``
+into executable checks that fail the build when violated.  They cover:
+
+1. **Forbidden dependencies** — edge-agent must not import torch/transformers/pandas
+2. **Architecture boundaries** — console must not bypass edge-agent
+3. **Feature consistency** — train and inference feature extractors share semantics
+4. **Confidence semantics** — get_confidence preserves sign direction
+5. **Model artefact health** — trained model meets minimum quality bar
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+# ── 1. Forbidden dependencies ─────────────────────────────────────────
+
+FORBIDDEN_IMPORTS = {
+    "torch": "Use central-edge-model-service via HTTP instead of loading torch in edge-agent",
+    "tensorflow": "Use central-edge-model-service via HTTP instead",
+    "transformers": "Dependency chain too heavy for edge-agent",
+    "pandas": "Use native dict/list — pandas memory overhead is too high",
+}
+
+
+def _read_python_sources(directory: Path) -> list[tuple[Path, str]]:
+    """Read all .py files under *directory*, excluding tests and __pycache__."""
+    sources: list[tuple[Path, str]] = []
+    for py_file in directory.rglob("*.py"):
+        rel = py_file.relative_to(directory)
+        parts = rel.parts
+        if "__pycache__" in parts or "tests" in parts:
+            continue
+        try:
+            sources.append((py_file, py_file.read_text(encoding="utf-8")))
+        except (OSError, UnicodeDecodeError):
+            continue
+    return sources
+
+
+class TestForbiddenDependencies:
+    """edge-agent must not import heavy ML libraries (core-beliefs red line)."""
+
+    def _check_imports(self, sources: list[tuple[Path, str]], tag: str):
+        violations: list[str] = []
+        for py_file, content in sources:
+            for module, reason in FORBIDDEN_IMPORTS.items():
+                # Match: import torch / import torch.nn / from torch import
+                if f"import {module}" in content or f"from {module}" in content:
+                    violations.append(
+                        f"{py_file.relative_to(ROOT)}: imports '{module}' — {reason}"
+                    )
+        assert not violations, (
+            f"{tag} has forbidden imports:\n" + "\n".join(violations)
+        )
+
+    def test_edge_agent_no_forbidden_imports(self):
+        edge_dir = ROOT / "edge-agent" / "app"
+        sources = _read_python_sources(edge_dir)
+        self._check_imports(sources, "edge-agent/app")
+
+    def test_console_backend_no_forbidden_imports(self):
+        console_dir = ROOT / "console" / "backend" / "app"
+        sources = _read_python_sources(console_dir)
+        self._check_imports(sources, "console/backend/app")
+
+    def test_svm_filter_no_forbidden_imports(self):
+        svm_dir = ROOT / "svm-filter-service" / "app"
+        if not svm_dir.exists():
+            pytest.skip("svm-filter-service/app not found")
+        sources = _read_python_sources(svm_dir)
+        self._check_imports(sources, "svm-filter-service/app")
+
+
+# ── 2. Architecture boundaries ────────────────────────────────────────
+
+class TestArchitectureBoundaries:
+    """console must not bypass edge-agent to call svm/model-service directly."""
+
+    def test_console_does_not_import_svm_or_model_service(self):
+        console_dir = ROOT / "console" / "backend" / "app"
+        sources = _read_python_sources(console_dir)
+        violations: list[str] = []
+        for py_file, content in sources:
+            # Check for direct HTTP calls to svm-filter or model-service
+            # (console should only talk to edge-agent and central-agent)
+            if "svm-filter-service" in content and "SVM_SERVICE_URL" in content:
+                violations.append(
+                    f"{py_file.relative_to(ROOT)}: references SVM_SERVICE_URL — "
+                    "console must not bypass edge-agent"
+                )
+        assert not violations, "Architecture boundary violated:\n" + "\n".join(violations)
+
+    def test_edge_agent_uses_svm_client_module(self):
+        """edge-agent should delegate SVM calls through svm_client.py, not
+        create ad-hoc httpx clients."""
+        main_py = ROOT / "edge-agent" / "app" / "main.py"
+        content = main_py.read_text(encoding="utf-8")
+        # The call_svm_service function should delegate to svm_client
+        assert "svm_client" in content or "_svm_classify" in content, (
+            "edge-agent main.py should use svm_client module for SVM calls"
+        )
+
+
+# ── 3. Feature consistency ────────────────────────────────────────────
+
+class TestFeatureConsistency:
+    """Train and inference feature extractors must share the same source."""
+
+    def test_feature_extractor_exists(self):
+        extractor = ROOT / "svm-filter-service" / "feature_extractor.py"
+        assert extractor.exists(), (
+            "svm-filter-service/feature_extractor.py must exist as the "
+            "single source of truth for 32-dim features"
+        )
+
+    def test_feature_names_in_extractor(self):
+        extractor = ROOT / "svm-filter-service" / "feature_extractor.py"
+        content = extractor.read_text(encoding="utf-8")
+        assert "FEATURE_NAMES" in content
+        assert "N_FEATURES" in content
+        assert "extract_features_from_packet_text" in content
+        assert "extract_features_from_flow" in content
+
+    def test_svm_service_imports_unified_names(self):
+        """svm-filter-service/app/main.py should import FEATURE_NAMES from
+        the unified extractor, not define its own copy."""
+        main_py = ROOT / "svm-filter-service" / "app" / "main.py"
+        content = main_py.read_text(encoding="utf-8")
+        assert "from feature_extractor import" in content, (
+            "svm-filter-service main.py should import from feature_extractor, "
+            "not define FEATURE_NAMES locally"
+        )
+
+
+# ── 4. Confidence semantics ───────────────────────────────────────────
+
+class TestConfidenceSemantics:
+    """Verify get_confidence preserves sign (P0 fix regression guard)."""
+
+    def test_confidence_uses_signed_sigmoid(self):
+        main_py = ROOT / "svm-filter-service" / "app" / "main.py"
+        content = main_py.read_text(encoding="utf-8")
+        # The buggy version used abs(decision_value); the fixed version
+        # must NOT contain abs in the confidence function.
+        # Find the get_confidence function body
+        idx = content.find("def get_confidence")
+        assert idx != -1, "get_confidence function not found"
+        func_body = content[idx:idx + 300]
+        assert "abs(" not in func_body, (
+            "get_confidence must not use abs() — it breaks anomaly/normal "
+            "direction. Use raw sigmoid: 1/(1+exp(-decision_value))"
+        )
+
+
+# ── 5. Model artefact health ──────────────────────────────────────────
+
+class TestModelHealth:
+    """Verify the trained model meets minimum quality standards."""
+
+    def test_metadata_exists(self):
+        meta_path = ROOT / "svm-filter-service" / "models" / "saved" / "metadata.json"
+        assert meta_path.exists(), (
+            "metadata.json not found — train with: python "
+            "svm-filter-service/models/train_svm.py"
+        )
+
+    def test_model_meets_quality_bar(self):
+        meta_path = ROOT / "svm-filter-service" / "models" / "saved" / "metadata.json"
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+
+        accuracy = meta.get("accuracy", 0)
+        normal_filter = meta.get("normal_filter_rate", 0)
+        anomaly_detect = meta.get("anomaly_detect_rate", 0)
+
+        assert accuracy >= 0.85, (
+            f"Model accuracy {accuracy:.1%} below 85% threshold — retrain needed"
+        )
+        assert anomaly_detect >= 0.80, (
+            f"Anomaly detection rate {anomaly_detect:.1%} below 80% — "
+            "too many threats are being filtered out by SVM"
+        )
+        assert normal_filter >= 0.85, (
+            f"Normal filter rate {normal_filter:.1%} below 85% — "
+            "bandwidth savings insufficient"
+        )
+
+    def test_model_uses_unified_extractor(self):
+        meta_path = ROOT / "svm-filter-service" / "models" / "saved" / "metadata.json"
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        note = meta.get("feature_extractor", "")
+        assert "unified" in note.lower(), (
+            "Model should be trained with the unified feature extractor"
+        )
