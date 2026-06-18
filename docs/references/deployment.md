@@ -131,7 +131,7 @@ central-agent -> edge-agent   (central-to-edge context retrieval / actions)
 - compose 默认把 `CLASSIFICATION_API_KEY` 透传到该服务的 `API_KEY`，这样 edge-agent 的 Bearer header 与服务端校验能够对齐。
 - 代理层会把缺失 `model` 或显式请求基础 `MODEL_NAME` 的调用改写为 `DEFAULT_ADAPTER`，这样 edge-agent 无需感知服务侧 adapter mount 细节。
 - 当前代理面向 edge-agent 的非流式 `chat.completions` 调用；若后续需要 `stream=true` 或完整 OpenAI 兼容语义，应单独扩展。
-- 比赛切换层使用 `docker-compose.competition.yml`，其中默认 adapter 别名为 `qwen3.5-0.8b-competition`。
+- 比赛/演示环境的 adapter 配置见 `feature/competition-demo` 分支中的 `docker-compose.competition.yml`。
 
 #### P6 观测与 adapter 切换
 

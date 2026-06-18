@@ -8,10 +8,15 @@
 docs/superpowers
 docs/比赛文档
 docs/exec-plans/completed
+docs/demo
 slides
+demo_story
 
 # env
 .env
+
+# CodeGraph tool data
+.codegraph/
 
 # tracked project design and plan docs
 

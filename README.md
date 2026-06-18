@@ -100,19 +100,9 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up
 ./scripts/dev-down.sh -v
 ```
 
-### 比赛版 adapter 启动
+### Adapter 启动
 
-当需要启用已训练好的 Qwen3.5-0.8B adapter 时，使用独立覆盖层：
-
-```bash
-./scripts/competition-up.sh -d
-```
-
-回退到基座模型：
-
-```bash
-./scripts/competition-down.sh
-```
+当需要启用已训练好的 Qwen3.5-0.8B adapter 时，设置环境变量 `ENABLE_ADAPTERS=true` 后启动服务。详见 `docs/references/deployment.md`。
 
 开发模式下：
 
