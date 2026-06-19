@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-NEW_TUN_TRAIN = REPO_ROOT / "model/train/new_tun/train/train_qwen_lora.py"
+NEW_TUN_TRAIN = REPO_ROOT / "training/train/new_tun/train/train_qwen_lora.py"
 
 
 def build_stage2_command(

@@ -13,8 +13,8 @@ if str(REPO_ROOT) not in sys.path:
 
 
 def _load_module():
-    sys.modules.pop("model.train.new_tun.train.train_qwen_lora", None)
-    return import_module("model.train.new_tun.train.train_qwen_lora")
+    sys.modules.pop("training.train.new_tun.train.train_qwen_lora", None)
+    return import_module("training.train.new_tun.train.train_qwen_lora")
 
 
 class FakeTokenizer:

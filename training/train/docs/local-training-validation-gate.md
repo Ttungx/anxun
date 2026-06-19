@@ -12,7 +12,7 @@
 
 ### 1.1 第一阶段标签范围
 
-当前 `model/train/edge_trafficllm_vllm/configs/dataset_plan.json` 已经映射出的训练标签，实际只有：
+当前 `training/train/edge_trafficllm_vllm/configs/dataset_plan.json` 已经映射出的训练标签，实际只有：
 
 - `Malware`
 - `Exploit`
@@ -41,7 +41,7 @@
 
 当前本地训练工作区在：
 
-- `model/train/edge_trafficllm_vllm/`
+- `training/train/edge_trafficllm_vllm/`
 
 第一阶段核心入口：
 
@@ -53,7 +53,7 @@
 
 训练底座来自：
 
-- `model/train/new_tun/train/train_qwen_lora.py`
+- `training/train/new_tun/train/train_qwen_lora.py`
 
 运行时契约真源来自：
 
@@ -80,10 +80,10 @@
 建议命令：
 
 ```bash
-rtk proxy python3 model/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py \
-  --plan model/train/edge_trafficllm_vllm/configs/dataset_plan.json \
-  --profile model/train/edge_trafficllm_vllm/configs/local_smoke.json \
-  --output-dir model/train/edge_trafficllm_vllm/data/local_smoke
+rtk proxy python3 training/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py \
+  --plan training/train/edge_trafficllm_vllm/configs/dataset_plan.json \
+  --profile training/train/edge_trafficllm_vllm/configs/local_smoke.json \
+  --output-dir training/train/edge_trafficllm_vllm/data/local_smoke
 ```
 
 放行标准：
@@ -103,12 +103,12 @@ rtk proxy python3 model/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.
 建议命令：
 
 ```bash
-rtk proxy python3 model/train/edge_trafficllm_vllm/scripts/train_edge_adapter.py \
-  --model-path /root/anxun/model/train/qwen3.5-0.8b \
-  --train-file model/train/edge_trafficllm_vllm/data/local_smoke/train.jsonl \
-  --validation-file model/train/edge_trafficllm_vllm/data/local_smoke/eval.jsonl \
-  --stage1-adapter /root/anxun/model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke \
-  --output-dir model/train/edge_trafficllm_vllm/artifacts/edge-traffic-v1
+rtk proxy python3 training/train/edge_trafficllm_vllm/scripts/train_edge_adapter.py \
+  --model-path /root/anxun/training/train/qwen3.5-0.8b \
+  --train-file training/train/edge_trafficllm_vllm/data/local_smoke/train.jsonl \
+  --validation-file training/train/edge_trafficllm_vllm/data/local_smoke/eval.jsonl \
+  --stage1-adapter /root/anxun/training/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke \
+  --output-dir training/train/edge_trafficllm_vllm/artifacts/edge-traffic-v1
 ```
 
 放行标准：
@@ -155,7 +155,7 @@ rtk proxy python3 model/train/edge_trafficllm_vllm/scripts/train_edge_adapter.py
 辅助命令：
 
 ```bash
-rtk proxy python3 model/train/edge_trafficllm_vllm/scripts/render_service_env.py \
+rtk proxy python3 training/train/edge_trafficllm_vllm/scripts/render_service_env.py \
   --adapter-name edge-traffic-v1 \
   --adapter-path /models/adapter/edge-traffic-v1
 ```

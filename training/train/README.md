@@ -1,4 +1,4 @@
-# model/train
+# training/train
 
 本目录是当前项目的训练与训练参考工作区，用于把 TrafficLLM 的论文、数据集、现有训练脚本、基座模型、已有 adapter 产物，以及后续面向本项目的训练适配工作收拢到一处。
 
@@ -44,7 +44,7 @@
 - `qwen3.5-0.8B-traffic_adapter/` 里已经存在 12 个 adapter 目录，包括 stage1 的 smoke/real 产物，以及多个 stage2 任务 adapter，可以作为已有实验资产，不应忽略。
 - `edge_trafficllm_vllm/` 现在已经有可维护的脚本、配置和 README，可以承担“本地数据准备 -> 训练包装 -> 评估包装 -> 服务 env 渲染”的第一阶段工作。
 - 但“本地是否可以放行到云端全量训练”的标准，不应只看脚本存在或单测通过，而应以 [docs/local-training-validation-gate.md](docs/local-training-validation-gate.md) 为准。
-- `model/train` 整体受 `.gitignore` 中的 `model/*` 规则影响，当前更多是“本地训练资产区”而不是“默认会进入版本控制的源码区”。如果后续希望长期协作维护，需要额外考虑哪些文档和脚本应该迁回受版本控制的路径。
+- `training/train` 整体受 `.gitignore` 中的 `model/*` 规则影响，当前更多是“本地训练资产区”而不是“默认会进入版本控制的源码区”。如果后续希望长期协作维护，需要额外考虑哪些文档和脚本应该迁回受版本控制的路径。
 
 ## 后续工作中的真源优先级
 

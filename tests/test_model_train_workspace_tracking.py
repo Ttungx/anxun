@@ -19,5 +19,5 @@ def _ignored(path: str) -> bool:
 
 
 def test_edge_training_workspace_is_not_ignored():
-    assert not _ignored("model/train/edge_trafficllm_vllm/README.md")
-    assert not _ignored("model/train/edge_trafficllm_vllm/configs/local_smoke.json")
+    assert not _ignored("training/train/edge_trafficllm_vllm/README.md")
+    assert not _ignored("training/train/edge_trafficllm_vllm/configs/local_smoke.json")

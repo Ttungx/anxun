@@ -16,8 +16,8 @@ for path in (REPO_ROOT, EDGE_AGENT_ROOT):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
-from model.train.edge_trafficllm_vllm.evaluation_utils import score_predictions
-from model.train.edge_trafficllm_vllm.dataset_utils import extract_runtime_metadata
+from training.train.edge_trafficllm_vllm.evaluation_utils import score_predictions
+from training.train.edge_trafficllm_vllm.dataset_utils import extract_runtime_metadata
 
 SYSTEM_PROMPT = "You are a network traffic classifier. Return JSON only."
 DEFAULT_MAX_TOKEN_LENGTH = 690

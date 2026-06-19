@@ -16,7 +16,7 @@ from app.storage import ReportStore
 
 
 DEFAULT_DB_PATH = REPO_ROOT / "central-agent" / "data" / "central-agent.db"
-DEFAULT_OUTPUT_DIR = REPO_ROOT / "model" / "train" / "edge_trafficllm_vllm" / "data" / "human_corrections"
+DEFAULT_OUTPUT_DIR = REPO_ROOT / "training" / "train" / "edge_trafficllm_vllm" / "data" / "human_corrections"
 
 
 def parse_args() -> argparse.Namespace:

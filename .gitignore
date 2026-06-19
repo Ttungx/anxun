@@ -28,36 +28,37 @@ demo_story
 .windsurf/
 
 # LLM model files (large binary files)
-adapter
+# Training assets consolidated under training/ (model/, TrafficLLM/, adapter/)
 *.gguf
 *.bin
-model/*
-!model/train/
-model/train/*
-!model/train/README.md
-!model/train/docs/
-!model/train/docs/**
-!model/train/edge_trafficllm_vllm/
-model/train/edge_trafficllm_vllm/*
-!model/train/edge_trafficllm_vllm/README.md
-!model/train/edge_trafficllm_vllm/__init__.py
-!model/train/edge_trafficllm_vllm/*.py
-!model/train/edge_trafficllm_vllm/configs/
-!model/train/edge_trafficllm_vllm/configs/**
-!model/train/edge_trafficllm_vllm/scripts/
-!model/train/edge_trafficllm_vllm/scripts/**
-!model/train/edge_trafficllm_vllm/data/
-model/train/edge_trafficllm_vllm/data/*
-!model/train/edge_trafficllm_vllm/data/.gitkeep
-!model/train/edge_trafficllm_vllm/artifacts/
-model/train/edge_trafficllm_vllm/artifacts/*
-!model/train/edge_trafficllm_vllm/artifacts/.gitkeep
-!model/train/edge_trafficllm_vllm/reports/
-model/train/edge_trafficllm_vllm/reports/*
-!model/train/edge_trafficllm_vllm/reports/.gitkeep
+training/adapter
+training/*
+!training/train/
+training/train/*
+!training/train/README.md
+!training/train/docs/
+!training/train/docs/**
+!training/train/edge_trafficllm_vllm/
+training/train/edge_trafficllm_vllm/*
+!training/train/edge_trafficllm_vllm/README.md
+!training/train/edge_trafficllm_vllm/__init__.py
+!training/train/edge_trafficllm_vllm/*.py
+!training/train/edge_trafficllm_vllm/configs/
+!training/train/edge_trafficllm_vllm/configs/**
+!training/train/edge_trafficllm_vllm/scripts/
+!training/train/edge_trafficllm_vllm/scripts/**
+!training/train/edge_trafficllm_vllm/data/
+training/train/edge_trafficllm_vllm/data/*
+!training/train/edge_trafficllm_vllm/data/.gitkeep
+!training/train/edge_trafficllm_vllm/artifacts/
+training/train/edge_trafficllm_vllm/artifacts/*
+!training/train/edge_trafficllm_vllm/artifacts/.gitkeep
+!training/train/edge_trafficllm_vllm/reports/
+training/train/edge_trafficllm_vllm/reports/*
+!training/train/edge_trafficllm_vllm/reports/.gitkeep
 
 # TrafficLLM source (external dependency)
-TrafficLLM/
+training/TrafficLLM/
 data/tran_data
 
 # Uploaded files and test data

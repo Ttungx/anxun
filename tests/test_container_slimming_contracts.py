@@ -62,7 +62,7 @@ def test_dockerignore_excludes_heavy_non_runtime_directories():
     assert ".venv" in lines
     assert ".git" in lines
     assert "console/frontend/node_modules" in lines
-    assert "model" in lines
+    assert "training" in lines
 
 
 def test_compose_uses_narrow_build_contexts_for_service_images():
@@ -139,7 +139,7 @@ def test_compose_uses_central_edge_model_service_for_edge_classification():
 
     assert "central-edge-model-service:" in compose_lines
     assert "LLM_SERVICE_URL=http://llm-service:8080" not in compose_lines
-    assert "- ./model:/models:ro" in central_edge_service_lines
+    assert "- ./training:/models:ro" in central_edge_service_lines
     assert "MODEL_PATH=/models/qwen3.5-0.8b" in central_edge_env
     assert "CLASSIFICATION_MODEL_BASE_URL=http://central-edge-model-service:8090" in edge_agent_env
 

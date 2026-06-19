@@ -16,7 +16,7 @@ services:
     ports:
       - "8090:8090"
     volumes:
-      - ./model:/models:ro
+      - ./training:/models:ro
     environment:
       - MODEL_PATH=/models/qwen3.5-0.8b
       - MODEL_NAME=qwen3.5-0.8b

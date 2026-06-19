@@ -2,7 +2,7 @@ from pathlib import Path
 
 
 def test_workspace_readme_mentions_local_workflow_and_matrix() -> None:
-    text = Path("model/train/edge_trafficllm_vllm/README.md").read_text(encoding="utf-8")
+    text = Path("training/train/edge_trafficllm_vllm/README.md").read_text(encoding="utf-8")
 
     for required in [
         "prepare_edge_dataset.py",

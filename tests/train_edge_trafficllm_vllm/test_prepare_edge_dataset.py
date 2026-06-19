@@ -61,7 +61,7 @@ def test_prepare_edge_dataset_writes_balanced_manifest(tmp_path):
     result = subprocess.run(
         [
             "python3",
-            "model/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
+            "training/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
             "--plan",
             str(plan_path),
             "--profile",
@@ -143,7 +143,7 @@ def test_prepare_edge_dataset_emits_runtime_metadata_for_packet_rows(tmp_path):
     result = subprocess.run(
         [
             "python3",
-            "model/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
+            "training/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
             "--plan",
             str(plan_path),
             "--profile",
@@ -256,7 +256,7 @@ def test_prepare_edge_dataset_preserves_preexisting_runtime_metadata(tmp_path):
     result = subprocess.run(
         [
             "python3",
-            "model/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
+            "training/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
             "--plan",
             str(plan_path),
             "--profile",
@@ -322,7 +322,7 @@ def test_prepare_edge_dataset_fails_for_empty_source_file(tmp_path):
     result = subprocess.run(
         [
             "python3",
-            "model/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
+            "training/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
             "--plan",
             str(plan_path),
             "--profile",
@@ -375,7 +375,7 @@ def test_prepare_edge_dataset_fails_for_missing_source_file(tmp_path):
     result = subprocess.run(
         [
             "python3",
-            "model/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
+            "training/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
             "--plan",
             str(plan_path),
             "--profile",
@@ -396,8 +396,8 @@ def test_prepare_edge_dataset_fails_for_missing_source_file(tmp_path):
 def test_prepare_edge_dataset_resolves_worktree_relative_dataset_paths(tmp_path):
     repo_root = tmp_path / "repo"
     worktree_root = repo_root / ".worktrees" / "runtime-eval"
-    config_dir = worktree_root / "model" / "train" / "edge_trafficllm_vllm" / "configs"
-    dataset_dir = repo_root / "model" / "train" / "TrafficLLM_Datasets" / "demo"
+    config_dir = worktree_root / "training" / "train" / "edge_trafficllm_vllm" / "configs"
+    dataset_dir = repo_root / "training" / "train" / "TrafficLLM_Datasets" / "demo"
     config_dir.mkdir(parents=True, exist_ok=True)
     dataset_dir.mkdir(parents=True, exist_ok=True)
 
@@ -450,7 +450,7 @@ def test_prepare_edge_dataset_resolves_worktree_relative_dataset_paths(tmp_path)
     result = subprocess.run(
         [
             "python3",
-            "model/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
+            "training/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
             "--plan",
             str(plan_path),
             "--profile",

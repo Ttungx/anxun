@@ -8,7 +8,7 @@ import pytest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-WORKSPACE = REPO_ROOT / "model/train/edge_trafficllm_vllm"
+WORKSPACE = REPO_ROOT / "training/train/edge_trafficllm_vllm"
 if str(WORKSPACE) not in sys.path:
     sys.path.insert(0, str(WORKSPACE))
 
@@ -64,11 +64,11 @@ def test_default_asset_paths_use_shared_repo_root_when_running_from_worktree():
     module = _reload_module()
     expected_root = module.REPO_ROOT.parent.parent if module.REPO_ROOT.parent.name == ".worktrees" else module.REPO_ROOT
 
-    assert module.DEFAULT_DATASET_ROOT == expected_root / "model/train/TrafficLLM_Datasets"
-    assert module.DEFAULT_BASE_MODEL_PATH == expected_root / "model/train/qwen3.5-0.8b"
+    assert module.DEFAULT_DATASET_ROOT == expected_root / "training/train/TrafficLLM_Datasets"
+    assert module.DEFAULT_BASE_MODEL_PATH == expected_root / "training/train/qwen3.5-0.8b"
     assert (
         module.DEFAULT_STAGE1_ADAPTER_PATH
-        == expected_root / "model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke"
+        == expected_root / "training/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke"
     )
 
 

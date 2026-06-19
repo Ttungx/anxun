@@ -8,7 +8,7 @@ __pycache__/
 .mypy_cache/
 console/frontend/node_modules
 TrafficLLM-master
-model
+training
 edge-agent/uploads*
 edge-agent/uploads-edge2
 edge-agent/uploads-edge3

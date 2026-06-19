@@ -5,7 +5,7 @@ import sys
 import pytest
 
 
-WORKSPACE = Path("model/train/edge_trafficllm_vllm").resolve()
+WORKSPACE = Path("training/train/edge_trafficllm_vllm").resolve()
 if str(WORKSPACE) not in sys.path:
     sys.path.insert(0, str(WORKSPACE))
 
@@ -34,7 +34,7 @@ def test_load_records_raises_for_malformed_jsonl_line(tmp_path):
 
 
 def test_map_core_detection_labels_to_contract():
-    plan = load_plan(Path("model/train/edge_trafficllm_vllm/configs/dataset_plan.json"))
+    plan = load_plan(Path("training/train/edge_trafficllm_vllm/configs/dataset_plan.json"))
     assert map_label("ustc-tfc-2016", "Geodo", plan) == "Malware"
     assert map_label("iscx-botnet-2014", "RBot", plan) == "C2"
     assert map_label("csic-2010", "malicious", plan) == "Exploit"

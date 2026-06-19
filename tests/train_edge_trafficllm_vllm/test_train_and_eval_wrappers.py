@@ -6,7 +6,7 @@ import sys
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-WORKSPACE = REPO_ROOT / "model/train/edge_trafficllm_vllm"
+WORKSPACE = REPO_ROOT / "training/train/edge_trafficllm_vllm"
 if str(WORKSPACE) not in sys.path:
     sys.path.insert(0, str(WORKSPACE))
 
@@ -30,7 +30,7 @@ def test_build_stage2_command_uses_new_tun_core(tmp_path: Path, monkeypatch):
         output_dir="artifacts/edge-traffic-v1",
     )
     assert Path(command[1]).is_file()
-    assert Path(command[1]) == REPO_ROOT / "model/train/new_tun/train/train_qwen_lora.py"
+    assert Path(command[1]) == REPO_ROOT / "training/train/new_tun/train/train_qwen_lora.py"
     assert "--adapter-path" in command
 
 
@@ -113,10 +113,10 @@ def test_build_modelscope_command_reuses_local_wrapper(tmp_path: Path, monkeypat
     monkeypatch.chdir(tmp_path)
     module = _reload_module("scripts.modelscope_train")
     command = module.build_modelscope_command(
-        prepared_dir="model/train/edge_trafficllm_vllm/data/local_small",
+        prepared_dir="training/train/edge_trafficllm_vllm/data/local_small",
         model_path="/models/qwen3.5-0.8b",
         stage1_adapter="artifacts/stage1",
-        output_dir="model/train/edge_trafficllm_vllm/artifacts/edge-traffic-ms",
+        output_dir="training/train/edge_trafficllm_vllm/artifacts/edge-traffic-ms",
     )
     assert Path(command[1]).is_file()
     assert Path(command[1]) == WORKSPACE / "scripts/train_edge_adapter.py"
@@ -127,24 +127,24 @@ def test_build_modelscope_command_forwards_resume_from_checkpoint(tmp_path: Path
     monkeypatch.chdir(tmp_path)
     module = _reload_module("scripts.modelscope_train")
     command = module.build_modelscope_command(
-        prepared_dir="model/train/edge_trafficllm_vllm/data/local_small",
+        prepared_dir="training/train/edge_trafficllm_vllm/data/local_small",
         model_path="/models/qwen3.5-0.8b",
         stage1_adapter="artifacts/stage1",
-        output_dir="model/train/edge_trafficllm_vllm/artifacts/edge-traffic-ms",
-        resume_from_checkpoint="model/train/edge_trafficllm_vllm/artifacts/edge-traffic-ms/checkpoint-200",
+        output_dir="training/train/edge_trafficllm_vllm/artifacts/edge-traffic-ms",
+        resume_from_checkpoint="training/train/edge_trafficllm_vllm/artifacts/edge-traffic-ms/checkpoint-200",
     )
     assert "--resume-from-checkpoint" in command
-    assert command[-1] == "model/train/edge_trafficllm_vllm/artifacts/edge-traffic-ms/checkpoint-200"
+    assert command[-1] == "training/train/edge_trafficllm_vllm/artifacts/edge-traffic-ms/checkpoint-200"
 
 
 def test_build_modelscope_command_forwards_training_tuning_args(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     module = _reload_module("scripts.modelscope_train")
     command = module.build_modelscope_command(
-        prepared_dir="model/train/edge_trafficllm_vllm/data/local_small",
+        prepared_dir="training/train/edge_trafficllm_vllm/data/local_small",
         model_path="/models/qwen3.5-0.8b",
         stage1_adapter="artifacts/stage1",
-        output_dir="model/train/edge_trafficllm_vllm/artifacts/edge-traffic-ms",
+        output_dir="training/train/edge_trafficllm_vllm/artifacts/edge-traffic-ms",
         max_length=1024,
         max_steps=1000,
         num_train_epochs=1,
@@ -171,10 +171,10 @@ def test_build_modelscope_command_can_disable_eval(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     module = _reload_module("scripts.modelscope_train")
     command = module.build_modelscope_command(
-        prepared_dir="model/train/edge_trafficllm_vllm/data/local_small",
+        prepared_dir="training/train/edge_trafficllm_vllm/data/local_small",
         model_path="/models/qwen3.5-0.8b",
         stage1_adapter="artifacts/stage1",
-        output_dir="model/train/edge_trafficllm_vllm/artifacts/edge-traffic-ms",
+        output_dir="training/train/edge_trafficllm_vllm/artifacts/edge-traffic-ms",
         eval_steps=50,
         disable_eval=True,
     )

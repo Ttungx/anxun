@@ -9,7 +9,7 @@ import sys
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from model.train.edge_trafficllm_vllm.dataset_utils import (
+from training.train.edge_trafficllm_vllm.dataset_utils import (
     build_training_record,
     load_plan,
     load_records,

@@ -11,10 +11,10 @@ from urllib.parse import urlparse
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 LOCAL_ASSET_ROOT = REPO_ROOT.parent.parent if REPO_ROOT.parent.name == ".worktrees" else REPO_ROOT
-DEFAULT_DATASET_ROOT = (LOCAL_ASSET_ROOT / "model/train/TrafficLLM_Datasets").resolve()
-DEFAULT_BASE_MODEL_PATH = LOCAL_ASSET_ROOT / "model/train/qwen3.5-0.8b"
+DEFAULT_DATASET_ROOT = (LOCAL_ASSET_ROOT / "training/train/TrafficLLM_Datasets").resolve()
+DEFAULT_BASE_MODEL_PATH = LOCAL_ASSET_ROOT / "training/train/qwen3.5-0.8b"
 DEFAULT_STAGE1_ADAPTER_PATH = (
-    LOCAL_ASSET_ROOT / "model/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke"
+    LOCAL_ASSET_ROOT / "training/train/qwen3.5-0.8B-traffic_adapter/qwen3.5-traffic-instruction-smoke"
 )
 REQUIRED_PACKAGES = ("torch", "transformers", "peft", "datasets", "trl")
 

@@ -54,7 +54,7 @@
 将 Qwen3.5-0.8B HuggingFace 权重放到指定目录：
 
 ```
-model/qwen3.5-0.8b/
+training/qwen3.5-0.8b/
 ```
 
 ### 三步启动
