@@ -4,12 +4,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DOCKERIGNORE = ROOT / ".dockerignore"
 COMPOSE = ROOT / "docker-compose.yml"
-EDGE_DOCKERFILE = ROOT / "edge-agent" / "Dockerfile"
-CENTRAL_DOCKERFILE = ROOT / "central-agent" / "Dockerfile"
-CENTRAL_EDGE_DOCKERFILE = ROOT / "central-edge-model-service" / "Dockerfile"
-CENTRAL_EDGE_REQUIREMENTS = ROOT / "central-edge-model-service" / "requirements.txt"
-SVM_DOCKERFILE = ROOT / "svm-filter-service" / "Dockerfile"
-SVM_REQUIREMENTS = ROOT / "svm-filter-service" / "requirements.txt"
+EDGE_DOCKERFILE = ROOT / "services" / "edge-agent" / "Dockerfile"
+CENTRAL_DOCKERFILE = ROOT / "services" / "central-agent" / "Dockerfile"
+CENTRAL_EDGE_DOCKERFILE = ROOT / "services" / "central-edge-model-service" / "Dockerfile"
+CENTRAL_EDGE_REQUIREMENTS = ROOT / "services" / "central-edge-model-service" / "requirements.txt"
+SVM_DOCKERFILE = ROOT / "services" / "svm-filter-service" / "Dockerfile"
+SVM_REQUIREMENTS = ROOT / "services" / "svm-filter-service" / "requirements.txt"
 
 
 def _stripped_nonempty_lines(path: Path) -> set[str]:
@@ -61,17 +61,17 @@ def test_dockerignore_excludes_heavy_non_runtime_directories():
     assert "TrafficLLM-master" in lines
     assert ".venv" in lines
     assert ".git" in lines
-    assert "console/frontend/node_modules" in lines
+    assert "services/console/frontend/node_modules" in lines
     assert "training" in lines
 
 
 def test_compose_uses_narrow_build_contexts_for_service_images():
     lines = _stripped_nonempty_lines(COMPOSE)
 
-    assert "context: ./central-edge-model-service" in lines
-    assert "context: ./edge-agent" in lines
-    assert "context: ./central-agent" in lines
-    assert "context: ./svm-filter-service" in lines
+    assert "context: ./services/central-edge-model-service" in lines
+    assert "context: ./services/edge-agent" in lines
+    assert "context: ./services/central-agent" in lines
+    assert "context: ./services/svm-filter-service" in lines
     assert "context: ./llm-service" not in lines
 
 
@@ -91,7 +91,7 @@ def test_python_service_dockerfiles_enable_pip_cache_mounts():
         CENTRAL_EDGE_DOCKERFILE,
         EDGE_DOCKERFILE,
         CENTRAL_DOCKERFILE,
-        ROOT / "console" / "Dockerfile",
+        ROOT / "services" / "console" / "Dockerfile",
         SVM_DOCKERFILE,
     ]
 
@@ -103,7 +103,7 @@ def test_python_service_dockerfiles_enable_pip_cache_mounts():
 
 
 def test_console_frontend_dockerfile_uses_npm_cache_mount():
-    text = (ROOT / "console" / "Dockerfile").read_text(encoding="utf-8")
+    text = (ROOT / "services" / "console" / "Dockerfile").read_text(encoding="utf-8")
 
     assert "--mount=type=cache,target=/root/.npm" in text
     assert "npm install --legacy-peer-deps" in text
@@ -122,7 +122,7 @@ def test_svm_filter_service_requirements_cover_runtime_logger_dependency():
 
 
 def test_edge_agent_main_uses_package_relative_imports():
-    text = (ROOT / "edge-agent" / "app" / "main.py").read_text(encoding="utf-8")
+    text = (ROOT / "services" / "edge-agent" / "app" / "main.py").read_text(encoding="utf-8")
 
     assert "from .central_reporter import CentralReporter" in text
     assert "from .evidence_cache import EvidenceCache" in text
@@ -225,7 +225,7 @@ def test_central_edge_model_service_reserves_nvidia_gpu_for_vllm():
 
 
 def test_central_edge_model_service_start_script_supervises_both_processes():
-    text = (ROOT / "central-edge-model-service" / "start.sh").read_text(encoding="utf-8")
+    text = (ROOT / "services" / "central-edge-model-service" / "start.sh").read_text(encoding="utf-8")
 
     assert 'UVICORN_PID=$!' in text
     assert 'kill "${UVICORN_PID}"' in text
@@ -235,7 +235,7 @@ def test_central_edge_model_service_start_script_supervises_both_processes():
 def test_central_agent_keeps_external_llm_configuration():
     central_agent_lines = _compose_service_lines("central-agent")
     central_agent_env = _compose_service_environment("central-agent")
-    llm_client_text = (ROOT / "central-agent" / "app" / "llm_client.py").read_text(encoding="utf-8")
+    llm_client_text = (ROOT / "services" / "central-agent" / "app" / "llm_client.py").read_text(encoding="utf-8")
 
     assert "EXTERNAL_LLM_BASE_URL=${EXTERNAL_LLM_BASE_URL:-}" in central_agent_env
     assert "EXTERNAL_LLM_API_KEY=${EXTERNAL_LLM_API_KEY:-}" in central_agent_env

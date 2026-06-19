@@ -8,12 +8,12 @@ ENV PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple/ \
 WORKDIR /app
 
 # Install dependencies
-COPY console/backend/requirements.txt .
+COPY services/console/backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application code
-COPY console/backend/app/ ./app/
-COPY console/backend/tests/ ./tests/
+COPY services/console/backend/app/ ./app/
+COPY services/console/backend/tests/ ./tests/
 
 # Create directory for uploaded files
 RUN mkdir -p /app/uploads

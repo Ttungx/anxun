@@ -6,11 +6,11 @@ __pycache__/
 *.pyd
 .pytest_cache/
 .mypy_cache/
-console/frontend/node_modules
+services/console/frontend/node_modules
 TrafficLLM-master
 training
-edge-agent/uploads*
-edge-agent/uploads-edge2
-edge-agent/uploads-edge3
+services/edge-agent/uploads*
+services/edge-agent/uploads-edge2
+services/edge-agent/uploads-edge3
 data/test_traffic
 !data/test_traffic/demo_show

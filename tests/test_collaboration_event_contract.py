@@ -2,10 +2,10 @@
 
 Locks three things:
 
-1. The Python source of truth at ``central-agent/app/collaboration.py``
+1. The Python source of truth at ``services/central-agent/app/collaboration.py``
    stays consistent with the strings the live code already writes into
    ``case_timeline``, ``ReviewLoop`` actions, and review decisions.
-2. The TypeScript mirror at ``console/frontend/src/lib/collaboration.ts``
+2. The TypeScript mirror at ``services/console/frontend/src/lib/collaboration.ts``
    declares the exact same value sets, so the frontend cockpit cannot drift.
 3. Reserved entry types / action types added for upcoming stages stay
    declared in BOTH languages, even before any code emits them.
@@ -20,14 +20,14 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-PY_MODULE_PATH = ROOT / "central-agent" / "app" / "collaboration.py"
-TS_MODULE_PATH = ROOT / "console" / "frontend" / "src" / "lib" / "collaboration.ts"
+PY_MODULE_PATH = ROOT / "services" / "central-agent" / "app" / "collaboration.py"
+TS_MODULE_PATH = ROOT / "services" / "console" / "frontend" / "src" / "lib" / "collaboration.ts"
 
 CENTRAL_AGENT_SOURCES = [
-    ROOT / "central-agent" / "app" / "review_loop.py",
-    ROOT / "central-agent" / "app" / "storage.py",
-    ROOT / "central-agent" / "app" / "workflows" / "review_nodes.py",
-    ROOT / "central-agent" / "app" / "main.py",
+    ROOT / "services" / "central-agent" / "app" / "review_loop.py",
+    ROOT / "services" / "central-agent" / "app" / "storage.py",
+    ROOT / "services" / "central-agent" / "app" / "workflows" / "review_nodes.py",
+    ROOT / "services" / "central-agent" / "app" / "main.py",
 ]
 
 
@@ -95,13 +95,13 @@ def test_live_timeline_entry_types_match_emitted_literals():
             missing.append(value)
     assert not missing, (
         "These declared LIVE_TIMELINE_ENTRY_TYPES are not emitted anywhere in "
-        f"central-agent/app/*.py: {sorted(missing)}"
+        f"services/central-agent/app/*.py: {sorted(missing)}"
     )
 
 
 def test_live_action_types_match_emitted_literals():
     module = _load_collaboration_module()
-    review_loop = _read_text(ROOT / "central-agent" / "app" / "review_loop.py")
+    review_loop = _read_text(ROOT / "services" / "central-agent" / "app" / "review_loop.py")
     missing = [
         value
         for value in module.LIVE_ACTION_TYPES
@@ -115,7 +115,7 @@ def test_live_action_types_match_emitted_literals():
 
 def test_live_review_decisions_match_review_loop():
     module = _load_collaboration_module()
-    review_loop = _read_text(ROOT / "central-agent" / "app" / "review_loop.py")
+    review_loop = _read_text(ROOT / "services" / "central-agent" / "app" / "review_loop.py")
     for value in module.LIVE_REVIEW_DECISIONS:
         assert (
             f'"{value}"' in review_loop or f"'{value}'" in review_loop

@@ -9,9 +9,9 @@ services:
       - "8000"
       - --reload
     volumes:
-      - ./console/backend/app:/app/app
+      - ./services/console/backend/app:/app/app
       - ./data/test_traffic/demo_show:/app/demo-samples:ro
-      - ./console/backend/uploads:/app/uploads
+      - ./services/console/backend/uploads:/app/uploads
 
   edge-agent:
     command:
@@ -23,8 +23,8 @@ services:
       - "8002"
       - --reload
     volumes:
-      - ./edge-agent/app:/app/app
-      - ./edge-agent/uploads:/app/uploads
+      - ./services/edge-agent/app:/app/app
+      - ./services/edge-agent/uploads:/app/uploads
 
   central-agent:
     command:
@@ -36,7 +36,7 @@ services:
       - "8003"
       - --reload
     volumes:
-      - ./central-agent/app:/app/app
+      - ./services/central-agent/app:/app/app
       - central-agent-data:/app/data
 
   console-frontend-dev:
@@ -56,7 +56,7 @@ services:
     ports:
       - "5173:5173"
     volumes:
-      - ./console/frontend:/workspace
+      - ./services/console/frontend:/workspace
       - console-frontend-node_modules:/workspace/node_modules
       - console-frontend-npm-cache:/root/.npm
     depends_on:

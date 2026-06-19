@@ -20,12 +20,12 @@
 
 | 路径 | 作用 | 当前结论 |
 | --- | --- | --- |
-| `edge-agent/app/classification_contract.py` | 分类 JSON 契约与允许标签集合 | 这是线上输出真源 |
-| `edge-agent/app/classification_model_client.py` | 发送分类请求 | 已支持 `adapter_name or model_name` |
-| `edge-agent/app/main.py` | 分类接入点 | 已预留 `CLASSIFICATION_ADAPTER_NAME` |
-| `central-edge-model-service/app/config.py` | 模型服务配置 | 已支持 `ENABLE_ADAPTERS`、`DEFAULT_ADAPTER`、`DEFAULT_ADAPTER_PATH`、`VLLM_MAX_LORA_RANK` |
-| `central-edge-model-service/start.sh` | vLLM 启动脚本 | 已支持按环境变量开启 LoRA 与挂载默认 adapter |
-| `central-edge-model-service/app/main.py` | 请求转发逻辑 | 已支持在 adapter 模式下把默认请求指向 `DEFAULT_ADAPTER` |
+| `services/edge-agent/app/classification_contract.py` | 分类 JSON 契约与允许标签集合 | 这是线上输出真源 |
+| `services/edge-agent/app/classification_model_client.py` | 发送分类请求 | 已支持 `adapter_name or model_name` |
+| `services/edge-agent/app/main.py` | 分类接入点 | 已预留 `CLASSIFICATION_ADAPTER_NAME` |
+| `services/central-edge-model-service/app/config.py` | 模型服务配置 | 已支持 `ENABLE_ADAPTERS`、`DEFAULT_ADAPTER`、`DEFAULT_ADAPTER_PATH`、`VLLM_MAX_LORA_RANK` |
+| `services/central-edge-model-service/start.sh` | vLLM 启动脚本 | 已支持按环境变量开启 LoRA 与挂载默认 adapter |
+| `services/central-edge-model-service/app/main.py` | 请求转发逻辑 | 已支持在 adapter 模式下把默认请求指向 `DEFAULT_ADAPTER` |
 | `central-edge-model-service/README.md` | 服务说明 | 已需要按当前 adapter 接入方式理解，不应再按“v1 不加载 adapter”的旧认知执行 |
 | `docs/references/deployment.md` | 部署文档 | 应与当前 adapter 接入变量一起阅读 |
 
@@ -33,7 +33,7 @@
 
 ### 3.1 `edge-agent` 当前需要什么
 
-`edge-agent/app/classification_contract.py` 当前要求模型返回 JSON，核心字段是：
+`services/edge-agent/app/classification_contract.py` 当前要求模型返回 JSON，核心字段是：
 
 - `label`
 - `confidence`

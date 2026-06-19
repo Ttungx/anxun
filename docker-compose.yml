@@ -9,7 +9,7 @@ services:
   # ============================================================
   central-edge-model-service:
     build:
-      context: ./central-edge-model-service
+      context: ./services/central-edge-model-service
       dockerfile: Dockerfile
     image: tanwei-central-edge-model-service:latest
     container_name: tanwei-central-edge-model-service
@@ -55,14 +55,14 @@ services:
   # ============================================================
   svm-filter-service:
     build:
-      context: ./svm-filter-service
+      context: ./services/svm-filter-service
       dockerfile: Dockerfile
     image: tanwei-svm-filter-service:latest
     container_name: tanwei-svm-filter
     ports:
       - "8001:8001"
     volumes:
-      - ./svm-filter-service/models:/app/models:ro
+      - ./services/svm-filter-service/models:/app/models:ro
     environment:
       - SVM_MODEL_PATH=/app/models/svm_model.pkl
       - LOG_LEVEL=INFO
@@ -90,14 +90,14 @@ services:
   # ============================================================
   edge-agent:
     build:
-      context: ./edge-agent
+      context: ./services/edge-agent
       dockerfile: Dockerfile
     image: tanwei-edge-agent:latest
     container_name: tanwei-edge-agent
     ports:
       - "8002:8002"
     volumes:
-      - ./edge-agent/uploads:/app/uploads
+      - ./services/edge-agent/uploads:/app/uploads
     environment:
       - SVM_SERVICE_URL=http://svm-filter-service:8001
       - CLASSIFICATION_MODEL_BASE_URL=http://central-edge-model-service:8090
@@ -140,7 +140,7 @@ services:
   # ============================================================
   edge-agent-edge2:
     build:
-      context: ./edge-agent
+      context: ./services/edge-agent
       dockerfile: Dockerfile
     image: tanwei-edge-agent:latest
     container_name: tanwei-edge-agent-edge2
@@ -148,7 +148,7 @@ services:
     ports:
       - "8004:8002"
     volumes:
-      - ./edge-agent/uploads-edge2:/app/uploads
+      - ./services/edge-agent/uploads-edge2:/app/uploads
     environment:
       - SVM_SERVICE_URL=http://svm-filter-service:8001
       - CLASSIFICATION_MODEL_BASE_URL=http://central-edge-model-service:8090
@@ -191,7 +191,7 @@ services:
   # ============================================================
   edge-agent-edge3:
     build:
-      context: ./edge-agent
+      context: ./services/edge-agent
       dockerfile: Dockerfile
     image: tanwei-edge-agent:latest
     container_name: tanwei-edge-agent-edge3
@@ -199,7 +199,7 @@ services:
     ports:
       - "8005:8002"
     volumes:
-      - ./edge-agent/uploads-edge3:/app/uploads
+      - ./services/edge-agent/uploads-edge3:/app/uploads
     environment:
       - SVM_SERVICE_URL=http://svm-filter-service:8001
       - CLASSIFICATION_MODEL_BASE_URL=http://central-edge-model-service:8090
@@ -243,7 +243,7 @@ services:
   console:
     build:
       context: .
-      dockerfile: console/Dockerfile
+      dockerfile: services/console/Dockerfile
     image: tanwei-console:latest
     container_name: tanwei-console
     ports:
@@ -280,7 +280,7 @@ services:
   # ============================================================
   central-agent:
     build:
-      context: ./central-agent
+      context: ./services/central-agent
       dockerfile: Dockerfile
     image: tanwei-central-agent:latest
     container_name: tanwei-central-agent

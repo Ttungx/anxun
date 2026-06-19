@@ -2,12 +2,12 @@ FROM node:20-alpine AS frontend-builder
 
 WORKDIR /app/frontend
 
-COPY console/frontend/package.json console/frontend/package-lock.json console/frontend/.npmrc ./
+COPY services/console/frontend/package.json services/console/frontend/package-lock.json services/console/frontend/.npmrc ./
 
 RUN --mount=type=cache,target=/root/.npm \
     npm install --legacy-peer-deps
 
-COPY console/frontend/ ./
+COPY services/console/frontend/ ./
 
 RUN npm run build || npx vite build
 
@@ -27,11 +27,11 @@ RUN sed -i 's|http://deb.debian.org/debian|http://mirrors.aliyun.com/debian|g; s
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY console/backend/requirements.txt ./
+COPY services/console/backend/requirements.txt ./
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install --prefer-binary -r requirements.txt
 
-COPY console/backend/app/ ./app/
+COPY services/console/backend/app/ ./app/
 COPY data/test_traffic/demo_show/ ./demo-samples/
 COPY --from=frontend-builder /app/frontend/dist ./static
 

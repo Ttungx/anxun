@@ -11,7 +11,7 @@ import sys
 import httpx
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-EDGE_AGENT_ROOT = REPO_ROOT / "edge-agent"
+EDGE_AGENT_ROOT = REPO_ROOT / "services" / "edge-agent"
 for path in (REPO_ROOT, EDGE_AGENT_ROOT):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))

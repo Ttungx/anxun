@@ -23,7 +23,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-CENTRAL_AGENT_DIR = ROOT / "central-agent"
+CENTRAL_AGENT_DIR = ROOT / "services" / "central-agent"
 COLLABORATION_PATH = CENTRAL_AGENT_DIR / "app" / "collaboration.py"
 
 

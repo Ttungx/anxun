@@ -25,7 +25,7 @@ docs/
 | 改架构或跨服务 | `design-docs/architecture.md` |
 | 改 API 契约 | `references/api_specs.md` |
 | 改部署和容器 | `references/deployment.md` |
-| SVM 特征工程 | `svm-filter-service/feature_extractor.py` |
+| SVM 特征工程 | `services/svm-filter-service/feature_extractor.py` |
 
 ## 规则
 

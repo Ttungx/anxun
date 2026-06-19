@@ -57,10 +57,10 @@
 
 运行时契约真源来自：
 
-- `edge-agent/app/classification_contract.py`
-- `edge-agent/app/traffic_tokenizer.py`
-- `edge-agent/app/classification_guardrails.py`
-- `central-edge-model-service/app/main.py`
+- `services/edge-agent/app/classification_contract.py`
+- `services/edge-agent/app/traffic_tokenizer.py`
+- `services/edge-agent/app/classification_guardrails.py`
+- `services/central-edge-model-service/app/main.py`
 
 ## 3. 本地放行门 Checklist
 

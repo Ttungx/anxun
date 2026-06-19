@@ -7,7 +7,7 @@ from pathlib import Path
 CENTRAL_DIR = Path(__file__).resolve().parents[1]
 EDGE_DIR = CENTRAL_DIR.parents[0] / "edge-agent"
 CENTRAL_APP_DIR = CENTRAL_DIR / "app"
-DOCS_DIR = CENTRAL_DIR.parents[0] / "docs"
+DOCS_DIR = CENTRAL_DIR.parents[1] / "docs"
 LOADED_PACKAGE_ALIASES: set[str] = set()
 
 

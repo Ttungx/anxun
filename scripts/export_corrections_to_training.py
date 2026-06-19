@@ -8,14 +8,14 @@ from typing import Any
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-CENTRAL_AGENT_DIR = REPO_ROOT / "central-agent"
+CENTRAL_AGENT_DIR = REPO_ROOT / "services" / "central-agent"
 if str(CENTRAL_AGENT_DIR) not in sys.path:
     sys.path.insert(0, str(CENTRAL_AGENT_DIR))
 
 from app.storage import ReportStore
 
 
-DEFAULT_DB_PATH = REPO_ROOT / "central-agent" / "data" / "central-agent.db"
+DEFAULT_DB_PATH = REPO_ROOT / "services" / "central-agent" / "data" / "central-agent.db"
 DEFAULT_OUTPUT_DIR = REPO_ROOT / "training" / "train" / "edge_trafficllm_vllm" / "data" / "human_corrections"
 
 

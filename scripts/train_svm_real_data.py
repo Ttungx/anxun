@@ -21,7 +21,7 @@ from sklearn.svm import LinearSVC
 warnings.filterwarnings("ignore")
 
 DATASET_DIR = Path("/root/anxun/data/test_traffic/clone/USTC-TFC2016")
-OUTPUT_PATH = Path("/root/anxun/svm-filter-service/models/svm_model.pkl")
+OUTPUT_PATH = Path("/root/anxun/services/svm-filter-service/models/svm_model.pkl")
 
 FEATURE_NAMES = [
     "avg_packet_len", "std_packet_len", "avg_ip_len", "std_ip_len",

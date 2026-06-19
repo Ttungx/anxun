@@ -85,7 +85,7 @@ central-agent ──► edge-agent   (按需回拉 context，下发 investigatio
 | 包数量 | ≤ 前 10 个包 |
 | Token 长度 | ≤ 690 |
 
-32 维特征向量定义见 `svm-filter-service/feature_extractor.py`（统一真源），涵盖基础统计(0-7)、协议类型(8-11)、TCP 行为(12-19)、时间(20-23)、端口(24-27)、地址(28-31)。
+32 维特征向量定义见 `services/svm-filter-service/feature_extractor.py`（统一真源），涵盖基础统计(0-7)、协议类型(8-11)、TCP 行为(12-19)、时间(20-23)、端口(24-27)、地址(28-31)。
 
 ## 8. 服务状态
 

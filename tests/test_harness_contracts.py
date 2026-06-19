@@ -63,17 +63,17 @@ class TestForbiddenDependencies:
         )
 
     def test_edge_agent_no_forbidden_imports(self):
-        edge_dir = ROOT / "edge-agent" / "app"
+        edge_dir = ROOT / "services" / "edge-agent" / "app"
         sources = _read_python_sources(edge_dir)
         self._check_imports(sources, "edge-agent/app")
 
     def test_console_backend_no_forbidden_imports(self):
-        console_dir = ROOT / "console" / "backend" / "app"
+        console_dir = ROOT / "services" / "console" / "backend" / "app"
         sources = _read_python_sources(console_dir)
         self._check_imports(sources, "console/backend/app")
 
     def test_svm_filter_no_forbidden_imports(self):
-        svm_dir = ROOT / "svm-filter-service" / "app"
+        svm_dir = ROOT / "services" / "svm-filter-service" / "app"
         if not svm_dir.exists():
             pytest.skip("svm-filter-service/app not found")
         sources = _read_python_sources(svm_dir)
@@ -86,7 +86,7 @@ class TestArchitectureBoundaries:
     """console must not bypass edge-agent to call svm/model-service directly."""
 
     def test_console_does_not_import_svm_or_model_service(self):
-        console_dir = ROOT / "console" / "backend" / "app"
+        console_dir = ROOT / "services" / "console" / "backend" / "app"
         sources = _read_python_sources(console_dir)
         violations: list[str] = []
         for py_file, content in sources:
@@ -102,7 +102,7 @@ class TestArchitectureBoundaries:
     def test_edge_agent_uses_svm_client_module(self):
         """edge-agent should delegate SVM calls through svm_client.py, not
         create ad-hoc httpx clients."""
-        main_py = ROOT / "edge-agent" / "app" / "main.py"
+        main_py = ROOT / "services" / "edge-agent" / "app" / "main.py"
         content = main_py.read_text(encoding="utf-8")
         # The call_svm_service function should delegate to svm_client
         assert "svm_client" in content or "_svm_classify" in content, (
@@ -116,14 +116,14 @@ class TestFeatureConsistency:
     """Train and inference feature extractors must share the same source."""
 
     def test_feature_extractor_exists(self):
-        extractor = ROOT / "svm-filter-service" / "feature_extractor.py"
+        extractor = ROOT / "services" / "svm-filter-service" / "feature_extractor.py"
         assert extractor.exists(), (
             "svm-filter-service/feature_extractor.py must exist as the "
             "single source of truth for 32-dim features"
         )
 
     def test_feature_names_in_extractor(self):
-        extractor = ROOT / "svm-filter-service" / "feature_extractor.py"
+        extractor = ROOT / "services" / "svm-filter-service" / "feature_extractor.py"
         content = extractor.read_text(encoding="utf-8")
         assert "FEATURE_NAMES" in content
         assert "N_FEATURES" in content
@@ -133,7 +133,7 @@ class TestFeatureConsistency:
     def test_svm_service_imports_unified_names(self):
         """svm-filter-service/app/main.py should import FEATURE_NAMES from
         the unified extractor, not define its own copy."""
-        main_py = ROOT / "svm-filter-service" / "app" / "main.py"
+        main_py = ROOT / "services" / "svm-filter-service" / "app" / "main.py"
         content = main_py.read_text(encoding="utf-8")
         assert "from feature_extractor import" in content, (
             "svm-filter-service main.py should import from feature_extractor, "
@@ -147,7 +147,7 @@ class TestConfidenceSemantics:
     """Verify get_confidence preserves sign (P0 fix regression guard)."""
 
     def test_confidence_uses_signed_sigmoid(self):
-        main_py = ROOT / "svm-filter-service" / "app" / "main.py"
+        main_py = ROOT / "services" / "svm-filter-service" / "app" / "main.py"
         content = main_py.read_text(encoding="utf-8")
         # The buggy version used abs(decision_value); the fixed version
         # must NOT contain abs in the confidence function.
@@ -167,14 +167,14 @@ class TestModelHealth:
     """Verify the trained model meets minimum quality standards."""
 
     def test_metadata_exists(self):
-        meta_path = ROOT / "svm-filter-service" / "models" / "saved" / "metadata.json"
+        meta_path = ROOT / "services" / "svm-filter-service" / "models" / "saved" / "metadata.json"
         assert meta_path.exists(), (
             "metadata.json not found — train with: python "
             "svm-filter-service/models/train_svm.py"
         )
 
     def test_model_meets_quality_bar(self):
-        meta_path = ROOT / "svm-filter-service" / "models" / "saved" / "metadata.json"
+        meta_path = ROOT / "services" / "svm-filter-service" / "models" / "saved" / "metadata.json"
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
 
         accuracy = meta.get("accuracy", 0)
@@ -194,7 +194,7 @@ class TestModelHealth:
         )
 
     def test_model_uses_unified_extractor(self):
-        meta_path = ROOT / "svm-filter-service" / "models" / "saved" / "metadata.json"
+        meta_path = ROOT / "services" / "svm-filter-service" / "models" / "saved" / "metadata.json"
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         note = meta.get("feature_extractor", "")
         assert "unified" in note.lower(), (

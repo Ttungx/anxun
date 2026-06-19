@@ -10,7 +10,7 @@ import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKSPACE = REPO_ROOT / "training/train/edge_trafficllm_vllm"
-EDGE_AGENT_DIR = REPO_ROOT / "edge-agent"
+EDGE_AGENT_DIR = REPO_ROOT / "services" / "edge-agent"
 EDGE_AGENT_APP_DIR = EDGE_AGENT_DIR / "app"
 for path in (REPO_ROOT, WORKSPACE, EDGE_AGENT_DIR, EDGE_AGENT_APP_DIR):
     if str(path) not in sys.path:

@@ -31,6 +31,6 @@
 ## Local run example
 
 ```bash
-docker build -t central-edge-model-service:latest -f central-edge-model-service/Dockerfile ./central-edge-model-service
+docker build -t central-edge-model-service:latest -f services/central-edge-model-service/Dockerfile ./central-edge-model-service
 docker run --rm -p 8090:8090 -v ./model:/models:ro central-edge-model-service:latest
 ```

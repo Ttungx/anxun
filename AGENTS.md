@@ -19,7 +19,7 @@ edge-agent ⇄ central-agent（仅结构化情报，禁止原始 pcap/payload �
 | 部署与运行 | `docs/references/deployment.md` |
 | 当前计划 | `docs/exec-plans/active-plan.md` |
 | 技术债 | `docs/exec-plans/tech-debt.md` |
-| SVM 训练与特征 | `svm-filter-service/feature_extractor.py`（代码即文档） |
+| SVM 训练与特征 | `services/svm-filter-service/feature_extractor.py`（代码即文档） |
 
 ## 核心约束
 

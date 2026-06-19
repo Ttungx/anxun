@@ -6,7 +6,7 @@ import tempfile
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-CENTRAL_AGENT_DIR = REPO_ROOT / "central-agent"
+CENTRAL_AGENT_DIR = REPO_ROOT / "services" / "central-agent"
 if str(CENTRAL_AGENT_DIR) not in sys.path:
     sys.path.insert(0, str(CENTRAL_AGENT_DIR))
 

@@ -63,9 +63,9 @@ data/tran_data
 
 # Uploaded files and test data
 agent-loop/uploads*/
-edge-agent/uploads*/
+services/edge-agent/uploads*/
 data/test_traffic/
-console/backend/uploads
+services/console/backend/uploads
 
 # ============================================================
 # Python

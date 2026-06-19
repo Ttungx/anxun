@@ -13,10 +13,10 @@ fi
 # stay at ${ROOT_DIR}/tests.
 PY_TEST_TARGETS=(
   ""                                # ROOT_DIR/tests
-  "central-agent"
-  "edge-agent"
-  "console/backend"
-  "central-edge-model-service"
+  "services/central-agent"
+  "services/edge-agent"
+  "services/console/backend"
+  "services/central-edge-model-service"
 )
 
 for target in "${PY_TEST_TARGETS[@]}"; do
@@ -32,5 +32,5 @@ for target in "${PY_TEST_TARGETS[@]}"; do
   ( cd "${target_dir}" && "${PYTHON_BIN}" -m pytest tests )
 done
 
-npm --prefix "${ROOT_DIR}/console/frontend" test -- --run
-npm --prefix "${ROOT_DIR}/console/frontend" run build
+npm --prefix "${ROOT_DIR}/services/console/frontend" test -- --run
+npm --prefix "${ROOT_DIR}/services/console/frontend" run build

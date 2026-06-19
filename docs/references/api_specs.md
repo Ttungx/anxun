@@ -158,7 +158,7 @@ central-agent -> edge-agent
 
 ### 2.2 central-agent 代理 API
 
-`console/backend/app/central_client.py` 会把 `central-agent` 的 Edge/Case/Correction 结果适配成前端消费的 view model。
+`services/console/backend/app/central_client.py` 会把 `central-agent` 的 Edge/Case/Correction 结果适配成前端消费的 view model。
 
 #### GET `/api/edges`
 
@@ -590,7 +590,7 @@ edge 接收 central 的调查动作。当前由 central 的 review / investigati
 
 ### 4.4 禁止字段
 
-任意层级均禁止出现以下字段或等价变体（与 `central-agent/app/security.py` 的校验保持一致）：
+任意层级均禁止出现以下字段或等价变体（与 `services/central-agent/app/security.py` 的校验保持一致）：
 
 - `pcap`
 - `payload`

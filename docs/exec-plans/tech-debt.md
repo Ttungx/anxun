@@ -18,7 +18,7 @@ type: project
 
 | ID | 标题 | 解决方式 |
 |------|------|----------|
-| TD-015 | SVM 训练/推理特征不一致导致异常召回率低 | 统一特征提取器 + RBF 重训，异常检测率从 63% 提升至 93%（见 latest report `svm-filter-service/models/saved/metadata.json`） |
+| TD-015 | SVM 训练/推理特征不一致导致异常召回率低 | 统一特征提取器 + RBF 重训，异常检测率从 63% 提升至 93%（见 latest report `services/svm-filter-service/models/saved/metadata.json`） |
 
 ---
 
