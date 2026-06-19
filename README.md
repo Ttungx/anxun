@@ -210,9 +210,9 @@ Response: { "threats": [...], "metrics": {...} }
 
 | Agent | 主要职责 |
 | --- | --- |
-| `edge-agent-engineer` | `edge-agent/` 编排、边缘情报生成、端云上报契约 |
-| `central-agent-engineer` | `central-agent/` 接收归档、单 Edge 分析、全网研判触发 |
-| `console-developer` | `console/` 管理员流、展示与触发交互 |
+| `edge-agent-engineer` | `services/edge-agent/` 编排、边缘情报生成、端云上报契约 |
+| `central-agent-engineer` | `services/central-agent/` 接收归档、单 Edge 分析、全网研判触发 |
+| `console-developer` | `services/console/` 管理员流、展示与触发交互 |
 | `docker-expert` | 容器编排与部署边界（涉及 central 外部 LLM 依赖时必需） |
 
 完整 roster 与统一范式见 `AGENTS.md`。
@@ -241,18 +241,27 @@ Response: { "threats": [...], "metrics": {...} }
 ├── docker-compose.yml          # 容器编排配置
 ├── README.md                   # 本文档
 │
+├── services/                   # 运行时微服务（每个服务自带 app/ + tests/）
+│   ├── edge-agent/             # 边缘智能体编排与情报生产
+│   ├── svm-filter-service/     # 边缘侧 SVM 过滤服务
+│   ├── central-edge-model-service/ # 共享 edge 分类模型服务
+│   ├── central-agent/          # 中心智能体归档与分析
+│   └── console/                # 统一控制台与管理员入口（backend + frontend）
+│
+├── training/                   # 训练资产（本地，大部分 gitignore）
+│   ├── train/                  # 训练流水线（edge_trafficllm_vllm、new_tun）
+│   ├── TrafficLLM/             # 外部数据集与预处理（外部依赖）
+│   └── adapter/                # LoRA adapter 权重
+│
+├── data/                       # 数据与训练集（demo 样本挂载源）
 ├── docs/                       # 文档目录
 │   ├── design-docs/            # 架构设计（含核心信仰与分词）
 │   ├── exec-plans/             # 执行计划与技术债
 │   └── references/             # API 规范与部署指南
 │
-├── central-edge-model-service/ # 共享 edge 分类模型服务
-├── svm-filter-service/         # 边缘侧 SVM 过滤服务
-├── edge-agent/                 # 边缘智能体编排与情报生产
-├── central-agent/              # 中心智能体归档与分析
-├── console/                    # 统一控制台与管理员入口
-├── model/                      # HuggingFace 权重与训练流水线（本地资产）
-└── data/                       # 数据与训练集
+├── archive/                    # 过程材料归档（PPT、demo story，待清理）
+├── scripts/                    # 测试与运维脚本（test.sh、dev-up.sh 等）
+└── tests/                      # 跨服务契约测试（harness 红线）
 ```
 
 ---
@@ -288,7 +297,7 @@ docker-compose up --build -d
 | `central-agent` | 完成 | 归档、案件 review loop、纠错事实库、central-to-edge action dispatch 已可用 |
 | `console` | 完成 | 统一控制台，含案件、纠错与端云协作可视化 |
 | `console` 协同态势 | 完成 | 默认协同态势、中心研判问答与 Workspace per-edge 样本分配已可用 |
-| `train/new_tun` | 增补中 | Qwen-3.5 LoRA 微调流水线 (Colab/ModelScope) |
+| `training/train/new_tun` | 增补中 | Qwen-3.5 LoRA 微调流水线 (Colab/ModelScope) |
 | 端云协作闭环 | 完成 | event package 上报 + case review + context retrieval + action dispatch 已全链路打通 |
 
 ---

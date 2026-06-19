@@ -5,12 +5,12 @@
 # docs
 .zread
 .superpowers
-docs/superpowers
+docs/archive
 docs/比赛文档
 docs/exec-plans/completed
 docs/demo
-slides
-demo_story
+archive/slides
+archive/demo_story
 
 # env
 .env
