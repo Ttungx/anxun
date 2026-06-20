@@ -392,11 +392,32 @@ async def _process_single_edge_detection(
     original_size: int,
 ) -> Dict[str, Any]:
     try:
+        # Surface the full pre-edge stage chain (packet_intake → flow_sketch →
+        # flow_reconstruction → svm_prefilter) so the console pipeline stays
+        # connected even while waiting for the edge-agent to take over.
+        _update_per_edge(task_id, edge_id, {
+            "status": "active",
+            "stage": "packet_intake",
+            "progress": 5,
+            "message": "接收样本并推进仿真态流式回放",
+        })
+        _aggregate_multi_edge_status(task_id)
+        await asyncio.sleep(0.3)
+
+        _update_per_edge(task_id, edge_id, {
+            "status": "active",
+            "stage": "flow_sketch",
+            "progress": 15,
+            "message": "归并轻量流统计，为粗筛建立工作单位",
+        })
+        _aggregate_multi_edge_status(task_id)
+        await asyncio.sleep(0.3)
+
         _update_per_edge(task_id, edge_id, {
             "status": "active",
             "stage": "flow_reconstruction",
-            "progress": 10,
-            "message": "正在提取五元组、重组流",
+            "progress": 25,
+            "message": "聚合报文时序与五元组上下文，形成可分析流",
         })
         _aggregate_multi_edge_status(task_id)
 
@@ -410,7 +431,7 @@ async def _process_single_edge_detection(
         _update_per_edge(task_id, edge_id, {
             "status": "active",
             "stage": "svm_prefilter",
-            "progress": 30,
+            "progress": 35,
             "message": "SVM 初筛丢弃正常流量",
         })
         _aggregate_multi_edge_status(task_id)
@@ -556,8 +577,14 @@ def _aggregate_multi_edge_status(task_id: str) -> None:
     elif any_active:
         tasks[task_id]["status"] = "active"
     # Propagate stage-level detail from the most progressed edge so the
-    # console can surface granular progress (stage_progress, stage_counters).
+    # console can surface granular progress (stage, stage_progress,
+    # stage_counters). Only while at least one edge is still active: once
+    # every edge reaches a terminal state the caller sets the final
+    # stage ("completed"/"failed") and we must not overwrite it with a
+    # per-edge intermediate stage.
     most_advanced = max(per.values(), key=lambda s: s.get("progress", 0), default={})
+    if any_active and "stage" in most_advanced:
+        tasks[task_id]["stage"] = most_advanced["stage"]
     if "stage_progress" in most_advanced:
         tasks[task_id]["stage_progress"] = most_advanced["stage_progress"]
     if "stage_counters" in most_advanced:
