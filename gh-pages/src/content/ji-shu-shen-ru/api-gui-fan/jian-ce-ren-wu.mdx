@@ -1,0 +1,60 @@
+---
+title: "本文档描述控制台后端提供的检测任务提交与状态查询接口，涵盖任务生命周期管理、边缘路由策略、轮询机制及错误恢复设计"
+---
+
+本文档描述控制台后端提供的检测任务提交与状态查询接口，涵盖任务生命周期管理、边缘路由策略、轮询机制及错误恢复设计。接口遵循 FastAPI 异步模型，通过 `BackgroundTasks` 实现非阻塞任务分发，并通过内存字典 `tasks` 维护运行时状态快照。
+
+## 核心接口契约
+
+控制台后端暴露两类核心端点：**检测任务提交**与**状态查询**。检测任务提交端点接收 PCAP 文件或选择内置演示样本，将其路由至指定边缘节点执行五阶段流水线检测；状态查询端点则允许客户端按 `task_id` 拉取实时进度、阶段计数及错误信息。
+
+### 任务提交端点
+
+`POST /api/detect/upload` 与 `POST /api/detect/demo` 构成检测任务的双入口。前者接受 multipart 文件上传，后者直接引用预置演示样本。两条路径最终均通过 `resolve_edge_targets` 函数确定目标边缘节点集合，支持单点投递或广播模式。
+
+关键参数包括：
+- `edge_id`：指定目标边缘节点标识符，默认为 `edge1`
+- `broadcast_enabled`：布尔标志，开启时将任务分发至 `target_edge_ids` 列表中的所有节点
+- `broadcast_edge_ids`：广播模式下的目标节点列表
+
+任务 ID 生成遵循 `YYYYMMDD-HHMMSS-&#123;uuid8&#125;` 格式，由 `generate_task_id()` 函数保证时间有序性与全局唯一性。文件上传场景下，原始 PCAP 文件被持久化至 `UPLOAD_DIR`（默认为 `/app/uploads`），并在任务记录中保留原始文件名与存储路径。
+
+### 状态查询端点
+
+`GET /api/tasks/&#123;task_id&#125;` 返回当前任务的完整状态视图，包括总体进度、当前阶段进度、各阶段计数器（如"待处理包数"、"已分类流数"）以及最后更新时间戳。对于多边缘广播任务，响应中 additionally 包含 `per_edge_progress` 字典，按边缘节点维度拆分进度指标。
+
+`GET /api/tasks` 提供活跃任务摘要列表，返回 `ActiveTaskSummary` 对象数组，包含任务 ID、状态、阶段、进度、文件名及可恢复性标记。客户端可通过轮询此列表实现任务看板更新。
+
+### 任务状态模型
+
+`TaskStatus` 模型定义了状态查询的完整 schema：
+- `status`：任务顶层状态，枚举值包括 `pending`、`processing`、`completed`、`failed`、`recovering`
+- `stage`：当前所处阶段，对应边缘五阶段流水线的 `classify`、`deep_analyze`、`correlate`、`report` 或 `central_review`
+- `progress`：总体完成百分比（0-100）
+- `stage_progress`：当前阶段内部进度百分比
+- `stage_counters`：阶段级指标字典，例如 `&#123;"packets_processed": 1024, "flows_classified": 256&#125;`
+- `per_edge_progress`：多边缘场景下的进度分布，键为边缘节点 ID，值为包含 `progress`、`stage`、`status` 的字典
+
+## 边缘路由与多节点策略
+
+边缘路由逻辑封装于 `edge_routing.py` 模块，通过 `resolve_edge_targets` 函数实现单播与广播决策。函数接收 `edge_id`、`broadcast_enabled` 及 `broadcast_edge_ids` 参数，返回目标边缘节点集合及路由模式标记。
+
+对于单播模式，系统通过 `EDGE_URL_MAP` 环境变量将逻辑边缘 ID 映射至实际 HTTP 端点。默认配置下，`edge1` 指向 `http://edge-agent:8002`。多节点部署场景中，`DISCOVERABLE_MULTI_EDGE_URLS` 字典预定义了 `edge2` 与 `edge3` 的地址映射（`http://edge-agent-edge2:8002` 与 `http://edge-agent-edge3:8002`），支持 Docker Compose 多实例联调。
+
+广播模式通过向所有目标边缘节点并行发送检测请求实现，各节点独立执行完整流水线并回传进度。控制台后端在 `per_edge_progress` 字段中聚合各节点进度，提供全局统一视图。
+
+## 轮询机制与超时控制
+
+状态查询接口设计为无状态轮询模式，由前端客户端控制查询频率。后端通过 `EDGE_AGENT_POLL_SOFT_LIMIT`（默认 120 秒）与 `EDGE_AGENT_POLL_HARD_LIMIT`（默认 600 秒）环境变量配置边缘节点响应超时阈值。
+
+任务状态更新通过 `update_task_status` 辅助函数集中管理，该函数同步修改内存中的 `tasks` 字典，并记录 `last_progress_at` 时间戳。当边缘节点响应超时或返回错误时，任务状态被标记为 `failed`，并携带 `message` 字段描述失败原因（如连接超时、HTTP 5xx 错误或无效响应格式）。
+
+对于长时间运行的任务，客户端可通过 `last_progress_at` 字段判断任务是否仍处于活跃更新状态。若该时间戳超过 `EDGE_AGENT_POLL_HARD_LIMIT`，前端可触发任务恢复流程，向用户提供"重新提交"或"继续等待"选项。
+
+## 错误处理与恢复策略
+
+接口采用分层错误处理机制。文件上传阶段，`UploadFile` 类型校验确保仅接受 PCAP/PCAPNG 格式，无效扩展名立即返回 422 响应。任务提交后，若边缘节点返回非 2xx 状态码，任务状态被置为 `failed`，错误详情存入 `message` 字段。
+
+`recoverable` 标记指示任务是否可恢复。该标记在任务创建时根据边缘节点健康状态动态设置：若目标边缘节点在最近心跳周期内可达，则标记为 `True`；否则标记为 `False`，提示用户需人工介入。恢复逻辑本身不属于本接口范畴，但状态查询响应中的 `recoverable` 字段为上层 UI 提供了决策依据。
+
+所有时间戳均采用 UTC 时区 ISO 8601 格式（如 `2025-06-12T13:36:00Z`），由 `utc_now_iso()` 辅助函数统一生成，确保跨时区一致性。

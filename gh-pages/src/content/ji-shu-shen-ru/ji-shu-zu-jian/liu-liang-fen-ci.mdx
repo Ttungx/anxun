@@ -1,0 +1,59 @@
+---
+title: "本模块是边缘检测五阶段流水线的核心前置预处理模块，核心解决两个问题：一是将二进制网络流量转换为轻量级、LLM可理解的结构化文本格式，二是通过双层截断机制控制输入规模，既保留足够的流量特征用于威胁检测，"
+---
+
+本模块是边缘检测五阶段流水线的核心前置预处理模块，核心解决两个问题：一是将二进制网络流量转换为轻量级、LLM可理解的结构化文本格式，二是通过双层截断机制控制输入规模，既保留足够的流量特征用于威胁检测，又避免超出LLM上下文窗口限制，适配边缘节点有限的计算资源。
+> 📎 参考：[traffic_tokenizer.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/traffic_tokenizer.py#L1-L28), [flow_processor.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/flow_processor.py#L1-L5)
+
+## 流量分词核心实现
+流量分词模块采用轻量级规则实现，不依赖PyTorch、Transformers等重型深度学习框架，完全基于文本预处理完成流量到Token序列的转换，适配边缘部署的资源约束。模块核心由`TrafficTokenizer`和`TrafficTextBuilder`两个类组成：
+- `TrafficTokenizer`负责提示词构建、Token估算、截断处理和LLM响应解析，其中提示词构建委托给`classification_contract`模块严格 enforcing JSON输出契约，保证下游解析的稳定性；响应解析后会返回包含`final_label`、`llm_confidence`、`parse_status`等稳定字段的标准化结果，适配下游护栏策略和报告生成逻辑。
+- `TrafficTextBuilder`负责将原始数据包的十六进制 raw 数据转换为文本格式，单流文本采用`<pck>`标签分隔多个包的格式，保证结构清晰。
+Token估算采用启发式规则：十六进制字符按2字符/Token计算，其他文本按4字符/Token计算，在精度和性能之间取得平衡。
+> 📎 参考：[traffic_tokenizer.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/traffic_tokenizer.py#L20-L200)
+
+## 双重截断机制详解
+双重截断是本模块的核心设计，两层截断分别从流量维度和模型输入维度控制输入规模，互不替代、互补生效：
+### 第一层截断：流重组阶段截断
+第一层截断在`FlowProcessor`的流重组过程中触发，基于网络流量的天然属性进行粗粒度截断，核心约束包括三个默认阈值：时间窗口上限60秒、单个流最大包数量10个、单包最大长度256字节。同时会先执行五元组归一化：将双向流（如客户端到服务器、服务器到客户端）按照“较小IP:Port组合前置”的规则归并到同一个会话，避免重复处理同一流。
+当流达到任意一个阈值时，流窗口会关闭，触发后续的可疑流检测流程，从源头控制单个流的规模，减少后续处理的无效数据量。
+> 📎 参考：[flow_processor.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/flow_processor.py#L121-L200)
+
+### 第二层截断：Token级截断
+第二层截断在提示词构建完成后、输入LLM之前触发，属于细粒度的模型输入适配截断。`TrafficTokenizer`默认的Token上限为690，首先通过启发式规则估算完整提示词的Token数量，若超过阈值则按比例截断数据部分，保留完整的指令模板，同时预留5%的余量避免估算误差导致超出限制。
+截断后会重新估算Token数量，保证最终输入的提示词符合LLM的上下文要求，避免推理失败或性能下降。
+> 📎 参考：[traffic_tokenizer.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/traffic_tokenizer.py#L30-L121)
+
+## 可疑流窗口化管理
+双重截断的触发和可疑流窗口管理器`SuspiciousWindowManager`紧密配合，该模块负责对已经被SVM过滤层标记为可疑的流进行生命周期管理，通过三个维度控制窗口关闭时机：包数量达到上限、流持续时间达到上限、空闲超时（默认时间内没有新包到达）。
+窗口关闭后会触发流数据的后续处理流程，既避免单个可疑流占用过长的处理时间，也为双重截断提供了触发节点，保证只有符合规模要求的流才会进入分词阶段。
+> 📎 参考：[windowing.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/windowing.py#L32-L120)
+
+## 完整工作流与协作关系
+整个流量分词与双重截断的完整处理链路如下，两层截断分别发生在流重组和Token化两个关键节点：
+```text
+flowchart LR
+    A[原始网络数据包] --> B[五元组提取与归一化]
+    B --> C[流重组与第一层截断]
+    C --> D{是否为可疑流?}
+    D -->|否| E[丢弃/归档]
+    D -->|是| F[可疑流窗口管理]
+    F --> G[流量分词与文本构建]
+    G --> H[第二层Token级截断]
+    H --> I[结构化LLM提示词]
+    I --> J[LLM分类推理]
+```
+> 流程图前提：该图展示了从原始流量接入到LLM输入的完整预处理链路，第一层截断发生在C节点（流重组阶段），第二层截断发生在H节点（Token化阶段），两层截断共同保证输入的特征完整性和模型兼容性。
+
+两层截断的对比关系如下：
+| 对比维度 | 第一层截断（流重组阶段） | 第二层截断（Token化阶段） |
+|---------|------------------------|--------------------------|
+| 截断依据 | 流量特征（时间、包数、包长） | LLM Token限制 |
+| 触发时机 | 流重组过程中，窗口关闭时 | 提示词构建完成后，输入LLM前 |
+| 默认阈值 | 时间60s、包数10个、单包256字节 | 690 Token |
+| 截断对象 | 原始网络流量数据 | 结构化文本提示词 |
+| 核心作用 | 控制单个流的规模，减少无效计算 | 保证输入符合LLM上下文要求 |
+
+> 📎 参考：[flow_processor.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/flow_processor.py#L121-L200), [traffic_tokenizer.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/traffic_tokenizer.py#L30-L121), [windowing.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/windowing.py#L32-L120)
+
+如需了解流量分词后的LLM推理服务实现，可参考[SVM 过滤与 LLM 推理服务](11-svm-guo-lv-yu-llm-tui-li-fu-wu)；如需了解整个边缘检测流水线的完整逻辑，可参考[边缘五阶段检测流水线](8-bian-yuan-wu-jie-duan-jian-ce-liu-shui-xian)。

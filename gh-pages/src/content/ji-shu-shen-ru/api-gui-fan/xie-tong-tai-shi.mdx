@@ -1,0 +1,87 @@
+---
+title: "本模块为安全运营中心提供**结构化态势研判**与**自然语言交互问答**能力，基于归档的边缘检测报告，结合外部大模型（LLM）推理生成多维度分析结论，支持单节点深度钻取与全网络关联研判两种分析范式"
+---
+
+本模块为安全运营中心提供**结构化态势研判**与**自然语言交互问答**能力，基于归档的边缘检测报告，结合外部大模型（LLM）推理生成多维度分析结论，支持单节点深度钻取与全网络关联研判两种分析范式。
+
+## 核心接口架构与数据流
+该模块基于 FastAPI 构建，包含 3 个核心端点，所有分析能力均依赖外部 LLM 服务与本地报告归档存储：
+```text
+flowchart LR
+    A[外部LLM服务] --> B[central-agent]
+    C[边缘节点上报报告] --> D[(SQLite归档存储)]
+    D --> B
+    B --> E[单边缘深度分析<br>/api/v1/edge/analyze]
+    B --> F[全网络态势分析<br>/api/v1/network/analyze]
+    B --> G[自然语言问答<br>/api/v1/chat]
+    H[运营人员/控制台] --> E & F & G
+```
+> 📎 参考：[main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L1-L50), [llm_client.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/llm_client.py)
+
+## 结构化分析接口
+结构化分析接口提供**参数化、可复现**的深度分析能力，分为单边缘分析与全网络关联分析两个端点，均返回标准化的 `AnalysisResponse` 结构。
+
+### 接口能力对比
+| 维度 | 单边缘分析 | 全网络态势分析 |
+|------|-----------|--------------|
+| 端点 | `POST /api/v1/edge/analyze` | `POST /api/v1/network/analyze` |
+| 分析范围 | 指定边缘节点的近期报告 | 全网络/指定边缘集合的报告 |
+| 默认问题模板 | 总结该边缘的最重要风险与响应优先级 | 跨边缘对比风险、识别关联并推荐全网响应优先级 |
+| 报告上限 | 默认 5 份（最大 50） | 每边缘默认 3 份（最大 20） |
+| 核心返回字段 | `edge_id`、`analyzed_report_count` | `edge_ids`、`edge_count`、`analyzed_report_count` |
+
+> 📎 参考：[main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L580-L662), [models.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/models.py#L226-L266)
+
+### 单边缘分析流程
+```text
+sequenceDiagram
+    participant C as 调用方
+    participant API as central-agent
+    participant Store as 报告存储
+    participant LLM as 外部LLM
+    C-API: 提交 EdgeAnalyzeRequest
+    API-Store: 拉取指定 edge_id 的近期报告
+    alt 无报告返回
+        API--C: 404 EDGE_REPORT_NOT_FOUND
+    end
+    API-API: 组装智能包（intel_bundle）
+    API-LLM: 发起 scope=edge 的分析请求
+    LLM--API: 返回结构化分析结果
+    API--C: 返回 AnalysisResponse
+```
+调用方可通过 `question` 字段自定义分析目标，通过 `instructions` 添加分析约束，系统会将最近拉取的原始报告作为上下文注入 LLM 提示词。Sources: [main.py](central-agent/app/main.py#L580-L625)
+
+### 全网络态势分析流程
+全网络分析默认拉取所有边缘节点的最新报告，若 `edge_ids` 字段传入指定列表，则仅分析目标节点集合。系统会将各边缘的报告按节点分组打包，提供给 LLM 进行跨节点关联研判，最终返回全网风险关联结论与响应优先级建议。Sources: [main.py](central-agent/app/main.py#L628-L662)
+
+## 自然语言问答接口
+问答接口提供**类对话式**的态势交互能力，支持运营人员通过自然语言提问获取分析结论，同时维护内存级的短期对话历史。
+
+### 接口定义
+- 端点：`POST /api/v1/chat`
+- 请求模型：`ChatRequest`
+  - `message`（必填）：用户提问内容
+  - `scope`（可选）：分析范围，`network`（默认）或 `edge`
+  - `edge_id`（可选）：当 `scope=edge` 时必填，指定目标边缘节点
+- 响应模型：`ChatResponse`
+  - `message_id`：消息唯一标识
+  - `reply`：LLM 生成的文本回复
+  - `analysis`：LLM 返回的结构化分析对象（可选）
+  - `timestamp`：响应时间戳
+
+> 📎 参考：[main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L103-L121), [main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L665-L722)
+
+### 问答逻辑与上下文处理
+问答接口根据 `scope` 参数动态拉取上下文报告：
+- 当 `scope=edge` 且传入 `edge_id` 时，拉取该边缘的最近 5 份报告，生成单节点态势摘要
+- 当 `scope=network` 或未传入 `edge_id` 时，拉取全网每个边缘的最近 5 份报告，生成全网态势摘要
+
+系统会自动将**最近 6 轮对话历史**与当前提问拼接为提示词，发送给 LLM 以支持多轮上下文问答，同时将对话历史限制在最多 50 轮，避免上下文溢出。返回的 `reply` 字段优先提取 LLM 返回结构化结果中的 `summary` 字段，若未返回结构化结果则使用默认兜底文本。Sources: [main.py](central-agent/app/main.py#L679-L715)
+
+## 公共依赖与约束
+所有分析类接口均依赖外部 LLM 服务的可用性，若 LLM 未配置，接口将返回 `503 EXTERNAL_LLM_NOT_CONFIGURED` 错误。分析接口拉取的报告数量存在上限约束，避免超出 LLM 上下文窗口限制。问答接口的对话历史存储在进程内存中，服务重启后会丢失。Sources: [main.py](central-agent/app/main.py#L667-L674), [models.py](central-agent/app/models.py#L231-L245)
+
+## 与周边模块的关联
+- 报告数据来源于边缘节点通过 `/api/v1/reports` 端点上报的检测结果，归档逻辑参考 [SQLite 存储与报告归档机制](21-sqlite-cun-chu-yu-bao-gao-gui-dang-ji-zhi)
+- 分析结果可用于生成案件线索，关联案件管理能力参考 [案件、边缘与关联分析接口](17-an-jian-bian-yuan-yu-guan-lian-fen-xi-jie-kou)
+- 控制台前端可通过这些接口实现态势问答交互，前端集成参考 [React 前端架构与状态管理](14-react-qian-duan-jia-gou-yu-zhuang-tai-guan-li)

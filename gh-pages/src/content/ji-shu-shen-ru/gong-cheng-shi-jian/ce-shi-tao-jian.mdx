@@ -1,0 +1,146 @@
+---
+title: "本页面系统阐述 anxun 项目如何通过分层测试套件与机械化的契约验证框架，将架构红线、API 契约与技术债务追踪转化为可执行的构建门禁"
+---
+
+本页面系统阐述 anxun 项目如何通过分层测试套件与机械化的契约验证框架，将架构红线、API 契约与技术债务追踪转化为可执行的构建门禁。内容聚焦于测试组织方式、核心契约类型及其在 CI 中的执行机制，不涉及具体业务逻辑的实现细节。
+
+## 架构总览与测试分层
+
+项目采用**分层隔离**的测试策略：每个服务在自有目录下维护单元/集成测试，同时在仓库根目录 `tests/` 中保留**跨服务契约测试**，用于验证服务间的接口一致性、架构边界与技术债务状态。
+
+```text
+graph TB
+    subgraph "跨服务契约层 (tests/)"
+        HC[Harness Contracts<br/>架构红线]
+        TC[Tech Debt Contract<br/>债务追踪]
+        CC[Collaboration Metadata<br/>前后端契约]
+        SC[Slimming Contracts<br/>容器瘦身]
+    end
+
+    subgraph "服务内部测试层"
+        CAT[central-agent/tests]
+        EAT[edge-agent/tests]
+        CES[s vm-filter-service/tests]
+        COT[console/backend/tests]
+    end
+
+    subgraph "被守护的源码"
+        CA[central-agent/app]
+        EA[edge-agent/app]
+        SVM[svm-filter-service]
+        CB[console/backend]
+    end
+
+    HC -->|验证| EA & CB & SVM
+    HC -->|禁止依赖| EA & CB & SVM
+    TC -->|验证文档债务| docs
+    CC -->|锁定模型字段| CA
+    CAT -->|服务逻辑| CA
+    EAT -->|服务逻辑| EA
+    CES -->|模型质量| SVM
+    COT -->|API 代理| CB
+
+    style HC fill:#f96,stroke:#333,stroke-width:2px
+    style TC fill:#f96,stroke:#333,stroke-width:2px
+    style CC fill:#f96,stroke:#333,stroke-width:2px
+```
+
+该分层设计确保**架构决策**（如禁止边缘节点加载 PyTorch）与**业务逻辑**（如案件状态流转）的测试关注点分离，使契约变更必须通过显式的测试修改，而非隐式破坏。
+
+> 📎 参考：[test_harness_contracts.py](https://github.com/Ttungx/tanwei/blob/main/tests/test_harness_contracts.py#L1-L81), [test_tech_debt_contract.py](https://github.com/Ttungx/tanwei/blob/main/tests/test_tech_debt_contract.py#L1-L22), [test_case_collaboration_metadata_contract.py](https://github.com/Ttungx/tanwei/blob/main/tests/test_case_collaboration_metadata_contract.py#L1-L46)
+
+## 核心契约类型与验证机制
+
+契约验证框架将架构原则转化为**可执行的断言**，主要覆盖五类红线：
+
+### 1. 禁止依赖契约（Forbidden Dependencies）
+
+edge-agent、console-backend 与 svm-filter-service 的 app 模块被明令禁止导入 `torch`、`tensorflow`、`transformers`、`pandas`。验证逻辑通过静态扫描源码中的 `import` 与 `from ... import` 语句实现，任何匹配即触发构建失败。
+
+| 模块 | 禁止导入的库 | 替代方案 |
+|------|-------------|---------|
+| edge-agent/app | torch, tensorflow, transformers, pandas | 通过 HTTP 调用 central-edge-model-service |
+| console/backend/app | torch, tensorflow, transformers, pandas | 同上 |
+| svm-filter-service/app | torch, tensorflow, transformers, pandas | 同上 |
+
+> 📎 参考：[test_harness_contracts.py](https://github.com/Ttungx/tanwei/blob/main/tests/test_harness_contracts.py#L26-L80)
+
+### 2. 架构边界契约（Architecture Boundaries）
+
+验证 console 后端**不得绕过** edge-agent 直接调用 svm-filter-service 或 model-service。检测方式包括：扫描 `SVM_SERVICE_URL` 的直接引用，以及验证 edge-agent 的 `main.py` 必须通过 `svm_client` 模块发起调用，禁止创建临时的 httpx 客户端。
+
+> 📎 参考：[test_harness_contracts.py](https://github.com/Ttungx/tanwei/blob/main/tests/test_harness_contracts.py#L83-L110)
+
+### 3. 特征一致性契约（Feature Consistency）
+
+确保 svm-filter-service 的训练流水线与推理服务共享**唯一的特征提取器**（`feature_extractor.py`）。测试强制要求：
+- `FEATURE_NAMES` 与 `N_FEATURES` 常量必须在提取器中定义；
+- `svm-filter-service/app/main.py` 必须从提取器导入，而非本地复制定义。
+
+该契约防止训练与推理阶段因特征维度或语义漂移导致模型失效。
+
+> 📎 参考：[test_harness_contracts.py](https://github.com/Ttungx/tanwei/blob/main/tests/test_harness_contracts.py#L113-L141)
+
+### 4. 置信度语义契约（Confidence Semantics）
+
+针对 P0 级回归bug（异常/正常方向反转）设置的守护测试。`get_confidence` 函数必须使用**带符号的 sigmoid**（`1/(1+exp(-decision_value))`），禁止使用 `abs()` 包裹决策值，否则会抹平异常与正常的置信度方向差异。
+
+> 📎 参考：[test_harness_contracts.py](https://github.com/Ttungx/tanwei/blob/main/tests/test_harness_contracts.py#L144-L161)
+
+### 5. 模型质量门禁（Model Artefact Health）
+
+在 `svm-filter-service/models/saved/metadata.json` 中强制最低质量指标，作为模型发布的硬门禁：
+
+| 指标 | 最低阈值 | 业务含义 |
+|------|---------|---------|
+| accuracy | ≥ 85% | 整体分类准确率 |
+| anomaly_detect_rate | ≥ 80% | 异常流量召回率，过低会导致威胁漏过滤 |
+| normal_filter_rate | ≥ 85% | 正常流量过滤率，过低会导致带宽节省不足 |
+
+> 📎 参考：[test_harness_contracts.py](https://github.com/Ttungx/tanwei/blob/main/tests/test_harness_contracts.py#L164-L200)
+
+## 前后端数据契约
+
+`test_case_collaboration_metadata_contract.py` 专门守护**控制台前端依赖的 Python 模型字段**。由于前端（React）渲染依赖 `CaseTimelineEntry`、`CaseActionRecord`、`CaseDetailResponse` 等 Pydantic 模型的字段名，任何字段重命名或删除都会静默破坏 UI 渲染。
+
+该测试通过**动态导入** central-agent 的 `app.models` 与 `app.collaboration` 模块，逐字段校验：
+
+- `CaseTimelineEntry` 必须包含 `agent_role`、`runtime`、`timeline_id`、`entry_type`、`payload`；
+- `CaseActionRecord` 必须包含完整的 action 状态机字段（`action_type`、`status`、`runtime`、`dispatched_at`、`ack_at`、`applied_at`、`expires_at` 等）；
+- `CaseDetailResponse` 必须暴露 `runtime`、`decision_trace`、`actions`、`timeline`、`review`；
+- 共享枚举 `AgentRole`、`TimelineEntryType`、`ActionType` 必须覆盖前端使用的所有字面量（如 `action_acknowledged`、`observation_adjusted`）。
+
+测试使用命名空间隔离机制（`_isolate_app_namespace` fixture），确保动态导入不会污染其他测试文件对 `app` 模块的解析路径。
+
+> 📎 参考：[test_case_collaboration_metadata_contract.py](https://github.com/Ttungx/tanwei/blob/main/tests/test_case_collaboration_metadata_contract.py#L30-L133)
+
+## 技术债务机械验证
+
+`test_tech_debt_contract.py` 将技术债务文档转化为构建门禁。它读取 `docs/exec-plans/tech-debt.md`，解析其中的"待处理债务"与"已解决债务"章节，强制要求指定债务项（如 TD-015）必须从待处理列表移除并出现在已解决列表中。
+
+这种机制确保技术债务的关闭**不是口头承诺**，而是通过可验证的文档变更与代码修复双重确认。当前验证的债务项 `TD-015` 要求技术债务报告必须包含 `latest report` 字样的最新文档引用。
+
+> 📎 参考：[test_tech_debt_contract.py](https://github.com/Ttungx/tanwei/blob/main/tests/test_tech_debt_contract.py#L1-L22)
+
+## 执行与集成方式
+
+契约测试使用 pytest 执行，可通过根目录的测试脚本统一调用：
+
+```bash
+# 执行全部契约测试
+pytest tests/test_harness_contracts.py tests/test_tech_debt_contract.py tests/test_case_collaboration_metadata_contract.py -v
+
+# 或通过项目脚本
+./scripts/test.sh
+```
+
+在 CI 流水线中，这些契约测试应安排在**单元测试之后、集成测试之前**，因为它们验证的是跨模块的静态契约与架构约束，执行成本低但破坏性高（失败会阻塞合并）。
+
+> 📎 参考：[test_harness_contracts.py](https://github.com/Ttungx/tanwei/blob/main/tests/test_harness_contracts.py), [test_tech_debt_contract.py](https://github.com/Ttungx/tanwei/blob/main/tests/test_tech_debt_contract.py), [test_case_collaboration_metadata_contract.py](https://github.com/Ttungx/tanwei/blob/main/tests/test_case_collaboration_metadata_contract.py)
+
+## 相关页面
+
+- [端云通信边界与契约约束](6-duan-yun-tong-xin-bie-jie-yu-qi-yue-yue-shu) — 了解 edge-agent 与 central-agent 间的接口契约设计
+- [技术债务追踪与执行计划](23-ji-zhu-zhai-wu-zhui-zong-yu-zhi-xing-ji-hua) — 查看 TD-015 等债务项的详细说明与关闭标准
+- [双层 Agent 循环架构](7-shuang-ceng-agent-xun-huan-jia-gou) — 理解为何边缘侧禁止加载重型 ML 库
+- [边缘五阶段检测流水线](8-bian-yuan-wu-jie-duan-jian-ce-liu-shui-xian) — 了解特征提取器在流水线中的具体作用

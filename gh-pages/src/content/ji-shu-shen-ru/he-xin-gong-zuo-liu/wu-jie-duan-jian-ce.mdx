@@ -1,0 +1,186 @@
+---
+title: "本文档详细阐述边缘侧（Edge Agent）的五阶段检测流水线架构，涵盖从原始流量采集到中心侧报告上报的完整处理链路"
+---
+
+本文档详细阐述边缘侧（Edge Agent）的五阶段检测流水线架构，涵盖从原始流量采集到中心侧报告上报的完整处理链路。该流水线是边缘智能检测系统的核心执行引擎，负责在资源受限的边缘节点上完成实时流量分析、威胁分类与取证报告生成。
+
+## 一、流水线总体架构
+
+边缘五阶段检测流水线采用线性串联与反馈回路相结合的处理模式，五个核心阶段依次为：**流量窗口化 → 特征分词 → SVM 粗过滤 → LLM 深度分析 → 报告聚合上报**。该设计在保证低延迟的同时，通过分层过滤机制最大化边缘侧的计算效率。
+
+```text
+flowchart LR
+    A[原始流量 PCAP] --> B[阶段一<br/>窗口化 Windowing]
+    B --> C[阶段二<br/>分词 Tokenizer]
+    C --> D[阶段三<br/>SVM 过滤]
+    D -->|低置信度| E[阶段四<br/>LLM 深度分析]
+    D -->|高置信度| F[直接通过]
+    E --> G[阶段五<br/>报告聚合上报]
+    F --> G
+    G --> H[Central Agent]
+    
+    style A fill:#f9f,stroke:#333,stroke-width:2px
+    style H fill:#bbf,stroke:#333,stroke-width:2px
+    style D fill:#ff9,stroke:#333,stroke-width:2px
+    style E fill:#f96,stroke:#333,stroke-width:2px
+```
+
+**图1：边缘五阶段检测流水线总体架构**
+
+上述架构实现了**分层过滤**（SVM 前置过滤降低 LLM 调用成本）与**弹性扩容**（高置信度样本直接通过，低置信度样本进入深度分析）的平衡。各阶段之间通过 `Incident` 与 `FlowSketch` 等核心数据结构进行状态传递，确保流水线可观测性与可调试性。
+
+> 📎 参考：[edge-agent/app/windowing.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/windowing.py), [edge-agent/app/traffic_tokenizer.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/traffic_tokenizer.py), [edge-agent/app/svm_client.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/svm_client.py), [edge-agent/app/flow_processor.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/flow_processor.py), [edge-agent/app/central_reporter.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/central_reporter.py)
+
+## 二、阶段一：流量窗口化（Windowing）
+
+窗口化模块将连续的网络流量切分为固定时间窗口或固定数据包数量的切片，为后续处理提供离散化输入。该阶段的核心职责包括时间对齐、流重组（Flow Reassembly）以及元数据提取。
+
+```text
+flowchart LR
+    A[PCAP 文件/实时接口] --> B[时间切片器]
+    B --> C[流跟踪器<br/>Flow Tracker]
+    C --> D[窗口元数据提取<br/>五元组/包数/字节数]
+    D --> E[FlowSketch 输出]
+    
+    style E fill:#9f9,stroke:#333,stroke-width:2px
+```
+
+**图2：流量窗口化处理流程**
+
+窗口化模块位于 `edge-agent/app/windowing.py`，其核心类 `Windower` 负责管理滑动窗口的创建与销毁。每个窗口输出一个 `FlowSketch` 对象，包含该窗口内的流量统计特征（如包到达间隔分布、方向性比例、协议头部特征等）。这种紧凑表示既保留了关键行为信息，又控制了后续 LLM 的输入长度。
+
+**关键设计决策**：采用**滑动窗口**而非固定分片，允许重叠区域以捕获跨边界的攻击模式（如慢速扫描）。窗口大小可通过 `observation_policy.py` 中的策略配置动态调整。
+
+> 📎 参考：[edge-agent/app/windowing.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/windowing.py), [edge-agent/app/observation_policy.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/observation_policy.py), [edge-agent/tests/test_windowing.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/tests/test_windowing.py)
+
+## 三、阶段二：流量分词（Traffic Tokenization）
+
+分词阶段将窗口化后的原始流量转换为模型可读的 token 序列。该阶段是连接底层网络数据与上层 AI 模型的语义桥梁，直接影响分类准确率。
+
+```text
+flowchart LR
+    A[FlowSketch<br/>原始特征] --> B[协议解析器]
+    B --> C[特征编码器]
+    C --> D[Token 映射]
+    D --> E[Tokenized Flow<br/>序列化输出]
+    
+    style E fill:#9f9,stroke:#333,stroke-width:2px
+```
+
+**图3：流量分词处理流程**
+
+分词模块实现于 `edge-agent/app/traffic_tokenizer.py`。其核心逻辑包括：
+- **协议特征提取**：从 FlowSketch 中解析 HTTP 方法、DNS 查询类型、TLS 握手特征等；
+- **数值归一化**：将包长度、时间间隔等连续特征映射为离散 token；
+- **序列构建**：按时间顺序组织 token，形成类自然语言的结构化表示，供 SVM 和 LLM 消费。
+
+该分词方案支持**双重截断机制**：对于超出模型上下文长度的长序列，采用头部保留 + 尾部采样策略，确保关键握手信息不丢失，同时控制推理成本。
+
+> 📎 参考：[edge-agent/app/traffic_tokenizer.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/traffic_tokenizer.py), [edge-agent/tests/test_traffic_tokenizer.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/tests/test_traffic_tokenizer.py)
+
+## 四、阶段三：SVM 粗过滤（SVM Filtering）
+
+SVM 过滤阶段作为第一道 AI 防线，利用训练好的支持向量机模型对分词后的流量进行快速二分类（正常/可疑）。该阶段的设计目标是**高召回率、低计算开销**。
+
+| 指标 | 目标值 | 说明 |
+|------|--------|------|
+| 召回率 | ≥ 95% | 尽可能不遗漏可疑流量 |
+| 单样本延迟 | < 10ms | 满足实时性要求 |
+| 误报率 | 可接受（由 LLM 阶段校正） | 允许一定误报，后续阶段修正 |
+
+SVM 服务部署在 `svm-filter-service` 中，边缘侧通过 `edge-agent/app/svm_client.py` 进行调用。该模块支持**批量推理**与**异步调用**两种模式，以适应不同的吞吐量需求。
+
+**分流逻辑**：SVM 输出置信度分数，高于阈值的样本被标记为"高置信度正常"并直接放行；低于阈值的样本进入下一阶段的 LLM 深度分析。这种**漏斗式**设计显著降低了 LLM 的调用次数与成本。
+
+> 📎 参考：[svm-filter-service/app/main.py](https://github.com/Ttungx/tanwei/blob/main/svm-filter-service/app/main.py), [edge-agent/app/svm_client.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/svm_client.py), [edge-agent/tests/test_model_client.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/tests/test_model_client.py)
+
+## 五、阶段四：LLM 深度分析（Deep Analysis）
+
+LLM 深度分析阶段是流水线的**智能核心**，负责对 SVM 过滤后的可疑流量进行细粒度威胁分类、攻击手法识别与合规性判断。
+
+```text
+flowchart TD
+    A[SVM 可疑样本] --> B[提示词工程<br/>Prompt Engineering]
+    B --> C[LLM 推理<br/>Qwen/Llama 等]
+    C --> D{分类结果}
+    D -->|恶意/违规| E[护栏策略检查<br/>Guardrail Policy]
+    D -->|正常| F[放行]
+    E --> G[生成取证报告]
+    G --> H[证据缓存<br/>Evidence Cache]
+    H --> I[进入报告阶段]
+    
+    style C fill:#f96,stroke:#333,stroke-width:2px
+    style E fill:#f66,stroke:#333,stroke-width:2px
+```
+
+**图4：LLM 深度分析与护栏检查流程**
+
+该阶段实现于 `edge-agent/app/flow_processor.py` 与 `edge-agent/app/classification_guardrails.py`。关键组件包括：
+
+- **分类契约（Classification Contract）**：定义 LLM 必须输出的标准化 JSON 结构，包含 `category`、`confidence`、`reasoning` 等字段，确保输出可解析且可审计；
+- **护栏策略（Guardrail Policy）**：在 LLM 输出后执行二次校验，防止模型幻觉导致的误判，同时确保分类结果符合监管合规要求；
+- **深度分析调度器（Deep Analysis Scheduler）**：管理 LLM 请求队列，实现背压（Backpressure）控制与超时重试机制，防止边缘节点因 LLM 延迟而阻塞。
+
+**上下文管理**：为控制 token 消耗，LLM 输入仅包含 FlowSketch 的压缩表示与最近的 N 个 packet payload 摘要，而非完整 payload。
+
+> 📎 参考：[edge-agent/app/flow_processor.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/flow_processor.py), [edge-agent/app/classification_guardrails.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/classification_guardrails.py), [edge-agent/app/classification_contract.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/classification_contract.py), [edge-agent/app/deep_analysis_scheduler.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/deep_analysis_scheduler.py), [edge-agent/app/evidence_cache.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/evidence_cache.py)
+
+## 六、阶段五：报告聚合上报（Aggregation & Reporting）
+
+报告阶段将 LLM 的分析结果与取证证据打包为结构化报告，并通过边缘-中心通信通道异步上报至 Central Agent。该阶段强调**可靠性**与**可追溯性**。
+
+```text
+flowchart LR
+    A[LLM 分析结果] --> B[报告映射器<br/>Report Mapper]
+    B --> C[证据包组装<br/>JSON/PDF]
+    C --> D[本地存储<br/>SQLite]
+    D --> E[中心报告器<br/>Central Reporter]
+    E --> F[上报队列<br/>可靠传输]
+    F --> G[Central Agent API]
+    
+    style G fill:#bbf,stroke:#333,stroke-width:2px
+```
+
+**图5：报告聚合与上报流程**
+
+核心实现模块：
+
+- **报告映射器（Report Mapper）**：`edge-agent/app/report_mapper.py`，负责将内部 `Incident` 对象转换为符合中心侧 schema 的 API 请求体；
+- **中心报告器（Central Reporter）**：`edge-agent/app/central_reporter.py`，实现与 Central Agent 的双向通信，支持失败重试、幂等提交与流量控制；
+- **事件聚合器（Incident Aggregator）**：`edge-agent/app/incident_aggregator.py`，在边缘侧本地对同一攻击链路上的多个事件进行关联聚合，减少上报噪音。
+
+**上报策略**：采用**异步非阻塞**方式，报告先写入本地 SQLite（见 [SQLite 存储与报告归档机制](21-sqlite-cun-chu-yu-bao-gao-gui-dang-ji-zhi)），再由后台线程批量或实时推送到中心。断网时支持离线缓存，网络恢复后自动续传。
+
+> 📎 参考：[edge-agent/app/central_reporter.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/central_reporter.py), [edge-agent/app/report_mapper.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/report_mapper.py), [edge-agent/app/incident_aggregator.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/incident_aggregator.py), [edge-agent/tests/test_pipeline_reporting.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/tests/test_pipeline_reporting.py)
+
+## 七、数据流与核心数据结构
+
+五阶段流水线通过以下核心数据结构串联：
+
+| 数据结构 | 所属阶段 | 关键字段 | 生命周期 |
+|----------|----------|----------|----------|
+| `FlowSketch` | 窗口化/分词 | `window_id`, `features`, `token_ids` | 单阶段内传递 |
+| `Incident` | LLM 分析 | `incident_id`, `category`, `confidence`, `evidence_refs` | 跨阶段传递 |
+| `ClassificationResult` | 护栏策略 | `category`, `is_compliant`, `guardrail_actions` | 阶段内校验 |
+| `EdgeReport` | 上报阶段 | `report_id`, `edge_node_id`, `incidents`, `timestamp` | 持久化 + 传输 |
+
+**数据流向**：原始流量经窗口化生成 `FlowSketch` → 分词转换为 token 序列 → SVM 过滤后标记可疑流量 → LLM 生成 `Incident` → 护栏策略校验 → 聚合器关联相关 incident → 最终打包为 `EdgeReport` 上报。
+
+> 📎 参考：[edge-agent/app/runtime_types.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/runtime_types.py), [edge-agent/app/flow_sketch_store.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/flow_sketch_store.py)
+
+## 八、容错与背压机制
+
+边缘计算环境资源受限且网络不稳定，流水线内置了多层容错机制：
+
+1. **LLM 超时降级**：若 LLM 响应超时，系统将样本标记为"待人工复核"并进入延迟队列，而非阻塞整个流水线；
+2. **SVM 降级模式**：若 SVM 服务不可用，流水线自动跳过过滤阶段，全部样本进入 LLM 分析（成本模式），或全部放行（性能模式），具体行为由 `observation_policy` 配置决定；
+3. **上报重试与幂等**：`CentralReporter` 使用基于 `report_id` 的幂等键，确保网络抖动导致的重复上报不会产生重复案件；
+4. **本地持久化**：所有中间状态与最终报告均持久化至本地 SQLite，支持边缘节点重启后的断点续传。
+
+> 📎 参考：[edge-agent/app/deep_analysis_scheduler.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/deep_analysis_scheduler.py), [edge-agent/app/central_reporter.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/central_reporter.py), [edge-agent/app/observation_policy.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/observation_policy.py)
+
+## 九、与中心侧系统的交互
+
+边缘五阶段流水线的最终输出通过 [端云通信边界与契约约束](6-duan-yun-tong-xin-bian-jie-yu-qi-yue-yue-shu) 中定义的契约，与 Central Agent 进行交互。上报的 `EdgeReport` 将触发中心侧的复核流程（见 [中心侧复核与调查闭环](9-zhong-xin-ce-fu-he-yu-diao-cha-bi-huan)），形成完整的检测-响应闭环。
+
+若需了解流水线中 LLM 推理服务的具体实现与部署方式，请参阅 [SVM 过滤与 LLM 推理服务](11-svm-guo-lu-yu-llm-tui-li-fu-wu)；若需深入理解护栏策略的设计原理，请参阅 [护栏策略与取证缓存机制](13-hu-lan-ce-lue-yu-qu-zheng-huan-cun-ji-zhi)。

@@ -1,0 +1,148 @@
+---
+title: "本页面深入解析 central-agent 的复核运行时双轨架构：同步风格的 Legacy ReviewLoop 与基于 LangGraph 的状态图工作流"
+---
+
+本页面深入解析 central-agent 的复核运行时双轨架构：同步风格的 Legacy ReviewLoop 与基于 LangGraph 的状态图工作流。两种运行时实现同一 `CaseReviewRuntime` 协议，通过环境变量实现零代码切换，为系统提供了从过程式到声明式工作流的渐进式演进路径。
+
+## 运行时抽象层
+
+复核运行时的核心抽象定义于 `CaseReviewRuntime` 协议，其唯一接口 `review_case(case_id: str) -> dict[str, Any]` 为上层提供了统一契约。运行时工厂通过 `CENTRAL_AGENT_REVIEW_RUNTIME` 环境变量在 `"legacy"` 与 `"langgraph"` 之间选择，默认值为 `"legacy"`。该设计遵循策略模式，使业务调用方完全解耦于具体实现。
+
+```text
+graph TB
+    subgraph "运行时选择层"
+        A[resolve_review_runtime_name] --> B{validate_review_runtime_name}
+        B -->|legacy| C[build_legacy_runtime]
+        B -->|langgraph| D[build_langgraph_runtime]
+    end
+    
+    subgraph "Legacy 运行时"
+        C --> E[ReviewLoop]
+        E --> E1[get_case]
+        E --> E2[list_case_events]
+        E --> E3[build_correlation_summary]
+        E --> E4[analyze_with_llm]
+        E --> E5[resolve_case]
+    end
+    
+    subgraph "LangGraph 运行时"
+        D --> F[LangGraphReviewRuntime]
+        F --> F1[AsyncSqliteSaver]
+        F --> F2[compile_review_workflow]
+        F2 --> G[StateGraph]
+        G --> G1[load_case_snapshot]
+        G --> G2[evaluate_context_need]
+        G --> G3[request_context]
+        G --> G4[review_with_llm]
+        G --> G5[persist_resolution]
+        G --> G6[dispatch_followup_action]
+        G --> G7[build_api_response]
+    end
+    
+    style A fill:#f9f,stroke:#333,stroke-width:2px
+    style E fill:#bbf,stroke:#333,stroke-width:2px
+    style F fill:#bfb,stroke:#333,stroke-width:2px
+```
+
+**运行时选择与构建流程**  
+> 📎 参考：[review_runtime.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/review_runtime.py#L15-L40)
+
+## Legacy 运行时：过程式复核闭环
+
+`ReviewLoop` 类实现了完整的复核业务逻辑，其 `review_case` 方法采用顺序控制流，包含四个核心阶段：
+
+1. **前置校验与上下文预评估**：从 `ReportStore` 加载案件与事件，构建关联摘要，检查边缘信号强度与取证缓存状态。若边缘标签属于低置信集合（`LOW_SIGNAL_LABELS = &#123;"unknown", "other", "uncertain", "unclassified"&#125;`）或证据稀疏，则触发上下文请求。
+
+2. **LLM 复核分析**：调用 `ExternalLLMClient.analyze` 传递案件、事件列表与关联摘要，获取结构化分析结果。`_normalize_case_analysis` 方法将 LLM 输出标准化为包含 `final_label`、`confidence`、`reason` 的字典。
+
+3. **状态持久化**：通过 `store.resolve_case` 写入最终标签与置信度，追加时间线条目。若决策为 `"correct"`，则调用 `build_correction_record` 生成纠错记录。
+
+4. **后续动作派发**：当置信度 ≥ `TRACK_ENTITY_CONFIDENCE_THRESHOLD`（0.9）且边缘支持跟进跟踪时，向边缘节点派发 `track_entity` 动作。
+
+Legacy 运行时的上下文请求存在幂等保护：`_context_request_is_pending` 方法通过时间线条目判断是否已有未完成的 `context_requested` 记录，避免重复请求。该方法兼容两种时间线排序模式（正序与逆序），并处理无时间戳条段的边界情况。
+
+> 📎 参考：[review_loop.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/review_loop.py#L1-L200), [review_loop.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/review_loop.py#L200-L494)
+
+## LangGraph 运行时：声明式状态图
+
+LangGraph 运行时将复核流程重构为有向图，通过 `StateGraph` 定义节点与边，利用 `AsyncSqliteSaver` 实现持久化检查点。每个节点为纯函数，接收并返回 `ReviewGraphState`（`TypedDict`），状态字段包括 `case_id`、`case_snapshot`、`events`、`correlation`、`primary_event`、`edge_label`、`retrieval_ready`、`context_pending`、`retrieved_context`、`llm_result`、`final_review`、`pending_edge_action`。
+
+```text
+graph LR
+    START --> load_case_snapshot
+    load_case_snapshot --> evaluate_context_need
+    evaluate_context_need -->|route_after_context_check| request_context
+    evaluate_context_need -->|route_after_context_check| review_with_llm
+    request_context --> build_api_response
+    review_with_llm --> persist_resolution
+    persist_resolution --> dispatch_followup_action
+    dispatch_followup_action --> build_api_response
+    build_api_response --> END
+```
+
+**LangGraph 工作流拓扑**  
+> 📎 参考：[review_graph.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/workflows/review_graph.py#L1-82)
+
+节点实现遵循单一职责原则：
+- `load_case_snapshot`：从 store 加载案件与事件，计算 `retrieval_ready` 与 `context_pending`
+- `evaluate_context_need`：复用 Legacy 的 `_should_request_context` 与 `_context_request_is_pending` 逻辑
+- `request_context`：异步调用边缘上下文接口，更新状态后直接构建 API 响应
+- `review_with_llm`：执行 LLM 分析，标准化结果
+- `persist_resolution`：写入案件 resolution 与 correction 记录
+- `dispatch_followup_action`：处理实体跟踪等后续动作
+- `build_api_response`：提取 `final_review` 字段返回
+
+条件路由函数 `route_after_context_check` 根据 `context_pending` 与 `retrieval_ready` 决定流向：若需请求上下文则进入 `request_context`，否则进入 `review_with_llm`。
+
+> 📎 参考：[review_nodes.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/workflows/review_nodes.py#L1-L200), [review_state.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/workflows/review_state.py#L1-20)
+
+## 关键架构差异
+
+| 维度 | Legacy (ReviewLoop) | LangGraph (StateGraph) |
+|------|---------------------|------------------------|
+| **控制流** | 同步过程式，显式 `if/return` | 声明式图，条件边路由 |
+| **状态管理** | 局部变量与方法参数 | `ReviewGraphState` TypedDict 传递 |
+| **持久化** | 仅业务数据写入 ReportStore | AsyncSqliteSaver 检查点 + ReportStore |
+| **可观测性** | 依赖 store 时间线 | 内置检查点支持状态回溯 |
+| **并发安全** | 单次请求内无共享状态 | `thread_id` 唯一化（`case-review:&#123;case_id&#125;:&#123;uuid&#125;`）避免检查点污染 |
+| **错误处理** | 直接 raise HTTPException | 节点异常向上传播，由调用方捕获 |
+| **扩展性** | 新增流程需修改方法体 | 新增节点与边，无需改动现有节点 |
+
+LangGraph 运行时特别强调 `thread_id` 的唯一性生成策略：每次 `review_case` 调用生成独立 UUID，确保同一案件的多次复核请求不会复用 stale 检查点状态。检查点数据库路径通过 `CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH` 配置，默认 `/app/data/central-agent-review-checkpoints.db`。
+
+> 📎 参考：[review_runtime.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/review_runtime.py#L42-103)
+
+## 共享业务逻辑复用
+
+两种运行时复用相同的业务规则实现，避免逻辑漂移：
+- 低信号标签集合 `LOW_SIGNAL_LABELS` 与证据稀疏检测 `_is_evidence_thin`
+- 上下文 pending 检测 `_context_request_is_pending`，兼容 Legacy store 接口与 LangGraph 节点调用
+- 纠错记录构建 `build_correction_record`
+- 实体跟踪置信度阈值 `TRACK_ENTITY_CONFIDENCE_THRESHOLD`
+
+LangGraph 节点通过 `_deps_runtime_name` 获取运行时名称，用于时间线元数据记录，确保审计追踪可区分执行来源。`_append_timeline` 与 `_record_action_dispatch` 辅助函数兼容 Legacy store 接口（不支持 `runtime` 参数）与增强版接口。
+
+> 📎 参考：[review_nodes.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/workflows/review_nodes.py#L1-L150), [review_loop.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/review_loop.py#L15-L50)
+
+## 配置与部署
+
+运行时选择通过环境变量控制，支持蓝绿部署与渐进式迁移：
+
+```bash
+# Legacy 运行时（默认）
+CENTRAL_AGENT_REVIEW_RUNTIME=legacy
+
+# LangGraph 运行时
+CENTRAL_AGENT_REVIEW_RUNTIME=langgraph
+CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH=/app/data/checkpoints.db
+```
+
+LangGraph 运行时依赖 `langgraph-checkpoint-sqlite` 异步组件，若导入失败则返回 503 状态码与 `REVIEW_RUNTIME_UNAVAILABLE` 错误码，实现优雅降级。测试套件通过 `test_review_graph.py` 与 `test_review_loop.py` 分别覆盖两种运行时的行为一致性，`test_review_runtime_metadata.py` 验证运行时元数据记录正确性。
+
+> 📎 参考：[review_runtime.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/review_runtime.py#L15-40), [tests/test_review_graph.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/tests/test_review_graph.py), [tests/test_review_loop.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/tests/test_review_loop.py), [tests/test_review_runtime_metadata.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/tests/test_review_runtime_metadata.py)
+
+## 演进路线与选型建议
+
+当前架构支持运行时热插拔，为技术演进提供安全网。对于新功能开发，建议优先在 LangGraph 运行时验证，因其声明式结构更利于流程可视化与状态调试；对于性能敏感或低延迟场景，Legacy 运行时的同步调用栈可能更具优势。两种运行时的业务逻辑一致性通过共享辅助函数与集成测试保障，长期目标是在功能对等后以 LangGraph 运行时作为默认值。
+
+如需了解复核流程在整体架构中的位置，请参阅[双层 Agent 循环架构](7-shuang-ceng-agent-xun-huan-jia-gou)；若需理解边缘节点如何触发复核，请参阅[边缘五阶段检测流水线](8-bian-yuan-wu-jie-duan-jian-ce-liu-shui-xian)。

@@ -1,0 +1,154 @@
+---
+title: "探微（Tanwei）是一个面向 **Console + Edge-Agent + Central-Agent** 协同架构的端云协同安全分析平台"
+---
+
+探微（Tanwei）是一个面向 **Console + Edge-Agent + Central-Agent** 协同架构的端云协同安全分析平台。本项目旨在通过边缘侧智能检测与中心侧深度研判的紧密配合，实现高效威胁感知的同时，将核心网上行带宽占用降低 70% 以上。平台采用"边缘闭环、中心研判"的双层 Agent 循环架构，在控制台统一 orchestrate 下，完成从流量捕获、五阶段检测到结构化情报上报、协同态势分析的全流程。
+
+## 系统架构概览
+
+探微平台由五大核心服务组成，通过 Docker Compose 编排运行：
+
+| 服务 | 技术栈 | 默认端口 | 职责 |
+|------|--------|----------|------|
+| `console` | React 18 + TypeScript + Vite + FastAPI | 3000 | 统一控制台，提供 Web 管理界面与 API 网关 |
+| `edge-agent` | FastAPI + scapy + numpy | 8002 | 边缘检测编排，执行五阶段检测流水线 |
+| `central-agent` | FastAPI + 外部 LLM API | 8003 | 中心侧归档、单 Edge 分析、全网综合研判 |
+| `svm-filter-service` | FastAPI + scikit-learn | 8001 | 边缘侧 SVM 二分类过滤，微秒级响应 |
+| `central-edge-model-service` | FastAPI + vLLM | 8090 | 共享 Edge 分类模型服务，提供 LLM 推理能力 |
+
+系统遵循严格的通信边界约束：`console` 不能绕过 `edge-agent` 直接调用模型服务；`edge-agent` 与 `central-agent` 之间仅传输结构化情报，绝不携带原始 pcap、payload 或完整十六进制包。这一设计从架构层面保障了带宽效率与数据最小化原则。
+
+> 📎 参考：[README.md](https://github.com/Ttungx/tanwei/blob/main/README.md#L1-L120)
+
+## 端云协同架构图
+
+```text
+graph TB
+    subgraph "控制平面"
+        console[Console<br/>React + FastAPI<br/>:3000]
+    end
+    
+    subgraph "边缘平面"
+        edge[Edge-Agent<br/>FastAPI + scapy<br/>:8002]
+        svm[SVM-Filter-Service<br/>scikit-learn<br/>:8001]
+        model[Central-Edge-Model-Service<br/>vLLM<br/>:8090]
+    end
+    
+    subgraph "中心平面"
+        central[Central-Agent<br/>FastAPI + LLM<br/>:8003]
+    end
+    
+    console -->|"下发检测任务"| edge
+    console -->|"查询/研判指令"| central
+    
+    edge -->|"五元组流重组"| edge
+    edge -->|"SVM 初筛请求"| svm
+    edge -->|"LLM 推理请求"| model
+    edge -.->|"结构化情报上报"| central
+    
+    central -.->|"回拉 context / 下发动作"| edge
+    
+    style console fill:#4A90D9,color:#fff
+    style edge fill:#7B68EE,color:#fff
+    style central fill:#50C878,color:#fff
+    style svm fill:#FF9500,color:#fff
+    style model fill:#FF9500,color:#fff
+```
+
+**架构核心约束**：
+- `console` 是唯一入口，所有任务下发与结果查询必须经过控制台
+- `edge-agent` 在本地完成完整检测闭环，中心侧仅接收结构化结果
+- `central-agent` 可按需回拉边缘侧上下文，下发 `increase_observation` 或 `track_entity` 等调查动作
+- 边缘检测失败或中心上报失败均不阻断本地闭环，状态通过 `meta.central_reporting` 字段持久化
+
+> 📎 参考：[README.md](https://github.com/Ttungx/tanwei/blob/main/README.md#L80-L120)
+
+## 边缘五阶段检测流水线
+
+边缘侧检测采用五阶段流水线设计，在保证检测精度的同时实现极低延迟：
+
+| 阶段 | 名称 | 技术实现 | 延迟指标 |
+|------|------|----------|----------|
+| 1 | 流重组 | 基于五元组的双向流重组 | 亚毫秒级 |
+| 2 | 双重截断 | 时间窗口 ≤60s，包数量 ≤10 | 即时 |
+| 3 | SVM 初筛 | 微秒级二分类，过滤正常流量 | 微秒级 |
+| 4 | 跨模态分词 | 内置轻量分词与提示词拼装，Token ≤690 | 毫秒级 |
+| 5 | LLM 推理 | Qwen3.5-0.8B 定性标签生成 | 百毫秒级 |
+
+**带宽压降核心机制**：边缘侧仅将最终的结构化情报（威胁类型、置信度、关键证据摘要、时间戳等）上报至中心，原始流量数据、完整 payload 与十六进制转储始终保留在边缘本地。经实测，该机制使核心网上行带宽占用降低超过 70%。
+
+> 📎 参考：[README.md](https://github.com/Ttungx/tanwei/blob/main/README.md#L100-L130)
+
+## 核心价值与设计哲学
+
+### 1. 端云协同，各司其职
+
+边缘侧承担实时检测与快速响应职责，中心侧聚焦长期趋势分析、跨边缘关联研判与人工调查闭环。这种分层设计既保证了边缘的低延迟优势，又利用了中心的全局视野与算力弹性。
+
+### 2. 带宽效率优先
+
+通过"只传情报，不传证据"的通信契约，平台在复杂网络环境中显著降低对核心网上行带宽的依赖。对于分支机构众多、上行链路受限的场景，这一特性具有直接的部署价值。
+
+### 3. 可扩展的双层 Agent 循环
+
+边缘侧 Agent 与中心侧 Agent 形成双层循环：边缘 Agent 执行本地检测闭环，中心 Agent 通过回拉上下文与下发动作参与调查。这种设计支持从单 Edge 分析到全网协同态势的无缝扩展。
+
+### 4. 开发与部署的工程化保障
+
+项目提供完整的 Docker Compose 编排、开发模式热更新配置、多 Edge 联调 Profile 以及详细的 API 契约文档，确保从原型验证到生产部署的平滑过渡。
+
+## 项目目录结构
+
+```text
+anxun/
+├── central-agent/          # 中心侧 Agent 服务
+│   ├── app/
+│   │   ├── main.py         # FastAPI 入口
+│   │   ├── llm_client.py   # LLM 调用封装
+│   │   ├── review_loop.py  # 复核循环逻辑
+│   │   └── workflows/      # 工作流定义
+│   └── tests/              # 单元测试
+├── edge-agent/             # 边缘侧 Agent 服务
+│   ├── app/
+│   │   ├── main.py         # FastAPI 入口
+│   │   ├── flow_processor.py # 流处理核心
+│   │   ├── classification_*.py # 分类与护栏
+│   │   └── svm_client.py   # SVM 客户端
+│   └── tests/              # 单元测试
+├── central-edge-model-service/ # 共享模型服务
+├── svm-filter-service/     # SVM 过滤服务
+├── console/                # 统一控制台
+│   ├── backend/            # FastAPI 后端
+│   └── frontend/           # React 前端
+├── docs/                   # 文档中心
+│   ├── design-docs/
+│   │   └── architecture.md # 架构设计真源
+│   └── references/
+│       ├── api_specs.md    # API 规范
+│       └── deployment.md   # 部署文档
+├── docker-compose.yml      # 生产编排
+├── docker-compose.dev.yml  # 开发热更新
+└── scripts/                # 运维脚本
+```
+
+> 📎 参考：[README.md](https://github.com/Ttungx/tanwei/blob/main/README.md#L1-L50), [docs/README.md](https://github.com/Ttungx/tanwei/blob/main/docs/README.md#L1-L36)
+
+## 下一步阅读建议
+
+根据您的技术背景与当前目标，推荐以下阅读路径：
+
+**若您需要快速启动项目**：
+→ 阅读 [环境准备与一键启动](2-huan-jing-zhun-bei-yu-jian-qi-dong) 了解前置依赖与 Docker 编排细节
+→ 阅读 [开发模式与热更新配置](3-kai-fa-mo-shi-yu-re-geng-xin-pei-zhi) 掌握本地开发工作流
+
+**若您需要理解系统架构**：
+→ 阅读 [三层平面与逻辑拓扑](5-san-ceng-ping-mian-yu-luo-ji-tuo-bu) 深入了解控制平面、边缘平面与中心平面的设计 rationale
+→ 阅读 [端云通信边界与契约约束](6-duan-yun-tong-xin-bian-jie-yu-qi-yue-yue-shu) 理解流量分词与带宽压降的技术实现
+
+**若您需要深入核心工作流**：
+→ 阅读 [边缘五阶段检测流水线](8-bian-yuan-wu-jie-duan-jian-ce-liu-shui-xian) 掌握从 pcap 上传到情报产出的完整路径
+→ 阅读 [中心侧复核与调查闭环](9-zhong-xin-ce-fu-he-yu-diao-cha-bi-huan) 了解中心侧的复核流程与动作下发机制
+
+**若您需要了解技术组件**：
+→ 阅读 [流量分词与双重截断机制](10-liu-liang-fen-ci-yu-shuang-zhong-jie-duan-ji-zhi) 理解边缘侧流量预处理细节
+→ 阅读 [SVM 过滤与 LLM 推理服务](11-svm-guo-lu-yu-llm-tui-li-fu-wu) 了解模型服务的部署与调用方式

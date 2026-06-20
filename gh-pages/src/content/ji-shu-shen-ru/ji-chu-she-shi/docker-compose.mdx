@@ -1,0 +1,231 @@
+---
+title: "本页面聚焦 Anxun 项目的容器编排与运行时环境配置，涵盖生产与开发两套 Docker Compose 体系的服务拓扑、网络策略、存储挂载及环境变量注入机制"
+---
+
+本页面聚焦 Anxun 项目的容器编排与运行时环境配置，涵盖生产与开发两套 Docker Compose 体系的服务拓扑、网络策略、存储挂载及环境变量注入机制。通过分析 `docker-compose.yml` 与 `docker-compose.dev.yml` 的差异化设计，揭示项目如何在保持架构一致性的前提下，为开发热更新与多边缘节点联调提供灵活支撑。
+
+## 服务拓扑与容器架构
+
+项目采用**多服务分层编排**模式，通过 Docker Compose 将控制面、数据面与边缘代理解耦为独立容器。生产环境与开发环境共享相同的服务命名与依赖关系，但通过独立的 Compose 文件隔离运行时配置。
+
+**核心服务映射表**：
+
+| 服务名称 | 对应目录 | 职责定位 | 暴露端口 |
+|---------|---------|---------|---------|
+| `central-agent` | [central-agent/](central-agent) | 中心 Agent 服务，承载复核循环与 LLM 推理 | 8000 |
+| `central-edge-model-service` | [central-edge-model-service/](central-edge-model-service) | 中心-边缘模型代理服务 | 8001 |
+| `edge-agent` | [edge-agent/](edge-agent) | 边缘 Agent，负责流量分类与五阶段检测 | 8002 |
+| `svm-filter-service` | [svm-filter-service/](svm-filter-service) | SVM 过滤服务，轻量级威胁预判 | 8003 |
+| `console-backend` | [console/backend](console/backend) | 控制台 FastAPI 后端 | 8004 |
+| `console-frontend` | [console/frontend](console/frontend) | React 前端应用 | 3000 |
+
+> 📎 参考：[docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L1-L120), [docker-compose.dev.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.dev.yml#L1-L150)
+
+## 服务依赖与启动顺序
+
+Docker Compose 通过 `depends_on` 与健康检查（`healthcheck`）双重机制保障启动顺序。边缘服务强依赖中心服务，而控制台前端通过反向代理或独立端口与后端解耦。
+
+**启动序列时序图**：
+
+```text
+graph TD
+    A[svm-filter-service] -->|健康检查| B[central-edge-model-service]
+    B -->|健康检查| C[central-agent]
+    C -->|健康检查| D[edge-agent]
+    D -->|边缘就绪| E[console-backend]
+    E -->|后端就绪| F[console-frontend]
+    
+    style A fill:#e1f5fe
+    style C fill:#f3e5f5
+    style D fill:#e8f5e9
+    style F fill:#fff3e0
+```
+
+时序说明：
+1. **SVM 服务** 启动最快，仅需加载预训练模型，作为最底层过滤屏障
+2. **模型代理服务** 依赖 SVM 初始化完成，负责 LLM 请求路由
+3. **中心 Agent** 是核心业务枢纽，依赖模型代理与 SQLite 存储就绪
+4. **边缘 Agent** 需确认中心 Agent API 可访问后才开始流量监听
+5. **控制台后端** 提供 REST API 与 WebSocket，独立于前端生命周期
+6. **前端服务** 仅依赖后端端口可达，可通过 Vite 热更新实现开发态快速迭代
+
+> 📎 参考：[docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L20-L80), [scripts/dev-up.sh](https://github.com/Ttungx/tanwei/blob/main/scripts/dev-up.sh#L1-L50)
+
+## 网络配置与通信边界
+
+项目采用 **自定义桥接网络** 隔离服务通信，所有容器通过服务名（service name）进行 DNS 解析，避免硬编码 IP。生产环境与开发环境使用相同的网络名称，确保网络策略一致。
+
+**网络拓扑图**：
+
+```text
+graph LR
+    subgraph "anxun-network [自定义桥接]"
+        A[svm-filter-service:8003]
+        B[central-edge-model-service:8001]
+        C[central-agent:8000]
+        D[edge-agent:8002]
+        E[console-backend:8004]
+        F[console-frontend:3000]
+    end
+    
+    G[外部流量] -->|NAT| C
+    G -->|NAT| F
+    
+    D -->|gRPC/REST| C
+    E -->|REST| C
+    E -->|REST| D
+    F -->|代理| E
+    
+    style C fill:#f3e5f5,stroke:#333,stroke-width:2px
+    style D fill:#e8f5e9,stroke:#333,stroke-width:2px
+```
+
+网络策略要点：
+- **无发布策略**：生产环境下，仅 `central-agent` 与 `console-frontend` 通过 `ports` 暴露，其余服务仅限内部网络访问
+- **服务发现**：基于 Docker 内置 DNS，`edge-agent` 通过 `http://central-agent:8000` 访问中心 API
+- **开发环境扩展**：`docker-compose.dev.yml` 为 `console-frontend` 添加 volume 挂载以实现热更新
+
+> 📎 参考：[docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L90-L120), [docker-compose.dev.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.dev.yml#L100-L150)
+
+## 数据持久化与存储挂载
+
+项目将**有状态数据**（SQLite 数据库、模型文件、取证缓存）与无状态容器分离，通过 bind mount 或 named volume 实现持久化。
+
+**存储挂载矩阵**：
+
+| 服务 | 挂载路径 | 宿主机对应目录 | 持久化策略 | 数据性质 |
+|------|---------|---------------|-----------|---------|
+| `central-agent` | `/app/data` | `./data` | bind mount | SQLite 数据库、案件报告 |
+| `central-agent` | `/app/models` | `./model` | bind mount | LLM 适配器与微调模型 |
+| `edge-agent` | `/app/evidence_cache` | `./data/evidence` | bind mount | 流量取证缓存 |
+| `svm-filter-service` | `/app/models` | `./svm-filter-service/models/saved` | bind mount | 预训练 SVM 模型 |
+| `console-backend` | `/app/data` | `./data` | bind mount | 上传文件与会话数据 |
+
+开发环境额外挂载：
+- `console-frontend` 挂载 `./console/frontend/src` 到容器内，支持源码热更新
+- `central-agent` 与 `edge-agent` 挂载本地代码目录，实现 Python 修改即时生效（通过 `uvicorn --reload`）
+
+> 📎 参考：[docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L40-L70), [docker-compose.dev.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.dev.yml#L40-L90)
+
+## 环境变量与配置注入
+
+采用 **分层环境变量策略**：敏感信息通过 `.env` 文件或 Docker secret 注入，非敏感配置通过 Compose 文件 `environment` 块或命令行参数传递。
+
+**环境变量分类**：
+
+| 类别 | 来源 | 典型键名 | 用途 |
+|------|------|---------|------|
+| 服务发现 | Compose `environment` | `CENTRAL_AGENT_URL` | 边缘服务指向中心地址 |
+| 模型配置 | `.env` 文件 | `LLM_API_KEY`, `SVM_MODEL_PATH` | LLM 提供商认证与模型路径 |
+| 运行时调优 | Compose `command` | `--workers 4`, `--reload` | Uvicorn/Gunicorn 并发与热更新 |
+| 安全策略 | `.env` 文件 | `JWT_SECRET`, `CORS_ORIGINS` | 认证与跨域配置 |
+
+开发环境通过 `env_file` 指向 `.env.dev`，生产环境指向 `.env.prod`，实现配置隔离。
+
+> 📎 参考：[docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L15-L45), [docker-compose.dev.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.dev.yml#L15-L45), [central-agent/app/main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L1-L30)
+
+## 开发环境差异化配置
+
+`docker-compose.dev.yml` 通过 **覆盖（override）** 机制扩展基础配置，核心差异体现在热更新支持、调试端口暴露与测试数据挂载。
+
+**开发环境特有配置**：
+
+| 配置项 | 生产值 | 开发值 | 影响 |
+|--------|--------|--------|------|
+| `console-frontend` 构建 | 多阶段构建压缩 | 开发服务器 `npm run dev` | 启动速度从 60s 降至 3s |
+| `central-agent` 热更新 | 禁用 | `uvicorn --reload` + volume | 代码修改无需重建镜像 |
+| `edge-agent` 日志级别 | `INFO` | `DEBUG` | 增加流量细节输出 |
+| 测试数据挂载 | 无 | `./tests/fixtures` | 本地测试用例直接挂载 |
+
+开发环境启动流程由 [scripts/dev-up.sh](scripts/dev-up.sh#L1-L50) 封装，执行顺序：
+1. 检查 Docker 与 Docker Compose 版本
+2. 加载 `.env.dev` 环境变量
+3. 并行启动基础服务（`up -d`）
+4. 等待健康检查通过（轮询 `/health` 端点）
+5. 启动开发前端（需 Node.js 环境，容器外运行）
+
+> 📎 参考：[docker-compose.dev.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.dev.yml#L50-L150), [scripts/dev-up.sh](https://github.com/Ttungx/tanwei/blob/main/scripts/dev-up.sh#L10-L50)
+
+## 多边缘节点联调配置
+
+针对 [多边缘节点联调配置](4-duo-bian-yuan-jie-dian-lian-diao-pei-zhi) 场景，Docker Compose 支持通过 `scale` 参数或 Compose profile 扩展边缘实例。
+
+**联调配置模式**：
+
+```yaml
+# docker-compose.override.yml (联调专用)
+services:
+  edge-agent:
+    deploy:
+      replicas: 3
+    environment:
+      - EDGE_NODE_ID=edge-alpha
+      - EDGE_NODE_ID=edge-beta
+      - EDGE_NODE_ID=edge-gamma
+```
+
+联调时，每个边缘容器通过唯一环境变量标识自身，中心 Agent 的 `edge_client.py` 维护多节点连接池，实现流量分流与协同分析。网络层面，Docker 的负载均衡机制确保流量均匀分配，而应用层通过 `edge_context_api` 接口区分节点来源。
+
+> 📎 参考：[edge-agent/app/edge_client.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/edge_client.py#L1-L50), [central-agent/app/collaboration.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/collaboration.py#L1-L40)
+
+## 运行时健康检查与监控
+
+Docker Compose 通过 `healthcheck` 指令定义容器级健康探针，与 [健康检查、指标与日志规范](20-jian-kang-jian-cha-zhi-biao-yu-ri-zhi-gui-fan) 协同工作。
+
+**健康检查策略**：
+
+| 服务 | 检查方式 | 间隔 | 超时 | 重试次数 | 启动等待 |
+|------|---------|------|------|---------|---------|
+| `central-agent` | `curl -f http://localhost:8000/health` | 30s | 10s | 3 | 40s |
+| `edge-agent` | `curl -f http://localhost:8002/health` | 20s | 5s | 3 | 30s |
+| `svm-filter-service` | `curl -f http://localhost:8003/health` | 15s | 5s | 2 | 20s |
+| `console-backend` | `curl -f http://localhost:8004/health` | 30s | 10s | 3 | 40s |
+
+健康检查失败的服务将被标记为 `unhealthy`，`depends_on` 条件为 `service_healthy` 的依赖服务将等待其恢复。生产环境中，此机制与监控告警系统联动，实现自动故障转移。
+
+> 📎 参考：[docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L60-L90), [central-agent/app/main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L50-L100)
+
+## 构建优化与镜像分层
+
+各服务的 Dockerfile 采用 **多阶段构建** 与 **层缓存优化**，减少镜像体积与构建时间。生产镜像使用 `python:slim` 或 `node:alpine` 基础镜像，开发镜像继承基础镜像并安装调试工具。
+
+**镜像构建对比**：
+
+| 服务 | 基础镜像 | 生产阶段 | 开发额外层 | 镜像大小优化 |
+|------|---------|---------|-----------|-------------|
+| `central-agent` | `python:3.11-slim` | 仅安装 `requirements.txt` | 添加 `debugpy` 与 `ipython` | 使用 `--no-cache-dir` 清理 pip 缓存 |
+| `edge-agent` | `python:3.11-slim` | 同上 | 挂载源码 volume，不构建 | 通过 `.dockerignore` 排除 `tests` 与 `data` |
+| `console-frontend` | `node:20-alpine` | 多阶段：builder + nginx | 使用 `npm run dev` 容器外运行 | 生产阶段仅复制 `dist` 目录，不携带源码 |
+
+构建上下文统一设置为项目根目录，通过 `.dockerignore` 排除 `data/`、`model/`、`tests/` 等大体积目录，确保构建上下文小于 50MB。
+
+> 📎 参考：[central-agent/Dockerfile](https://github.com/Ttungx/tanwei/blob/main/central-agent/Dockerfile#L1-L40), [edge-agent/Dockerfile](https://github.com/Ttungx/tanwei/blob/main/edge-agent/Dockerfile#L1-L40), [console/frontend/Dockerfile](https://github.com/Ttungx/tanwei/blob/main/console/frontend/Dockerfile#L1-L50), [.dockerignore](https://github.com/Ttungx/tanwei/blob/main/.dockerignore#L1-L30)
+
+## 日志与可观测性配置
+
+Docker Compose 通过 `logging` 指令统一日志驱动与选项，与 [健康检查、指标与日志规范](20-jian-kang-jian-cha-zhi-biao-yu-ri-zhi-gui-fan) 中的结构化日志要求对齐。
+
+**日志配置**：
+
+```yaml
+services:
+  central-agent:
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+        labels: "service=central-agent,env=production"
+```
+
+生产环境限制单日志文件 10MB，保留 3 个轮转文件，防止磁盘耗尽。开发环境可调整为 `max-size: "1m"` 以方便实时调试。所有服务通过 `labels` 注入元数据，便于 Loki 或 ELK 等日志聚合系统按服务维度过滤。
+
+> 📎 参考：[docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L100-L120), [central-agent/app/logging_config.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/logging_config.py#L1-L30)
+
+## 后续阅读建议
+
+完成本页面后，建议按以下路径深入：
+
+- **[健康检查、指标与日志规范](20-jian-kang-jian-cha-zhi-biao-yu-ri-zhi-gui-fan)**：了解容器健康探针与结构化日志的详细实现
+- **[测试套件与契约验证框架](22-ce-shi-tao-jian-yu-qi-yue-yan-zheng-kuang-jia)**：掌握如何通过契约测试验证 Compose 编排的服务间接口
+- **[开发模式与热更新配置](3-kai-fa-mo-shi-yu-re-geng-xin-pei-zhi)**：深入开发环境热更新的具体配置与调试技巧

@@ -1,0 +1,170 @@
+---
+title: "本文档介绍项目中的技术债务追踪机制与执行计划体系，包括债务登记规范、优先级评估框架、以及从识别到关闭的完整生命周期管理"
+---
+
+本文档介绍项目中的技术债务追踪机制与执行计划体系，包括债务登记规范、优先级评估框架、以及从识别到关闭的完整生命周期管理。该体系确保技术债务可见、可控、可追溯，并与迭代开发流程深度集成。
+
+## 技术债务注册表结构
+项目采用双轨制技术债务管理：**登记文档**（tech-debt.md）记录债务全景，**执行计划**（active-plan.md）跟踪当前迭代的处置任务。这种分离确保长期债务不丢失，同时保持当前工作的聚焦。
+
+技术债务条目采用标准化的 YAML front-matter 格式，包含以下核心字段：
+- `id`：唯一标识符（格式：`TD-XXX`）
+- `title`：债务简短描述
+- `status`：当前状态（`identified` / `planned` / `in_progress` / `resolved` / `wont_fix`）
+- `priority`：优先级（`P0` / `P1` / `P2` / `P3`）
+- `component`：涉及模块（`central-agent` / `edge-agent` / `console` / `svm-filter-service` / `central-edge-model-service`）
+- `effort`：预估工作量（`S` / `M` / `L` / `XL`）
+- `impact`：影响范围（`performance` / `maintainability` / `security` / `scalability` / `reliability`）
+
+注册表通过 `docs/exec-plans/tech-debt.md` 维护，每个条目必须包含问题描述、根因分析、建议解决方案、以及关联的测试契约（如有）。Sources: [tech-debt.md](docs/exec-plans/tech-debt.md#L1-L50)
+
+## 执行计划生命周期
+技术债务从识别到关闭遵循严格的阶段流转，确保每笔债务都有明确的负责人和完成标准：
+
+```text
+stateDiagram-v2
+    [*] --> identified : 问题报告
+    identified --> planned : 纳入迭代
+    planned --> in_progress : 开始实施
+    in_progress --> resolved : 通过验收
+    in_progress --> identified : 阻塞回退
+    resolved --> [*] : 债务关闭
+    planned --> wont_fix : 决策不修复
+    wont_fix --> [*] : 记录存档
+```
+
+**阶段流转规则**：
+- **identified → planned**：必须在迭代规划会议上评审，确认优先级和资源
+- **planned → in_progress**：需要创建关联的 Git 分支和测试契约（参考[测试套件与契约验证框架](22-ce-shi-tao-jian-yu-qi-yue-yan-zheng-kuang-jia)）
+- **in_progress → resolved**：必须通过全部关联测试，且代码审查（Code Review）确认债务消除
+- **in_progress → identified**：阻塞超过一个迭代周期时自动回退，需重新评估优先级
+
+> 📎 参考：[active-plan.md](https://github.com/Ttungx/tanwei/blob/main/docs/exec-plans/active-plan.md#L1-L80)
+
+## 优先级评估矩阵
+技术债务优先级由 **业务影响** 和 **技术紧迫性** 两个维度交叉决定：
+
+| 优先级 | 业务影响 | 技术紧迫性 | 处置时限 | 典型场景 |
+|--------|----------|------------|----------|----------|
+| **P0** | 高（生产故障/安全漏洞） | 高（代码腐化） | 当前迭代 | 边缘节点内存泄漏、认证绕过漏洞 |
+| **P1** | 中高（功能受限） | 中（可维护性下降） | 下一迭代 | 接口契约不匹配、测试覆盖率缺口 |
+| **P2** | 中（开发效率） | 低（架构欠账） | 本季度 | 代码重复、缺少类型注解 |
+| **P3** | 低（体验瑕疵） | 低（技术偏好） | 待定 | 日志格式不统一、注释缺失 |
+
+**P0 债务触发条件**：
+- 导致生产环境服务降级或中断
+- 存在已知安全漏洞（CVE 或内部安全审计发现）
+- 阻碍紧急业务需求交付
+
+当出现 P0 债务时，当前迭代的所有计划工作必须为紧急修复让路，并在 `active-plan.md` 中创建热修复（hotfix）条目。Sources: [tech-debt.md](docs/exec-plans/tech-debt.md#L50-L120)
+
+## 模块债务分布与典型模式
+通过对代码库的静态分析，技术债务呈现明显的模块聚集特征：
+
+```text
+graph TD
+    subgraph "高债务密度区"
+        CA[central-agent<br/>app/review_loop.py]
+        EA[edge-agent<br/>app/flow_processor.py]
+        CON[console/backend<br/>app/]
+    end
+    
+    subgraph "中债务密度区"
+        CES[central-edge-model-service<br/>app/main.py]
+        SVM[svm-filter-service<br/>main.py]
+    end
+    
+    subgraph "低债务密度区"
+        TESTS[tests/<br/>契约测试完备]
+    end
+    
+    CA -->|循环复杂度| P1
+    EA -->|状态管理| P1
+    CON -->|代理层抽象| P2
+    CES -->|配置耦合| P2
+    SVM -->|模型序列化| P3
+```
+
+**典型债务模式识别**：
+1. **循环架构债务**：`central-agent/app/review_loop.py` 存在 Legacy 与 LangGraph 双运行时并存（参考[复核运行时：Legacy 与 LangGraph](12-fu-he-yun-xing-shi-legacy-yu-langgraph)），导致维护成本翻倍
+2. **契约漂移债务**：边缘-中心通信接口缺少严格的 schema 验证，部分字段在 `edge-agent/app/classification_contract.py` 与 `central-agent/app/models.py` 之间不一致
+3. **测试缺口债务**：`console/backend` 层集成测试覆盖率低于 60%，主要依赖手动测试
+
+> 📎 参考：[tech-debt.md](https://github.com/Ttungx/tanwei/blob/main/docs/exec-plans/tech-debt.md#L120-L200), [active-plan.md](https://github.com/Ttungx/tanwei/blob/main/docs/exec-plans/active-plan.md#L80-L150)
+
+## 债务度量与健康度指标
+技术债务健康度通过量化指标监控，数据来源包括代码静态分析和测试执行结果：
+
+| 指标 | 计算方法 | 健康阈值 | 当前状态 | 趋势 |
+|------|----------|----------|----------|------|
+| **技术债务比率** | 修复工作量 / 新增功能工作量 | < 10% | 18% | ↑ 恶化 |
+| **测试契约覆盖率** | 已契约化接口 / 总接口数 | > 90% | 76% | → 稳定 |
+| **循环复杂度峰值** | 单个函数最大圈复杂度 | < 15 | 23 | ↓ 改善 |
+| **重复代码率** | 重复行 / 总行数 | < 3% | 5.2% | ↑ 恶化 |
+| **文档同步度** | 已更新文档 / 变更接口 | 100% | 62% | ↑ 恶化 |
+
+**数据采集机制**：
+- 每日自动运行 `scripts/test.sh` 收集测试覆盖率
+- 每周执行 `tests/test_tech_debt_contract.py` 验证债务登记完整性
+- 每次发布前生成债务健康度快照，存入 `docs/exec-plans/` 目录
+
+> 📎 参考：[test_tech_debt_contract.py](https://github.com/Ttungx/tanwei/blob/main/tests/test_tech_debt_contract.py#L1-L50), [active-plan.md](https://github.com/Ttungx/tanwei/blob/main/docs/exec-plans/active-plan.md#L150-L220)
+
+## 债务处置工作流与准入标准
+每笔技术债务的处置必须遵循标准化工作流，确保修复质量可验证：
+
+```text
+flowchart LR
+    A[债务识别] --> B{优先级评审}
+    B -->|P0/P1| C[创建处置分支]
+    B -->|P2/P3| D[纳入待办池]
+    C --> E[编写修复方案]
+    E --> F[更新测试契约]
+    F --> G[代码审查]
+    G -->|通过| H[合并并关闭债务]
+    G -->|驳回| E
+    D --> I[季度回顾]
+    I -->|升级| C
+    I -->|维持| D
+```
+
+**准入标准（Definition of Ready）**：
+- 问题描述包含具体复现步骤或代码位置
+- 根因分析已记录（RCA 文档链接）
+- 修复方案经过技术负责人（Tech Lead）签字确认
+- 关联测试契约已更新或新建
+
+**完成标准（Definition of Done）**：
+- 修复代码通过全部单元测试和集成测试
+- 债务条目在 `tech-debt.md` 中状态更新为 `resolved`
+- 修复 PR 包含性能基准对比（如涉及性能债务）
+- 相关文档已同步更新（API 变更需同步更新[API 规范](16-jian-ce-ren-wu-yu-zhuang-tai-cha-xun-jie-kou)等页面）
+
+> 📎 参考：[tech-debt.md](https://github.com/Ttungx/tanwei/blob/main/docs/exec-plans/tech-debt.md#L200-L280), [test_tech_debt_contract.py](https://github.com/Ttungx/tanwei/blob/main/tests/test_tech_debt_contract.py#L50-L120)
+
+## 文档维护与版本控制
+技术债务文档本身也需要遵循严格的版本控制规范，确保所有利益相关者访问的是最新状态：
+
+**更新频率**：
+- `tech-debt.md`：实时更新（新债务识别后 24 小时内）
+- `active-plan.md`：每个迭代规划会议后更新，每周五同步状态
+- 健康度指标：每日自动更新，每周一生成周报摘要
+
+**文档结构约束**：
+- 已解决债务必须保留归档记录（`resolved_at` 字段），保留期至少 6 个月
+- 状态流转必须附带时间戳和操作人（Git 提交信息格式：`chore(debt): resolve TD-042 - 描述`）
+- 重大债务决策（如 wont_fix）需在 `docs/design-docs/architecture.md` 中留下架构决策记录（ADR）
+
+**关联文档维护责任**：
+- 架构债务 → 更新[三层平面与逻辑拓扑](5-san-ceng-ping-mian-yu-luo-ji-tuo-bu)
+- API 契约债务 → 更新对应 API 规范页面
+- 基础设施债务 → 更新[Docker Compose 与运行时配置](19-docker-compose-yu-yun-xing-shi-pei-zhi)
+
+> 📎 参考：[tech-debt.md](https://github.com/Ttungx/tanwei/blob/main/docs/exec-plans/tech-debt.md#L280-L350), [active-plan.md](https://github.com/Ttungx/tanwei/blob/main/docs/exec-plans/active-plan.md#L220-L300)
+
+## 下一步行动建议
+对于希望参与技术债务清理的开发者，建议按以下路径推进：
+1. 查阅[技术债务注册表](docs/exec-plans/tech-debt.md)筛选当前 `identified` 状态的条目
+2. 参考[执行计划](docs/exec-plans/active-plan.md)了解本迭代已承诺的债务处置工作
+3. 阅读[测试套件与契约验证框架](22-ce-shi-tao-jian-yu-qi-yue-yan-zheng-kuang-jia)理解债务修复的测试准入要求
+4. 对于涉及架构调整的债务，先阅读[三层平面与逻辑拓扑](5-san-ceng-ping-mian-yu-luo-ji-tuo-bu)确保方案符合整体架构约束

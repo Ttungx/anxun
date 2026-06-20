@@ -1,0 +1,234 @@
+---
+title: "本文档定义边缘代理（Edge Agent）与中心代理（Central Agent）之间的通信边界、传输协议及数据契约约束，确保双向交互的稳定性、可观测性与故障隔离"
+---
+
+本文档定义边缘代理（Edge Agent）与中心代理（Central Agent）之间的通信边界、传输协议及数据契约约束，确保双向交互的稳定性、可观测性与故障隔离。
+
+## 通信架构概览
+
+端云系统采用**双向异步通信模式**：边缘代理主动上报检测结果，中心代理下发调查指令与动作调度。通信基于 HTTP/JSON 协议，通过 FastAPI 暴露 RESTful 端点，使用 `httpx` 异步客户端实现跨服务调用。
+
+```text
+graph TB
+    subgraph 边缘侧 (Edge Agent)
+        EA[Edge Agent<br/>edge-agent]
+        CR[CentralReporter<br/>central_reporter.py]
+        CC[ClassificationContract<br/>classification_contract.py]
+    end
+
+    subgraph 中心侧 (Central Agent)
+        CA[Central Agent<br/>central-agent]
+        EC[EdgeClient<br/>edge_client.py]
+        RS[ReportStore<br/>storage.py]
+    end
+
+    CR -->|POST /api/v1/reports| CA
+    CR -->|POST /api/v1/events| CA
+    EC -->|GET /api/v1/events/{id}/context| EA
+    EC -->|POST /api/v1/actions| EA
+
+    style EA fill:#e1f5fe
+    style CA fill:#f3e5f5
+```
+
+**端云通信拓扑**：边缘侧通过 `CentralReporter` 向中心侧 `/api/v1/reports` 与 `/api/v1/events` 端点推送结构化数据；中心侧通过 `EdgeClient` 向边缘侧拉取事件上下文并下发动作指令。所有跨网络调用均携带超时与错误码契约。
+
+> 📎 参考：[edge-agent/app/central_reporter.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/central_reporter.py#L1-L135), [central-agent/app/edge_client.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/edge_client.py#L1-L200), [edge-agent/app/main.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/main.py#L108-L115)
+
+## 上报契约：报告与事件
+
+边缘代理向中心代理提交两类核心数据包：**报告（Report）** 与 **事件（Event）**。两者均通过 `CentralReporter` 序列化为 JSON 后 POST 至中心侧。
+
+### 报告上传契约
+
+| 字段 | 类型 | 约束 | 说明 |
+|------|------|------|------|
+| `report_id` | string | UUID 格式，全局唯一 | 边缘侧生成，用于幂等去重 |
+| `edge_id` | string | 正则 `^[A-Za-z0-9_-]&#123;1,128&#125;$` | 边缘节点标识 |
+| `task_id` | string | 非空 | 关联的检测任务 ID |
+| `status` | string | `stored` / `conflict` / `failed` | 中心侧回执状态 |
+| `error_code` | string | 仅在失败时出现 | 如 `REPORT_ID_CONFLICT` |
+
+中心侧对 `report_id` 实施唯一性约束（SQLite `UNIQUE` 约束），冲突时返回 HTTP 409，边缘侧据此识别重复提交并触发冲突处理逻辑。
+
+> 📎 参考：[edge-agent/app/central_reporter.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/central_reporter.py#L13-L51), [central-agent/app/main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L194-L200)
+
+### 事件上报契约
+
+事件用于封装检测到的异常流量元数据，携带五元组、分类结果与证据缓存引用。中心侧回执包含 `event_id` 与 `case_id`，用于后续调查闭环。
+
+| 回执字段 | 类型 | 说明 |
+|----------|------|------|
+| `event_id` | string | 事件唯一标识，由中心侧生成 |
+| `case_id` | string | 关联案件 ID，用于多事件关联分析 |
+| `status` | string | `stored` / `conflict` / `failed` / `disabled` |
+| `error_code` | string | 失败时的错误码，如 `EVENT_ID_CONFLICT` |
+
+当 `CENTRAL_AGENT_URL` 为空时，`CentralReporter` 静默跳过上传并返回 `disabled` 状态，支持边缘侧离线运行模式。
+
+> 📎 参考：[edge-agent/app/central_reporter.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/central_reporter.py#L53-L92), [edge-agent/app/main.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/main.py#L108-L110)
+
+## 下发契约：上下文拉取与动作调度
+
+中心代理通过 `EdgeClient` 向边缘代理发起两类请求：**上下文拉取（Context Fetch）** 与 **动作调度（Action Dispatch）**。
+
+### 上下文拉取契约
+
+中心侧通过 `GET /api/v1/events/&#123;event_id&#125;/context` 请求边缘侧提供深度取证数据。请求参数与错误响应遵循严格契约：
+
+```python
+# 请求参数
+params = {
+    "evidence_id": str,   # 证据缓存键
+    "level": str          # 取证深度等级
+}
+
+# 成功响应 (200)
+{
+    "event_id": str,
+    "evidence": dict,     # 取证详情
+    "timestamp": str
+}
+
+# 失败响应 (503)
+{
+    "error_code": "EDGE_CONTEXT_FETCH_FAILED",
+    "message": str
+}
+```
+
+边缘 ID 在传输前经过正则校验 `^[A-Za-z0-9_-]&#123;1,128&#125;$`，防止路径遍历与注入攻击。
+
+> 📎 参考：[central-agent/app/edge_client.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/edge_client.py#L27-L140)
+
+### 动作调度契约
+
+中心侧通过 `POST /api/v1/actions` 向边缘下发调查动作，边缘侧执行后返回确认响应：
+
+```python
+# 请求体
+{
+    "action_type": str,   # 动作类型白名单
+    "case_id": str,       # 关联案件 ID
+    "event_id": str,      # 关联事件 ID
+    # ... 扩展字段由具体动作类型定义
+}
+
+# 成功响应 (200)
+{
+    "status": str,
+    "action_id": str,
+    "result": dict
+}
+
+# 失败响应 (503)
+{
+    "error_code": "EDGE_ACTION_FAILED",
+    "message": str
+}
+```
+
+`action_type` 字段在边缘侧经过令牌校验，仅允许特定字符集，避免恶意指令注入。
+
+> 📎 参考：[central-agent/app/edge_client.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/edge_client.py#L67-L169)
+
+## 分类契约：LLM 结构化输出
+
+边缘侧与中心侧共享一套严格的分类契约，确保 LLM 推理结果的稳定性与可解析性。该契约定义于 `classification_contract.py`，替代了脆弱的自由文本解析。
+
+### 输出模式约束
+
+LLM 必须返回符合以下模式的 JSON 对象：
+
+```json
+{
+  "label": "Malware|Exploit|C2|Scan|DDoS|Suspicious|Normal",
+  "confidence": 0.0,
+  "rationale": "string",
+  "evidence_signals": ["string"]
+}
+```
+
+### 标签白名单与别名
+
+| 正式标签 | 允许的别名 | 说明 |
+|----------|------------|------|
+| `Malware` | malware, mailware, botnet | 恶意软件类 |
+| `Exploit` | exploit | 漏洞利用类 |
+| `C2` | c2, c&c | 命令控制类 |
+| `Scan` | scan | 扫描探测类 |
+| `DDoS` | ddos | 拒绝服务类 |
+| `Suspicious` | suspicious, other | 可疑（兜底） |
+| `Normal` | normal | 正常流量 |
+
+任何不在白名单中的标签均被视为解析失败，自动降级为 `Suspicious` 并触发护栏检查。
+
+### 解析状态机
+
+```text
+stateDiagram-v2
+    [*] --> 解析中
+    解析中 --> ok : JSON有效 + 标签合法
+    解析中 --> parse_failed : 非JSON输出
+    解析中 --> invalid_label : JSON有效但标签非法
+    ok --> guardrail_check : label == "Normal"
+    ok --> 完成 : label != "Normal"
+    parse_failed --> guardrail_check : guardrail_candidate=True
+    invalid_label --> guardrail_check : guardrail_candidate=True
+    guardrail_check --> 完成 : 护栏通过
+    guardrail_check --> Suspicious : 护栏拦截
+```
+
+`ClassificationParseResult` 数据结构暴露标准化字段：`llm_raw_label`、`llm_confidence`、`final_label`、`final_reason`，下游消费者（护栏、事件聚合、报告映射）统一读取这些字段，不再进行关键字扫描。
+
+> 📎 参考：[edge-agent/app/classification_contract.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/classification_contract.py#L1-L187)
+
+## 运行时超时与重试约束
+
+端云通信的每个跨服务调用均携带显式超时，防止级联故障：
+
+| 环境变量 | 默认值 | 作用域 | 说明 |
+|----------|--------|--------|------|
+| `EDGE_CLIENT_TIMEOUT_SECONDS` | `10` | 中心→边缘 | 边缘上下文拉取与动作调度超时 |
+| `CENTRAL_AGENT_TIMEOUT_SECONDS` | `5` | 边缘→中心 | 报告与事件上报超时 |
+| `CLASSIFICATION_REQUEST_TIMEOUT_SECONDS` | `30` | 边缘→模型服务 | LLM 分类推理超时 |
+
+当超时或网络错误发生时，调用方返回结构化错误响应而非抛出异常，确保边缘侧在中心不可用时仍能继续本地检测流程（降级模式）。
+
+> 📎 参考：[central-agent/app/edge_client.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/edge_client.py#L21-L24), [edge-agent/app/main.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/main.py#L100-L115), [edge-agent/app/central_reporter.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/central_reporter.py#L9-L11)
+
+## 错误码契约
+
+端云通信定义了一组原子错误码，用于在服务边界传递失败语义：
+
+| 错误码 | 触发场景 | HTTP 状态码 |
+|--------|----------|-------------|
+| `EDGE_CONTEXT_FETCH_FAILED` | 中心侧拉取边缘上下文失败 | 503 |
+| `EDGE_ACTION_FAILED` | 中心侧下发动作失败 | 503 |
+| `EDGE_CONTEXT_INVALID_RESPONSE` | 边缘返回非 JSON 或结构异常 | 503 |
+| `EDGE_ACTION_INVALID_RESPONSE` | 边缘动作响应格式异常 | 503 |
+| `CENTRAL_REPORT_UPLOAD_FAILED` | 边缘上报报告失败 | N/A（边缘侧降级） |
+| `REPORT_ID_CONFLICT` | 报告 ID 重复 | 409 |
+| `EVENT_ID_CONFLICT` | 事件 ID 重复 | 409 |
+
+所有错误响应遵循统一结构：`&#123;"error_code": str, "message": str&#125;`，便于上层进行策略化重试或降级。
+
+> 📎 参考：[central-agent/app/edge_client.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/edge_client.py#L49-L169), [edge-agent/app/central_reporter.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/central_reporter.py#L33-L92)
+
+## 边界隔离与安全约束
+
+端云通信边界实施多层防御：
+
+1. **输入净化**：`edge_id`、`event_id`、`evidence_id`、`action_type` 等路径参数在传输前经过正则校验与 URL 编码，防止注入攻击。
+2. **URL 白名单**：`EdgeClient` 通过 `EDGE_CONTEXT_URL_MAP` 环境变量维护边缘地址映射，仅允许预配置的端点通信。
+3. **离线降级**：边缘侧在 `CENTRAL_AGENT_URL` 为空时自动跳过上报，不影响本地检测流水线执行。
+4. **异步非阻塞**：所有跨服务调用基于 `httpx.AsyncClient`，使用 `async/await` 模式，避免 IO 阻塞导致边缘检测延迟。
+
+> 📎 参考：[central-agent/app/edge_client.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/edge_client.py#L171-L200), [edge-agent/app/main.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/main.py#L108-L115), [edge-agent/app/runtime_types.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/runtime_types.py#L1-L30)
+
+## 关联阅读
+
+- [三层平面与逻辑拓扑](5-san-ceng-ping-mian-yu-luo-ji-tuo-bu)：端云通信在整体三层架构中的位置
+- [边缘五阶段检测流水线](8-bian-yuan-wu-jie-duan-jian-ce-liu-shui-xian)：边缘侧本地处理流程，上报数据来源
+- [中心侧复核与调查闭环](9-zhong-xin-ce-fu-he-yu-diao-cha-bi-huan)：中心侧如何消费端云数据并触发调查
+- [双层 Agent 循环架构](7-shuang-ceng-agent-xun-huan-jia-gou)：端云协同的 Agent 交互模式

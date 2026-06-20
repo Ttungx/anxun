@@ -1,0 +1,33 @@
+---
+title: "探微 – 端云协同安全分析平台"
+description: "面向 Console + Edge-Agent + Central-Agent 协同架构的端云协同安全分析平台"
+---
+
+# 探微 (Tanwei)
+
+面向 **Console + Edge-Agent + Central-Agent** 协同架构的端云协同安全分析平台，通过边缘侧智能检测与中心侧深度研判的紧密配合，将核心网上行带宽占用降低 70% 以上。
+
+## 快速导航
+
+| 分类 | 文档 |
+|------|------|
+| **快速入门** | [项目概述](/xiang-mu-gai-shu) · [环境准备](/huan-jing-zhun-bei) · [开发模式](/kai-fa-mo-shi) · [多节点联调](/duo-jie-dian-lian-diao) |
+| **架构设计** | [三层平面](/ji-shu-shen-ru/jia-gou-she-ji/san-ceng-ping-mian) · [端云通信](/ji-shu-shen-ru/jia-gou-she-ji/duan-yun-tong-xin) · [双层Agent](/ji-shu-shen-ru/jia-gou-she-ji/shuang-ceng-agent) |
+| **核心工作流** | [五阶段检测](/ji-shu-shen-ru/he-xin-gong-zuo-liu/wu-jie-duan-jian-ce) · [中心复核](/ji-shu-shen-ru/he-xin-gong-zuo-liu/zhong-xin-fu-he) |
+| **技术组件** | [流量分词](/ji-shu-shen-ru/ji-shu-zu-jian/liu-liang-fen-ci) · [SVM/LLM](/ji-shu-shen-ru/ji-shu-zu-jian/svm-llm) · [护栏缓存](/ji-shu-shen-ru/ji-shu-zu-jian/hu-lan-ce-lue) |
+| **API 规范** | [检测任务](/ji-shu-shen-ru/api-gui-fan/jian-ce-ren-wu) · [案件边缘](/ji-shu-shen-ru/api-gui-fan/an-jian-bian-yuan) · [协同态势](/ji-shu-shen-ru/api-gui-fan/xie-tong-tai-shi) |
+| **基础设施** | [Docker](/ji-shu-shen-ru/ji-chu-she-shi/docker-compose) · [健康检查](/ji-shu-shen-ru/ji-chu-she-shi/jian-kang-jian-cha) · [SQLite](/ji-shu-shen-ru/ji-chu-she-shi/sqlite-cun-chu) |
+
+## 架构概览
+
+```
+graph TB
+    console[Console<br/>lt;br/<br/>gt;:3000] --> edge[Edge-Agent<br/>lt;br/<br/>gt;:8002]
+    console --> central[Central-Agent<br/>lt;br/<br/>gt;:8003]
+    edge --> svm[SVM-Filter<br/>lt;br/<br/>gt;:8001]
+    edge --> model[CEMS<br/>lt;br/<br/>gt;:8090]
+    edge -.->|结构化情报| central
+    style console fill:#4A90D9,color:#fff
+    style edge fill:#7B68EE,color:#fff
+    style central fill:#50C878,color:#fff
+```

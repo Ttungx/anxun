@@ -1,0 +1,156 @@
+---
+title: "中心侧复核与调查闭环是整个安宣（AnXun）系统的核心决策引擎，负责接收边缘节点的检测告警、 orchestrating 多阶段调查流程、融合 LLM 推理能力，并最终形成可闭环的案件状态"
+---
+
+中心侧复核与调查闭环是整个安宣（AnXun）系统的核心决策引擎，负责接收边缘节点的检测告警、 orchestrating 多阶段调查流程、融合 LLM 推理能力，并最终形成可闭环的案件状态。该模块位于 `central-agent` 服务内，以工作流（Workflow）驱动复核生命周期，实现了从原始告警到最终定性的全链路自动化与人工干预协同机制。
+
+## 架构总览
+
+中心侧复核模块采用**分层工作流架构**，由三个核心层组成：接入层（Edge Client & Collaboration）、编排层（Review Loop & Runtime）与执行层（LLM Client & Storage）。边缘节点通过长连接或上报接口将检测结果推送到中心侧，经初步校验后进入复核图（Review Graph）状态机，由 LangGraph 或 Legacy Runtime 驱动多节点流转，最终通过案件存储与操作接口形成闭环。
+
+```text
+graph TB
+    subgraph "接入层"
+        Edge[Edge Client<br/>central-agent/app/edge_client.py]
+        Collab[Collaboration<br/>central-agent/app/collaboration.py]
+    end
+    
+    subgraph "编排层"
+        ReviewLoop[Review Loop<br/>central-agent/app/review_loop.py]
+        ReviewRuntime[Review Runtime<br/>central-agent/app/review_runtime.py]
+        Graph[Review Graph<br/>central-agent/app/workflows/review_graph.py]
+        Nodes[Review Nodes<br/>central-agent/app/workflows/review_nodes.py]
+    end
+    
+    subgraph "执行层"
+        LLM[LLM Client<br/>central-agent/app/llm_client.py]
+        Storage[Storage<br/>central-agent/app/storage.py]
+        Models[Models<br/>central-agent/app/models.py]
+    end
+    
+    Edge --> Collab
+    Collab --> ReviewLoop
+    ReviewLoop --> ReviewRuntime
+    ReviewRuntime --> Graph
+    Graph --> Nodes
+    Nodes --> LLM
+    Nodes --> Storage
+    Storage --> Models
+```
+
+**图：中心侧复核模块分层架构**  
+该架构通过 `central-agent/app/main.py` 启动后，由 FastAPI 应用对外暴露 RESTful 接口，同时内部维持与边缘节点的双向通信通道。
+
+> 📎 参考：[central-agent/app/main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py), [central-agent/app/edge_client.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/edge_client.py), [central-agent/app/review_loop.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/review_loop.py), [central-agent/app/review_runtime.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/review_runtime.py), [central-agent/app/workflows/review_graph.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/workflows/review_graph.py)
+
+## 核心工作流：从告警到闭环
+
+复核闭环的核心状态流转由 `review_graph.py` 中的 LangGraph 状态机定义，覆盖以下关键阶段：**初始接收（Intake）→ 自动分析（Auto Analysis）→ 置信度评估（Confidence Gate）→ 人工复核（Human Review）→ 行动执行（Action Execution）→ 归档关闭（Archive）**。每一阶段对应 `review_nodes.py` 中的独立节点实现，通过条件分支实现自动流转与人工卡控的混合模式。
+
+```text
+stateDiagram-v2
+    [*] --> Intake: 边缘告警上报
+    Intake --> AutoAnalysis: 数据校验通过
+    AutoAnalysis --> ConfidenceGate: LLM 深度分析完成
+    ConfidenceGate --> HumanReview: 置信度低于阈值
+    ConfidenceGate --> ActionExecution: 置信度高于阈值
+    HumanReview --> ActionExecution: 人工确认
+    HumanReview --> AutoAnalysis: 人工驳回重分析
+    ActionExecution --> Archive: 行动指令下发
+    Archive --> [*]: 案件归档
+```
+
+**图：复核状态机流转**  
+该状态机支持**回退重分析**（Re-analyze）与**人工拦截**（Human-in-the-loop）两种关键干预机制，确保高风险告警不会直接闭环。
+
+> 📎 参考：[central-agent/app/workflows/review_graph.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/workflows/review_graph.py), [central-agent/app/workflows/review_nodes.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/workflows/review_nodes.py), [central-agent/tests/test_review_graph.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/tests/test_review_graph.py)
+
+## 关键组件详解
+
+### Review Loop 与 Runtime 双模式
+
+中心侧支持两种复核执行模式：**Legacy Loop**（`review_loop.py`）与 **LangGraph Runtime**（`review_runtime.py`）。Legacy Loop 以函数式编排为主，适合简单线性流程；LangGraph Runtime 基于图状态机，支持复杂的条件分支、持久化状态与可视化调试。运行时通过统一的 `ReviewRuntimeMetadata` 协议抽象底层差异，使上层工作流无需感知具体实现。
+
+```text
+graph LR
+    Input[复核请求] --> Dispatcher[模式分发器]
+    Dispatcher --> Legacy[Legacy Loop<br/>review_loop.py]
+    Dispatcher --> Graph[LangGraph Runtime<br/>review_runtime.py]
+    Legacy --> State[状态更新]
+    Graph --> State
+    State --> Output[案件状态输出]
+```
+
+**图：双模式运行时分发**  
+双模式设计保证了系统在迁移升级过程中的向后兼容性，相关测试用例见 `test_review_loop.py` 与 `test_review_runtime_metadata.py`。
+
+> 📎 参考：[central-agent/app/review_loop.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/review_loop.py), [central-agent/app/review_runtime.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/review_runtime.py), [central-agent/tests/test_review_loop.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/tests/test_review_loop.py), [central-agent/tests/test_review_runtime_metadata.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/tests/test_review_runtime_metadata.py)
+
+### 边缘协同与动作闭环
+
+`edge_client.py` 负责维持与边缘节点的 gRPC/HTTP 长连接，而 `collaboration.py` 实现中心侧与边缘侧的双向动作协同。当复核流程产生处置动作（如阻断、告警、观察）时，中心侧通过 Collaboration 模块将指令下发至边缘节点，并接收边缘的执行回执（ACK）。该双向通道实现了**调查-决策-执行-反馈**的完整闭环。
+
+```text
+sequenceDiagram
+    participant Edge as 边缘节点
+    participant Central as 中心侧 Central Agent
+    participant LLM as LLM 服务
+    participant DB as 存储层
+    
+    Edge-Central: 告警事件上报
+    Central-DB: 持久化案件
+    Central-LLM: 调用深度分析
+    LLM--Central: 分析结果 + 置信度
+    alt 置信度不足
+        Central-Edge: 请求补充证据
+        Edge--Central: 补充流量/日志
+        Central-LLM: 二次分析
+    end
+    Central-Edge: 下发处置动作
+    Edge--Central: 执行回执
+    Central-DB: 更新案件状态为已闭环
+```
+
+**图：中心-边缘协同闭环时序**  
+上述流程在 `test_central_edge_action_loop.py` 中有完整的端到端测试覆盖。
+
+> 📎 参考：[central-agent/app/edge_client.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/edge_client.py), [central-agent/app/collaboration.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/collaboration.py), [central-agent/tests/test_central_edge_action_loop.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/tests/test_central_edge_action_loop.py), [central-agent/app/llm_client.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/llm_client.py)
+
+### 状态模型与存储抽象
+
+案件状态通过 `models.py` 中的 Pydantic 模型严格定义，涵盖 `CaseStatus`（待复核、分析中、待人工、已执行、已归档）与 `CaseAction`（观察、告警、阻断、忽略）等枚举。`storage.py` 提供对 SQLite 的抽象访问层，支持案件的增删改查、时间线查询与关联分析。该存储层是控制台后端（`console/backend`）与中心侧共享的数据底座，确保多客户端访问一致性。
+
+> 📎 参考：[central-agent/app/models.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/models.py), [central-agent/app/storage.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/storage.py), [console/backend/app](https://github.com/Ttungx/tanwei/blob/main/console/backend/app), [docs/设计文档/架构设计.md](https://github.com/Ttungx/tanwei/blob/main/docs/design-docs/architecture.md)
+
+## 人工复核接口设计
+
+中心侧暴露专用的**人工复核 API**（`test_human_review_api.py`），允许控制台或运营平台对处于 `HumanReview` 状态的高置信度案件进行**确认、驳回、追加证据**等操作。接口采用标准 REST 设计，通过 JWT 鉴权（`security.py`）与操作审计日志保障合规性。人工复核的动作直接写入案件时间线（Timeline），形成完整的调查审计链。
+
+> 📎 参考：[central-agent/app/security.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/security.py), [central-agent/tests/test_human_review_api.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/tests/test_human_review_api.py), [central-agent/tests/test_case_timeline_api.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/tests/test_case_timeline_api.py)
+
+## 与周边系统的依赖关系
+
+中心侧复核模块依赖以下周边系统完成完整闭环：
+
+| 依赖系统 | 依赖内容 | 相关文档 |
+|---------|---------|---------|
+| 边缘节点 | 检测告警上报、处置动作执行 | [边缘五阶段检测流水线](8-bian-yuan-wu-jie-duan-jian-ce-liu-shui-xian) |
+| LLM 推理服务 | 深度语义分析、报告生成 | [SVM 过滤与 LLM 推理服务](11-svm-guo-lu-yu-llm-tui-li-fu-wu) |
+| 控制台后端 | 案件查询、人工复核操作 | [FastAPI 后端与代理层设计](15-fastapi-hou-duan-yu-dai-li-ceng-she-ji) |
+| SQLite 存储 | 案件持久化、时间线归档 | [SQLite 存储与报告归档机制](21-sqlite-cun-chu-yu-bao-gao-gui-dang-ji-zhi) |
+| 模型服务 | 边缘侧模型推理结果代理 | [边缘模型服务](central-edge-model-service) |
+
+**表：中心侧复核模块依赖矩阵**
+
+> 📎 参考：[central-agent/app/llm_client.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/llm_client.py), [console/backend/app](https://github.com/Ttungx/tanwei/blob/main/console/backend/app), [central-edge-model-service/app/main.py](https://github.com/Ttungx/tanwei/blob/main/central-edge-model-service/app/main.py)
+
+## 可观测性与测试覆盖
+
+复核闭环的每个节点均埋入**结构化日志与元数据**（通过 `test_observability_api.py` 与 `test_review_runtime_metadata.py` 验证），支持追踪单条告警从上报到归档的全链路耗时。测试套件覆盖了图状态机的条件分支（`test_review_graph.py`）、循环执行边界（`test_review_loop.py`）、端到端动作闭环（`test_central_edge_action_loop.py`）以及人工复核接口（`test_human_review_api.py`），确保核心业务逻辑的可靠性。
+
+> 📎 参考：[central-agent/tests/test_observability_api.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/tests/test_observability_api.py), [central-agent/tests/test_review_runtime_metadata.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/tests/test_review_runtime_metadata.py), [central-agent/tests/test_review_graph.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/tests/test_review_graph.py)
+
+---
+
+**下一步建议阅读**：  
+若需了解复核所需的 LLM 服务能力细节，请参阅 [SVM 过滤与 LLM 推理服务](11-svm-guo-lu-yu-llm-tui-li-fu-wu)；若需掌握前端如何驱动人工复核操作，请参阅 [React 前端架构与状态管理](14-react-qian-duan-jia-gou-yu-zhuang-tai-guan-li)。

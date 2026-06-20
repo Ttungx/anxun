@@ -1,0 +1,79 @@
+---
+title: "本文档详细说明`console/frontend`目录下React前端应用的架构设计、状态管理模式、核心数据流与组件组织，面向中级开发者，仅聚焦前端实现细节，不涉及后端服务或边缘节点逻辑"
+---
+
+本文档详细说明`console/frontend`目录下React前端应用的架构设计、状态管理模式、核心数据流与组件组织，面向中级开发者，仅聚焦前端实现细节，不涉及后端服务或边缘节点逻辑。该前端作为整个检测系统的控制台入口，负责流量上传、任务调度、进度监控、案件复核与结果归档的全流程交互。
+
+## 技术栈与依赖架构
+前端采用**React 18 + TypeScript + Vite**的轻量技术栈，未引入任何第三方状态管理库（如Redux、Zustand、MobX），完全基于React原生状态能力配合自定义视图模型层实现状态管理。核心依赖仅包含`react`与`react-dom`，测试框架采用`vitest`搭配`@testing-library/react`实现组件级测试，构建工具链通过`tsc`做类型检查、`vite`做打包输出。
+> 📎 参考：[package.json](https://github.com/Ttungx/tanwei/blob/main/console/frontend/package.json#L1-L28)
+
+## 应用整体架构
+前端采用分层架构设计，从入口到渲染分为7个明确层级，各层职责解耦，通过单向数据流串联：
+```text
+graph TD
+    A[main.tsx 入口] --> B[App.tsx 根组件]
+    B --> C[页面层 Pages]
+    B --> D[全局组件层 Components]
+    C --> E[OverviewPage 总览页]
+    C --> F[WorkspacePage 工作台页]
+    C --> G[TheaterPage 剧场页]
+    C --> H[ArchivePage 归档页]
+    D --> I[SidebarNav 侧边导航]
+    D --> J[PageHeader 页头]
+    D --> K[workflow-progress 工作流进度面板]
+    E --> L[sections 区块组件层]
+    F --> M[UploadWorkspace 上传工作区]
+    F --> N[StageDetailBoard 阶段详情板]
+    G --> O[CaseReviewPanel 案件复核面板]
+    H --> P[ArchiveListPanel 归档列表]
+    B --> Q[lib 工具层]
+    Q --> R[view-models 视图模型]
+    Q --> S[taskSession 任务会话持久化]
+    Q --> T[collaboration 协作契约]
+    B --> U[api 接口层]
+    U --> V[client 统一API客户端]
+    B --> W[types 类型定义层]
+```
+- **入口层**：`main.tsx`负责挂载React应用到DOM节点，配置全局测试环境。
+- **根组件层**：`App.tsx`是唯一的状态持有者，管理所有全局状态，负责路由分发、API调用调度、状态派生逻辑。
+- **页面层**：按功能域划分为4个独立页面，每个页面对应一个路由路径，负责自身域内的渲染逻辑。
+- **全局组件层**：跨页面复用的通用组件，如导航、页头、工作流进度展示组件等。
+- **区块层**：页面级子组件，用于拆分大型页面的渲染逻辑，降低单个组件的复杂度。
+- **工具层**：包含视图模型构建函数、任务会话持久化逻辑、多Agent协作契约定义等纯逻辑模块。
+- **接口层与类型层**：统一封装所有后端API调用，同时定义全量TypeScript类型，保证类型安全。
+> 📎 参考：[App.tsx](https://github.com/Ttungx/tanwei/blob/main/console/frontend/src/App.tsx#L1-L200), [view-models.ts](https://github.com/Ttungx/tanwei/blob/main/console/frontend/src/lib/view-models.ts#L1-L200)
+
+## 状态管理模式
+前端采用**集中式视图模型模式**，所有核心状态集中在`App.tsx`的`useState`中持有，通过纯函数将原始状态转换为视图所需的展示数据，避免组件内部重复的状态派生逻辑，保证状态来源的唯一性。状态分为4个明确层级：
+
+| 状态类型 | 存储位置 | 生命周期 | 说明 |
+|---------|---------|---------|------|
+| 原始任务状态 | App.tsx useState | 组件挂载期间 | 由API响应更新，是核心状态源，包含任务状态、阶段、进度、检测结果、错误信息等 |
+| 持久化拓扑映射 | localStorage | 跨会话持久化 | 存储任务与边缘节点的关联关系，支持多边缘节点联调场景，通过`loadTaskTopologyMap`/`saveTaskTopologyMap`读写 |
+| 派生应用状态 | 纯函数计算 | 实时派生 | 由原始状态通过`deriveWorkspaceAppState`、`normalizeStage`、`deriveProgressHealth`等纯函数转换，得到标准化的应用状态 |
+| 视图模型数据 | 纯函数计算 | 实时派生 | 由派生状态通过`buildConsoleViewModel`、`buildOverviewViewModel`、`buildPipelineState`等纯函数转换为组件可直接使用的展示数据结构 |
+
+状态更新的单向流为：`API响应 → 更新App.tsx原始状态 → 纯函数派生应用状态 → 纯函数构建视图模型 → 组件渲染`。所有状态变更都通过`App.tsx`中的事件处理函数触发，禁止组件直接修改其他组件的状态。
+> 📎 参考：[App.tsx](https://github.com/Ttungx/tanwei/blob/main/console/frontend/src/App.tsx#L35-L150), [view-models.ts](https://github.com/Ttungx/tanwei/blob/main/console/frontend/src/lib/view-models.ts#L1-L150)
+
+## 核心状态派生逻辑
+状态派生是前端状态管理的核心，通过纯函数实现，无任何副作用，保证派生结果的可预测性：
+1. **阶段标准化逻辑**：通过预定义的`KNOWN_STAGES`集合和`normalizeStage`函数，将所有后端返回的阶段值映射为合法的`PipelineStage`枚举，无效值默认回退到`pending`状态，避免非法状态污染视图。
+2. **应用状态派生逻辑**：`deriveWorkspaceAppState`函数将任务状态、最后进度时间等原始数据，映射为`idle`/`uploading`/`processing`/`stalled`/`completed`/`failed`/`unknown`7种标准应用状态，用于统一控制界面的加载、报错、完成态展示。
+3. **流水线进度派生逻辑**：`buildPipelineState`函数根据当前有效阶段和任务状态，将8个标准流水线阶段映射为`done`/`active`/`queued`/`stalled`/`failed`5种进度状态，用于工作流进度条组件的渲染。
+4. **视图模型构建逻辑**：`buildConsoleViewModel`根据应用状态和检测结果，构建控制台页的英雄指标卡片数据；`buildOverviewViewModel`构建总览页的证据卡片、流水线进度、架构卡片等展示数据。
+> 📎 参考：[App.tsx](https://github.com/Ttungx/tanwei/blob/main/console/frontend/src/App.tsx#L60-L120), [view-models.ts](https://github.com/Ttungx/tanwei/blob/main/console/frontend/src/lib/view-models.ts#L50-L200)
+
+## 协作契约约束
+前端与后端多Agent系统通过共享契约保证交互一致性，契约定义在`lib/collaboration.ts`中，与后端的`central-agent/app/collaboration.py`保持同步，通过契约测试`tests/test_collaboration_event_contract.py`强制校验两者一致性。契约包含4类核心词汇：
+- **Agent角色**：`console`/`edge`/`central`/`review`/`action`，标识系统中不同参与方的角色。
+- **时间线条目类型**：包含`event_ingested`/`context_requested`/`context_received`等已上线类型，以及`action_acknowledged`/`observation_adjusted`等预留扩展类型，前端消费者需对未知扩展值做容错处理，不直接断言穷举。
+- **动作类型**：包含`increase_observation`/`track_entity`等已上线的边缘动作类型。
+- **复核决策类型**：包含`confirm`/`correct`/`request_more_context`3种人工复核决策。
+
+前端通过`asTimelineEntryType`、`asActionType`等守卫函数对后端返回的枚举值做类型校验，未知值返回`null`，由调用方决定如何渲染，避免因后端扩展枚举值导致前端崩溃。
+> 📎 参考：[collaboration.ts](https://github.com/Ttungx/tanwei/blob/main/console/frontend/src/lib/collaboration.ts#L1-L104)
+
+## 持久化与会话管理
+前端通过`lib/taskSession`模块实现任务会话的持久化，支持用户刷新页面后恢复上次的工作台状态。同时通过`localStorage`持久化任务拓扑映射，记录每个任务关联的目标边缘节点ID和实时边缘节点ID，支持多边缘节点联调场景下的状态恢复。持久化操作均做了异常捕获，存储失败时不影响内存中的正常运行逻辑。

@@ -1,0 +1,173 @@
+---
+title: "本指南面向初学者，系统介绍探微（Tanwei）平台的本地环境搭建与快速启动流程"
+---
+
+本指南面向初学者，系统介绍探微（Tanwei）平台的本地环境搭建与快速启动流程。通过阅读本文，您将掌握从零到运行全栈服务的完整路径，包括前置依赖安装、模型文件准备、正式/开发两种模式的启动方式，以及服务健康验证方法。
+
+## 系统前置要求
+
+启动探微平台前，需确保本地开发环境满足以下基础条件。最低配置可运行完整功能栈，推荐配置则能提供更流畅的模型推理体验。
+
+| 依赖项 | 最低版本 | 推荐版本 | 说明 |
+|--------|----------|----------|------|
+| Docker | 20.10 | 24.0+ | 容器运行时，用于编排全部微服务 |
+| Docker Compose | 2.0 | 2.20+ | 多容器定义与生命周期管理 |
+| 系统内存 | 4 GB | 8 GB+ | 需同时承载 vLLM 推理服务与边缘检测流水线 |
+| GPU（可选） | NVIDIA CUDA 11.8+ | CUDA 12.0+ | 加速 `central-edge-model-service` 的 Qwen3.5-0.8B 推理，CPU 模式亦可运行但速度较慢 |
+
+> **注意**：若无 NVIDIA GPU，`central-edge-model-service` 将回退至 CPU 推理，首次模型加载时间可能超过 3 分钟，请耐心等待健康检查通过。
+
+> 📎 参考：[README.md](https://github.com/Ttungx/tanwei/blob/main/README.md#L46-L50), [docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L29-L49)
+
+## 项目目录与运行时拓扑
+
+在启动前，理解核心目录结构有助于后续配置排查。探微采用五容器微服务架构，各容器通过 `tanwei-internal` 桥接网络互通，宿主机仅暴露必要端口。
+
+```text
+graph TB
+    subgraph "宿主机 (Host)"
+        ConsoleUI["Console 前端<br/>localhost:3000"]
+        Backend["Console 后端<br/>localhost:8000"]
+    end
+    
+    subgraph "Docker 内部网络 (tanwei-internal)"
+        Edge["edge-agent<br/>:8002"]
+        Central["central-agent<br/>:8003"]
+        SVM["svm-filter-service<br/>:8001"]
+        Model["central-edge-model-service<br/>:8090"]
+        FrontendDev["console-frontend-dev<br/>:5173 (仅开发模式)"]
+    end
+    
+    ConsoleUI --> Backend
+    Backend --> Edge
+    Backend --> Central
+    Edge --> SVM
+    Edge --> Model
+    Edge --> Central
+    Central --> Edge
+```
+
+**通信边界约束**：`console` 不得绕过 `edge-agent` 直接调用 `svm-filter-service` 或 `central-edge-model-service`；`edge-agent` 向 `central-agent` 上报仅限结构化情报，禁止传输原始 pcap 或 payload。这一约束在容器网络层通过服务名隐式隔离，在应用层由安全模块显式校验。
+
+> 📎 参考：[README.md](https://github.com/Ttungx/tanwei/blob/main/README.md#L141-L177), [docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L1-L49)
+
+## 模型文件准备
+
+探微的边缘检测链路依赖 HuggingFace 格式的 Qwen3.5-0.8B 权重。部署前需将模型文件放置于指定挂载点，容器启动时通过只读卷映射至 `/models` 目录。
+
+```bash
+# 确认目录结构（不存在则创建）
+mkdir -p model/qwen3.5-0.8b
+
+# 将 Qwen3.5-0.8B 的权重文件（config.json、model.safetensors、tokenizer.json 等）
+# 复制到 model/qwen3.5-0.8b/ 目录下
+```
+
+容器启动后，`central-edge-model-service` 会通过环境变量 `MODEL_PATH=/models/qwen3.5-0.8b` 定位权重。若需启用 LoRA adapter，请设置 `ENABLE_ADAPTERS=true` 并配置 `DEFAULT_ADAPTER` 与 `DEFAULT_ADAPTER_PATH`，详细参数说明参见 [Docker Compose 与运行时配置](19-docker-compose-yu-yun-xing-shi-pei-zhi)。
+
+> 📎 参考：[README.md](https://github.com/Ttungx/tanwei/blob/main/README.md#L52-L58), [docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L18-L27)
+
+## 正式模式：一键启动
+
+完成模型准备后，执行以下三步即可启动全部服务。此模式使用生产级配置，无热更新，适合演示与稳定运行。
+
+```bash
+# 1. 进入项目根目录
+cd /root/anxun
+
+# 2. 一键启动所有容器（后台运行）
+docker-compose up -d
+
+# 3. 在浏览器访问控制台
+# 打开 http://localhost:3000
+```
+
+启动过程中，Docker Compose 会根据 `depends_on` 与 `healthcheck` 定义按序拉起服务：`svm-filter-service` 与 `central-edge-model-service` 先进入 `healthy` 状态后，`edge-agent` 才启动；`central-agent` 与 `console` 对前序服务仅有 `service_started` 或 `service_healthy` 依赖。
+
+| 服务 | 容器名称 | 暴露端口 | 健康检查端点 | 启动依赖 |
+|------|----------|----------|--------------|----------|
+| central-edge-model-service | tanwei-central-edge-model-service | 8090 | /health（需 `upstream_ready` 为 true） | 无 |
+| svm-filter-service | tanwei-svm-filter | 8001 | /health | 无 |
+| edge-agent | tanwei-edge-agent | 8002 | /health | central-edge-model-service, svm-filter-service |
+| central-agent | tanwei-central-agent | 8003 | /health | 无（但实际业务依赖 edge-agent 上报） |
+| console | tanwei-console | 3000 | /health | 无 |
+
+> **启动顺序提示**：`central-edge-model-service` 的 `start_period` 设为 180 秒，以预留 vLLM 模型加载时间。若您观察到该服务反复重启，请勿立即干预，等待 3 分钟后检查日志。
+
+> 📎 参考：[README.md](https://github.com/Ttungx/tanwei/blob/main/README.md#L61-L71), [docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L44-L83)
+
+## 开发模式：热更新配置
+
+日常开发推荐使用 `docker-compose.dev.yml` 覆盖层，该配置将后端代码与前端源码以卷挂载方式注入容器，配合 `uvicorn --reload` 与 Vite 热更新实现代码改动的即时生效。
+
+```bash
+# 启动开发模式（前台运行，查看实时日志）
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+
+# 或使用封装脚本（推荐）
+./scripts/dev-up.sh
+
+# 停止开发环境
+./scripts/dev-down.sh
+```
+
+开发模式相较正式模式的主要差异：
+
+| 维度 | 正式模式 | 开发模式 |
+|------|----------|----------|
+| 前端访问地址 | http://localhost:3000 | http://localhost:5173 |
+| 后端 API 代理 | 内置 Nginx 静态服务 | Vite 开发服务器自动代理 `/api` 至 `http://console:8000` |
+| 代码更新方式 | 需重新构建镜像 | 源码挂载 + `uvicorn --reload`，保存即生效 |
+| 前端构建 | 预构建静态资源 | 容器内运行 `npm run dev`，实时编译 |
+| 数据卷 | 最小化挂载 | 额外挂载 `./console/frontend`、`./console/backend/app`、`./edge-agent/app` 等源码目录 |
+
+开发模式下新增的 `console-frontend-dev` 服务基于 `node:20-alpine` 镜像，首次启动会自动执行 `npm install --legacy-peer-deps`，后续利用命名卷缓存 `node_modules` 以加速依赖安装。
+
+> 📎 参考：[docker-compose.dev.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.dev.yml#L1-L72), [README.md](https://github.com/Ttungx/tanwei/blob/main/README.md#L73-L113)
+
+## 服务健康验证
+
+启动完成后，建议按以下顺序验证各服务是否就绪。健康检查端点均返回 JSON 格式状态，便于脚本化集成。
+
+```bash
+# 查看容器运行状态（期望状态为 Up (healthy) 或 Up (starting)）
+docker-compose ps
+
+# 逐一验证健康检查
+curl http://localhost:3000/health
+curl http://localhost:8002/health
+curl http://localhost:8003/health
+curl http://localhost:8001/health
+curl http://localhost:8090/health
+```
+
+对于 `central-edge-model-service`，健康检查不仅验证服务存活，还校验 `upstream_ready` 字段——该字段为 `true` 表示 vLLM 引擎已完全初始化，可接受推理请求。若该服务显示为 `unhealthy`，请优先检查 `model/qwen3.5-0.8b/` 目录的权限与文件完整性。
+
+> 📎 参考：[README.md](https://github.com/Ttungx/tanwei/blob/main/README.md#L114-L126), [docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L44-L49)
+
+## 可选：多边缘节点联调
+
+探微支持 Phase 2 多 Edge 协同验证。通过 `--profile multi-edge` 参数，可额外启动 `edge-agent-edge2`（映射宿主机 8004 端口）与 `edge-agent-edge3`（映射宿主机 8005 端口）。
+
+```bash
+# 设置多 Edge 上下文映射（JSON 格式，指向各边缘实例的访问地址）
+export EDGE_CONTEXT_URL_MAP='{"edge1":"http://edge-agent:8002","edge2":"http://edge-agent-edge2:8002","edge3":"http://edge-agent-edge3:8002"}'
+
+# 启动包含多 Edge 的 compose 配置
+docker compose --profile multi-edge up -d
+```
+
+多 Edge 实例通过 `EDGE_ID` 环境变量区分身份（`edge1`/`edge2`/`edge3`），并共享同一 `svm-filter-service` 与 `central-edge-model-service`，用于验证分布式场景下的负载均衡与情报汇聚能力。
+
+> 📎 参考：[README.md](https://github.com/Ttungx/tanwei/blob/main/README.md#L128-L137), [docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L141-L186)
+
+## 常见问题排查
+
+| 现象 | 可能原因 | 解决建议 |
+|------|----------|----------|
+| `central-edge-model-service` 反复重启 | 模型目录为空或路径错误 | 确认 `model/qwen3.5-0.8b/` 下存在有效权重文件 |
+| 前端访问 5173 端口显示空白 | `npm install` 失败或网络超时 | 删除 `console-frontend-node_modules` 卷后重试：`./scripts/dev-down.sh -v` 再启动 |
+| `edge-agent` 健康检查失败 | 依赖服务未就绪 | 检查 `central-edge-model-service` 与 `svm-filter-service` 日志 |
+| 内存不足导致容器 OOM Kill | 默认内存限制不足 | 在 `docker-compose.yml` 的 `deploy.resources.limits.memory` 中调高对应服务限额 |
+
+更深入的运行时配置（如 GPU 资源分配、adapter 热切换、环境变量全量说明）请参阅 [Docker Compose 与运行时配置](19-docker-compose-yu-yun-xing-shi-pei-zhi)。若需了解各服务的内部架构与数据流，可继续阅读 [三层平面与逻辑拓扑](5-san-ceng-ping-mian-yu-luo-ji-tuo-bu) 与 [端云通信边界与契约约束](6-duan-yun-tong-xin-bian-jie-yu-qi-yue-yue-shu)。

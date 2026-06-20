@@ -1,0 +1,126 @@
+---
+title: "本页面从部署平面与逻辑职责两个维度，梳理探微（Tanwei）系统的三层架构模型：边缘计算平面（Edge Plane）、中心控制平面（Central Plane）与模型推理平面（Model Plane）"
+---
+
+本页面从部署平面与逻辑职责两个维度，梳理探微（Tanwei）系统的三层架构模型：边缘计算平面（Edge Plane）、中心控制平面（Central Plane）与模型推理平面（Model Plane）。三层之间通过定义清晰的 API 契约与异步事件流耦合，确保边缘侧的实时检测能力与中心侧的深度分析能力解耦。阅读本页面后，可继续查看[端云通信边界与契约约束](6-duan-yun-tong-xin-bian-jie-yu-qi-yue-yue-shu)了解各层间具体的通信协议，或查看[双层 Agent 循环架构](7-shuang-ceng-agent-xun-huan-jia-gou)深入理解 Agent 协作机制。
+
+## 平面分层模型
+
+系统按物理部署位置与计算职责划分为三个平面：边缘计算平面承载流量采集与实时检测，中心控制平面承载案件编排与人工复核，模型推理平面承载分类与推理负载。三者在逻辑上呈上下游关系，边缘平面将检测产物投递至中心平面，中心平面在需要深度推理时调用模型平面。
+
+```text
+graph TB
+    subgraph Edge["边缘计算平面 (Edge Plane)"]
+        EA["edge-agent<br/>FastAPI + 五阶段流水线"]
+        SVM["svm-filter-service<br/>SVM 预过滤"]
+        EA -->|"内部调用"| SVM
+    end
+
+    subgraph Central["中心控制平面 (Central Plane)"]
+        CA["central-agent<br/>FastAPI + 复核运行时"]
+        CONSOLE["console<br/>React + FastAPI Backend"]
+        CA -->|"查询/指令"| CONSOLE
+    end
+
+    subgraph Model["模型推理平面 (Model Plane)"]
+        CEMS["central-edge-model-service<br/>OpenAI 兼容代理"]
+        VLLM["vLLM Upstream<br/>Qwen LoRA Adapter"]
+        CEMS -->|"转发推理"| VLLM
+    end
+
+    EA -->|"HTTP: 报告/事件"| CA
+    CA -->|"HTTP: 分类推理"| CEMS
+    EA -->|"HTTP: 特征提取"| CEMS
+```
+
+**三层平面通信路径示意图**
+
+上述分层体现了关注点分离原则：边缘平面专注于高吞吐、低延迟的流量处理，中心平面专注于结构化归档、案件生命周期管理与人工决策闭环，模型平面专注于可水平扩展的推理服务。三个平面均可独立伸缩：边缘节点可按区域水平扩展，中心服务可按案件吞吐量扩容，模型平面可按 vLLM 实例数扩容。
+
+> 📎 参考：[edge-agent/app/main.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/main.py#L1-L200), [central-agent/app/main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L1-L200), [central-edge-model-service/app/main.py](https://github.com/Ttungx/tanwei/blob/main/central-edge-model-service/app/main.py#L1-L119)
+
+## 边缘计算平面
+
+边缘计算平面以 `edge-agent` 为核心服务，运行在靠近数据源的网络节点上。它通过 FastAPI 暴露检测入口，内部实现五阶段流水线：数据包摄入（Packet Intake）→ 流画像生成（Flow Sketch）→ SVM 预过滤 → 时间窗口重组 → 深度分析。该平面还集成了 `svm-filter-service` 作为轻量级过滤组件，用于在资源受限的早期阶段快速排除正常流量。
+
+边缘平面的关键设计特征包括：任务状态在内存中维护（生产环境建议替换为 Redis）[^1]；通过 `CENTRAL_AGENT_URL` 环境变量指向中心平面，实现报告异步上报；通过 `CLASSIFICATION_MODEL_BASE_URL` 指向模型平面，获取在线分类能力；支持 `EDGE_ID` 标识多节点部署。边缘平面还维护了取证缓存（EvidenceCache）与观察策略（ObservationPolicy），用于在窗口重组阶段缓存证据包并控制采样频率。
+
+```
+edge-agent (FastAPI)
+├── /api/detect              # 启动五阶段检测
+├── /api/status/{task_id}    # 查询任务状态
+├── /api/result/{task_id}    # 获取检测结果
+├── CentralReporter          # 异步上报中心
+├── EvidenceCache            # 取证证据缓存
+├── ObservationPolicy        # 流量观察策略
+├── DeepAnalysisScheduler    # 深度分析调度
+└── StreamingReplayDriver    # 流量流式回放
+```
+
+**边缘平面核心组件结构**
+
+> 📎 参考：[edge-agent/app/main.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/main.py#L1-L200)
+
+## 中心控制平面
+
+中心控制平面以 `central-agent` 为核心服务，运行在云侧或管理网段。它承担系统的大脑职能：接收边缘平面上报的检测报告，将其归档至 SQLite 存储（`ReportStore`），并提供案件（Case）生命周期管理、人工复核工作流、态势问答与关联分析能力。中心平面内置双运行时支持：Legacy Runtime 与 LangGraph Runtime，通过 `CENTRAL_AGENT_REVIEW_RUNTIME` 环境变量切换，允许在不改变业务逻辑的前提下迭代复核算法。
+
+中心平面通过 `EdgeClient` 与边缘平面通信，通过 `ExternalLLMClient` 与模型平面或外部 LLM 通信。它为上层控制台（Console）提供 REST API，支持案件列表、案件详情、时间线查询、人工复核提交、行动确认等操作。此外，中心平面还暴露了可观测性接口 `/api/v1/observability/summary` 与 Prometheus 指标端点 `/metrics`，便于监控系统健康状态。
+
+```
+central-agent (FastAPI)
+├── /api/v1/reports          # 接收边缘报告
+├── /api/v1/cases            # 案件管理
+├── /api/v1/edges            # 边缘节点管理
+├── /api/v1/analysis/chat    # 协同态势问答
+├── /api/v1/human-review     # 人工复核
+├── /api/v1/observability    # 可观测性摘要
+├── ReportStore              # SQLite 持久化
+├── EdgeClient               # 边缘通信客户端
+├── ExternalLLMClient        # LLM 调用客户端
+└── ReviewRuntime            # 复核运行时 (Legacy/LangGraph)
+```
+
+**中心平面核心组件结构**
+
+> 📎 参考：[central-agent/app/main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L1-L200)
+
+## 模型推理平面
+
+模型推理平面以 `central-edge-model-service` 为核心服务，采用 OpenAI 兼容接口设计，作为中心平面与底层推理引擎之间的代理层。它接收来自边缘平面与中心平面的推理请求，根据配置动态适配 LoRA 模型（通过 `default_adapter` 与 `default_adapter_path`），并将请求转发至上游 vLLM 服务。
+
+该平面还承担了安全与配置职责：支持 API Key 验证（`_verify_api_key`）、SSL 证书配置（`_build_upstream_verify`）、上游健康检查（`_is_vllm_ready`）以及请求模型名自动替换（`_prepare_payload_for_upstream`）。当上游 vLLM 返回 4xx 错误时，代理层直接透传客户端错误；当返回 5xx 或网络异常时，代理层统一返回 503 服务不可用，确保调用方获得一致的故障语义。
+
+> 📎 参考：[central-edge-model-service/app/main.py](https://github.com/Ttungx/tanwei/blob/main/central-edge-model-service/app/main.py#L1-L119)
+
+## 逻辑拓扑与数据流
+
+从数据流视角看，三层平面构成一个闭环的检测-分析-决策流水线。边缘平面从网络流量中提取特征，经五阶段流水线生成结构化报告，通过 HTTP 投递至中心平面；中心平面对报告进行持久化、案件化与关联分析，并在需要时调用模型平面获取 LLM 的语义理解能力；最终，分析结果通过控制台反馈给操作人员，或通过中心平面回传指令给边缘平面执行处置动作。
+
+下表从五个维度对比三平面的核心特征：
+
+| 维度 | 边缘计算平面 | 中心控制平面 | 模型推理平面 |
+|------|--------------|--------------|--------------|
+| **核心职责** | 流量采集、实时检测、取证缓存 | 报告归档、案件管理、复核决策 | 模型推理、适配管理、安全代理 |
+| **部署位置** | 边缘节点/旁路镜像端口 | 云侧/管理网段 | 云侧/与 vLLM 同网段 |
+| **通信方向** | 上行报告、下行指令 | 双向（边缘↔模型） | 上行转发、下行响应 |
+| **状态存储** | 内存任务字典（开发模式） | SQLite（生产可替换） | 无状态 |
+| **伸缩方式** | 按区域/流量水平扩展 | 按案件吞吐量扩容 | 按 vLLM 实例数扩容 |
+
+**三平面核心特征对比**
+
+这种拓扑设计的核心优势在于**故障域隔离**：模型平面故障不会阻塞边缘平面的检测流水线（边缘可降级使用本地 SVM 或缓存模型），中心平面故障不会影响边缘平面的实时采集（边缘可本地缓存报告待重传），边缘平面故障不会影响中心平面的历史案件分析。三层之间通过异步 HTTP 与本地缓存实现最终一致性，而非强一致性依赖。
+
+> 📎 参考：[edge-agent/app/main.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/main.py#L1-L200), [central-agent/app/main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L1-L200), [central-edge-model-service/app/main.py](https://github.com/Ttungx/tanwei/blob/main/central-edge-model-service/app/main.py#L1-L119)
+
+## 环境变量与平面绑定关系
+
+三层的物理绑定通过 Docker Compose 与统一的环境变量配置完成。每个平面通过服务名（如 `central-agent`、`edge-agent`、`central-edge-model-service`）在内部网络互访，同时支持通过环境变量覆盖外部地址，便于多环境部署与本地开发。关键绑定变量包括：
+
+- `CENTRAL_AGENT_URL`：边缘平面指向中心平面的地址
+- `SVM_SERVICE_URL`：边缘平面指向 SVM 服务的地址
+- `CLASSIFICATION_MODEL_BASE_URL`：边缘平面指向模型平面的地址
+- `CENTRAL_AGENT_DB_PATH`：中心平面 SQLite 存储路径
+- `vllm_base_url`：模型平面指向上游 vLLM 的地址
+
+这些变量共同构成了三层平面的网络拓扑配置面，使同一份镜像可在开发、测试、生产环境中通过不同的环境变量组合快速切换拓扑结构。

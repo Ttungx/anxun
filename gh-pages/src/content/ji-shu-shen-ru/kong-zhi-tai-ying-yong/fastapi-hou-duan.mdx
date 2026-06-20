@@ -1,0 +1,159 @@
+---
+title: "本文档聚焦于 Console 控制台后端（`console/backend`）与 Central Edge Model Service 代理层的架构设计与实现细节"
+---
+
+本文档聚焦于 Console 控制台后端（`console/backend`）与 Central Edge Model Service 代理层的架构设计与实现细节。前者作为前端与边缘/中心服务之间的编排入口，提供文件上传、任务管理、边缘路由及控制面代理能力；后者则作为 LLM 推理服务的统一网关，处理模型适配、API 转发与上游健康探测。两者共同构成项目控制平面的核心枢纽。
+
+## 1. 整体架构概览
+
+Console 后端采用单服务多职责模式，通过 FastAPI 的 lifespan 机制管理全局状态，对外暴露 REST 接口，内部通过 `httpx` 异步客户端与 `central-agent` 和 `edge-agent` 通信。其职责可归纳为三层：**接入层**（文件上传、静态托管、CORS）、**编排层**（任务状态机、边缘路由决策）与 **代理层**（CentralAgentClient 转发控制面请求）。
+
+Central Edge Model Service 则是一个轻量级反向代理，专为 vLLM 推理服务设计。它拦截 `/v1/chat/completions` 请求，在转发前根据配置注入 Adapter 标识，并通过 `/health` 端点向上游健康状态暴露自身就绪情况，供服务发现与负载均衡使用。
+
+```text
+graph TB
+    subgraph "Console Frontend"
+        A[React 前端]
+    end
+
+    subgraph "Console Backend"
+        B[FastAPI main.py]
+        C[CentralAgentClient]
+        D[edge_routing.py]
+    end
+
+    subgraph "Central Edge Model Service"
+        E[FastAPI 代理层]
+        F[config.py Settings]
+        G[vLLM 上游]
+    end
+
+    subgraph "边缘与中心 Agent"
+        H[edge-agent]
+        I[central-agent]
+    end
+
+    A --> B
+    B --> C
+    B --> D
+    C --> I
+    D --> H
+    B --> H
+    E --> G
+    E -.->|健康检查| G
+    F --> E
+
+    style B fill:#e1f5fe
+    style E fill:#f3e5f5
+```
+
+> 📎 参考：[main.py](https://github.com/Ttungx/tanwei/blob/main/console/backend/app/main.py), [central_client.py](https://github.com/Ttungx/tanwei/blob/main/console/backend/app/central_client.py), [main.py](https://github.com/Ttungx/tanwei/blob/main/central-edge-model-service/app/main.py)
+
+## 2. Console 后端核心设计
+
+### 2.1 应用生命周期与全局状态
+
+Console 后端使用 `@asynccontextmanager` 定义 lifespan，在启动时输出关键环境变量（Edge Agent URL、Central Agent URL、上传目录），并在全局作用域初始化 `CentralAgentClient` 单例与内存任务字典 `tasks`。任务状态通过 `TaskStatus` 与 `ActiveTaskSummary` 两个 Pydantic 模型序列化，支持阶段进度、单边缘进度、恢复标记等多维字段。
+
+```python
+tasks: Dict[str, Dict[str, Any]] = {}
+central_agent_client = CentralAgentClient(CENTRAL_AGENT_URL, logger)
+```
+
+任务 ID 生成遵循 `YYYYMMDD-HHMMSS-&#123;uuid8&#125;` 格式，确保全局唯一性与可读性。上传目录通过 `UPLOAD_DIR` 环境变量控制，默认 `/app/uploads`，并在启动时自动创建。
+
+> 📎 参考：[main.py](https://github.com/Ttungx/tanwei/blob/main/console/backend/app/main.py#L1-L120)
+
+### 2.2 边缘路由策略
+
+边缘路由由 `edge_routing.py` 独立封装，提供纯函数式的决策逻辑。`resolve_edge_targets` 函数根据请求参数返回 `(edge_id, url)` 元组列表，支持两种模式：
+
+- **单点模式**：默认路由至 `selected_edge_id`，若 ID 不在 `EDGE_URL_MAP` 中则抛出 `ValueError`；
+- **广播模式**：当 `broadcast_enabled=True` 且 `broadcast_edge_ids` 非空时，仅向指定列表中的边缘节点分发请求。
+
+`EDGE_URL_MAP` 在启动时通过 `_build_edge_url_map` 解析环境变量 `EDGE_URL_MAP_STR`（格式 `edge1=http://... , edge2=http://...`），并内置 `DISCOVERABLE_MULTI_EDGE_URLS` 字典，便于多容器环境下的服务发现。
+
+> 📎 参考：[edge_routing.py](https://github.com/Ttungx/tanwei/blob/main/console/backend/app/edge_routing.py)
+
+### 2.3 CentralAgentClient 代理模式
+
+`CentralAgentClient` 封装了与 Central Agent 的所有交互，采用同步 `httpx` 客户端（`_get`/`_post`），配合 30 秒 GET 超时与 120 秒 POST 超时。其核心设计模式是 **熔断降级**：任何 `HTTPError` 均被捕获并转换为模拟数据（`build_mock_edges`、`build_mock_latest_report` 等），确保前端在中心服务不可用时仍能渲染界面。
+
+关键代理方法包括：
+
+| 方法 | 功能 | 降级策略 |
+|------|------|----------|
+| `list_edges()` | 获取边缘节点列表及最新报告摘要 | 返回带默认值的模拟边缘列表 |
+| `get_latest_report(edge_id)` | 拉取指定边缘的最新检测报告 | 返回模拟报告，包含 headline 覆盖 |
+| `analyze_edge(edge_id)` | 触发单边缘分析并同步返回最新报告 | 返回模拟报告，`triggered=True` |
+| `analyze_network(edge_ids)` | 触发全网络或指定边缘集合分析 | 返回模拟网络分析摘要 |
+| `list_cases(status)` | 查询案件列表 | 未在截断部分展示，遵循相同降级模式 |
+
+该方法层通过 `build_edge_latest_report` 统一规范化响应结构，将中心返回的复杂 envelope 转换为前端友好的字典视图，包含 `summary.threat_count`、`summary.risk_level` 等字段。
+
+> 📎 参考：[central_client.py](https://github.com/Ttungx/tanwei/blob/main/console/backend/app/central_client.py#L1-L200)
+
+## 3. Central Edge Model Service 代理层
+
+### 3.1 服务定位与请求流
+
+该服务位于模型推理链路的前端，对外提供 OpenAI 兼容的 `/v1/chat/completions` 接口，对内转发至 vLLM 实例。其核心价值在于 **Adapter 自动注入** 与 **健康状态聚合**。
+
+```text
+sequenceDiagram
+    participant C as Client
+    participant P as Proxy Service
+    participant V as vLLM Upstream
+
+    C-P: POST /v1/chat/completions
+    Note over P: 1. 验证 API Key
+    Note over P: 2. 检查 Adapter 配置
+    Note over P: 3. 替换/注入 model 字段
+    P-V: POST /v1/chat/completions (转发)
+    V--P: 200 OK (推理结果)
+    P--C: 200 OK (透传响应)
+```
+
+> 📎 参考：[main.py](https://github.com/Ttungx/tanwei/blob/main/central-edge-model-service/app/main.py#L1-L119)
+
+### 3.2 Adapter 与模型路由逻辑
+
+在 `_prepare_payload_for_upstream` 中，代理层实现了条件模型替换逻辑：当 `enable_adapters=True` 且请求中 `model` 字段为空或与 `model_name` 一致时，将 `model` 替换为 `default_adapter`（通常为 LoRA Adapter 标识）。否则保留客户端指定的模型名称。这允许在未显式指定模型时，自动路由至微调后的边缘适配模型，无需修改前端调用代码。
+
+配置通过 `pydantic_settings` 加载，支持 `ENABLE_ADAPTERS`、`DEFAULT_ADAPTER`、`DEFAULT_ADAPTER_PATH`、`VLLM_MAX_LORA_RANK` 等参数，其中 `VLLM_MAX_LORA_RANK` 用于限制 vLLM 动态加载 LoRA 时的最大秩，防止显存溢出。
+
+> 📎 参考：[main.py](https://github.com/Ttungx/tanwei/blob/main/central-edge-model-service/app/main.py#L60-L90), [config.py](https://github.com/Ttungx/tanwei/blob/main/central-edge-model-service/app/config.py)
+
+### 3.3 上游健康探测与 SSL 支持
+
+`/health` 端点返回聚合状态：`upstream_ready` 通过异步调用 vLLM `/health` 接口探测，超时时间取 `upstream_timeout_seconds` 与 5 秒的较小值。`build_health_payload` 同时暴露 `adapters_enabled` 与 `default_adapter`，便于运维侧监控当前代理层的实际路由配置。
+
+SSL 方面，`_build_upstream_verify` 支持通过 `SSL_CERT_FILE` 或 `SSL_CERT_DIR` 环境变量自定义 CA 证书，适用于 vLLM 服务启用 mTLS 的场景。`upstream_trust_env` 参数控制是否信任系统代理环境变量，默认关闭以保持容器内网络行为的确定性。
+
+> 📎 参考：[main.py](https://github.com/Ttungx/tanwei/blob/main/central-edge-model-service/app/main.py#L25-L55), [openapi.py](https://github.com/Ttungx/tanwei/blob/main/central-edge-model-service/app/openapi.py)
+
+## 4. 配置与环境变量速查
+
+| 环境变量 | 所属服务 | 默认值 | 说明 |
+|---------|---------|--------|------|
+| `EDGE_AGENT_URL` | Console Backend | `http://edge-agent:8002` | 主边缘 Agent 地址 |
+| `CENTRAL_AGENT_URL` | Console Backend | `http://central-agent:8003` | 中心 Agent 地址 |
+| `EDGE_URL_MAP` | Console Backend | 空 | 边缘 ID 到 URL 的映射，逗号分隔 |
+| `EDGE_AGENT_POLL_SOFT_LIMIT` | Console Backend | `120` | 轮询软限制次数 |
+| `EDGE_AGENT_POLL_HARD_LIMIT` | Console Backend | `600` | 轮询硬限制次数 |
+| `UPLOAD_DIR` | Console Backend | `/app/uploads` | PCAP 文件上传目录 |
+| `API_KEY` | Model Service | 空 | 客户端 API 密钥，空则跳过验证 |
+| `VLLM_BASE_URL` | Model Service | `http://127.0.0.1:8000` | vLLM 上游地址 |
+| `ENABLE_ADAPTERS` | Model Service | `False` | 是否启用 LoRA Adapter 自动注入 |
+| `DEFAULT_ADAPTER` | Model Service | 空 | 默认 Adapter 模型名称 |
+| `UPSTREAM_TIMEOUT_SECONDS` | Model Service | `60.0` | 上游请求超时 |
+
+> 📎 参考：[main.py](https://github.com/Ttungx/tanwei/blob/main/console/backend/app/main.py#L40-L80), [config.py](https://github.com/Ttungx/tanwei/blob/main/central-edge-model-service/app/config.py)
+
+## 5. 关键设计权衡与扩展建议
+
+**同步 vs 异步客户端**：`CentralAgentClient` 采用同步 `httpx`，在 FastAPI 的异步生命周期中可能阻塞事件循环。当前请求量较低时风险可控，但若需支持高并发控制面查询，建议迁移至 `httpx.AsyncClient` 或引入 `asyncio.to_thread` 包装。
+
+**内存任务状态**：`tasks` 字典驻留内存，服务重启后状态丢失。结合 Docker 部署场景，建议后续集成 Redis 或 SQLite（项目已引入 `storage.py`）实现持久化，相关内容可参考 [SQLite 存储与报告归档机制](21-sqlite-cun-chu-yu-bao-gao-gui-dang-ji-zhi)。
+
+**代理层无状态性**：Model Service 当前不缓存对话上下文，完全依赖 vLLM 侧状态。若需实现多轮对话的会话管理或请求限流，可在该层引入 FastAPI 依赖注入（`Depends`）与中间件机制。

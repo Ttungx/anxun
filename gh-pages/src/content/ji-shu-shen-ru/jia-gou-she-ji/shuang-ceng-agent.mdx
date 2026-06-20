@@ -1,0 +1,221 @@
+---
+title: "本文档详细阐述系统中 **edge-agent（边缘执行型 Agent）** 与 **central-agent（中心编排型 Agent）** 的双层循环架构设计"
+---
+
+本文档详细阐述系统中 **edge-agent（边缘执行型 Agent）** 与 **central-agent（中心编排型 Agent）** 的双层循环架构设计。该架构实现了边缘侧实时检测闭环与中心侧案件复核开环的职责分离，确保端云协同的高效性与红线约束的严格执行。
+
+## 1. 架构概览
+
+双层 Agent 循环架构由两个独立但协同的闭环组成：边缘侧执行闭环与中心侧复核开环。两者通过严格的 Event Package 契约进行通信，禁止原始流量数据上云。
+
+```text
+flowchart TD
+    subgraph "edge-agent 闭环: sense → assess → cache → act"
+        direction LR
+        E1["sense<br/>五阶段检测"] --> E2["assess<br/>标签与证据"] --> E3["cache<br/>证据缓存"] --> E4["act<br/>响应中心指令"]
+        E4 -.-> E1
+    end
+
+    subgraph "central-agent 开环: ingest → triage → investigation → resolution"
+        direction LR
+        C1["ingest<br/>接收 Event"] --> C2["triage<br/>review_loop"] --> C3["investigation<br/>回拉 context"] --> C4["resolution<br/>最终标签"]
+        C4 -.-> C2
+    end
+
+    E2 -- "Event Package" --> C1
+    C3 -- "context request" --> E4
+    C4 -- "correction record" --> E3
+```
+
+**图 1：双层 Agent 循环架构拓扑**  
+*左侧为边缘执行闭环，右侧为中心复核开环，箭头表示主要数据流向。*
+
+> 📎 参考：[architecture.md](https://github.com/Ttungx/tanwei/blob/main/docs/design-docs/architecture.md#L30-L40), [review_loop.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/review_loop.py#L1-L100), [main.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/main.py#L1-L100)
+
+## 2. 边缘执行闭环：sense → assess → cache → act
+
+### 2.1 阶段定义
+
+| 阶段 | 职责 | 核心模块 | 状态标记 |
+|------|------|----------|----------|
+| **sense** | 流量接收、流重组、五阶段检测 | `FlowProcessor`、`Windowing`、`SVM`、`LLM` | `pending → flow_reconstruction → svm_filtering → llm_inference → completed` |
+| **assess** | 生成标签、置信度、evidence 摘要 | `ClassificationModelClient`、`GuardrailPolicy` | 输出 `edge_label`、`edge_confidence` |
+| **cache** | 写入短期证据缓存（`event_id, evidence_id` 级别） | `EvidenceCache` | TTL 默认 900 秒 |
+| **act** | 响应 central-agent 的取证与观察指令 | `CentralReporter`、`ObservationPolicy` | 非阻塞主检测链 |
+
+> 📎 参考：[architecture.md](https://github.com/Ttungx/tanwei/blob/main/docs/design-docs/architecture.md#L30-L40), [main.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/main.py#L70-L90), [flow_processor.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/flow_processor.py#L1-L50)
+
+### 2.2 五阶段检测主链（Sense 阶段）
+
+Sense 阶段内部采用严格的五阶段流水线，每阶段均受时间窗口、包数量、Token 长度的双重截断约束：
+
+```text
+flowchart LR
+    S1["流重组<br/>FlowProcessor"] --> S2["双重截断<br/>60s/10packets/690tokens"]
+    S2 --> S3["SVM 初筛<br/>svm-filter-service"]
+    S3 --> S4["跨模态分词<br/>TrafficTokenizer"]
+    S4 --> S5["LLM 推理<br/>central-edge-model-service"]
+```
+
+**图 2：边缘五阶段检测流水线**  
+*数据经逐层处理，每层均执行截断与过滤。*
+
+> 📎 参考：[architecture.md](https://github.com/Ttungx/tanwei/blob/main/docs/design-docs/architecture.md#L60-L80), [flow_processor.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/flow_processor.py#L80-L120)
+
+### 2.3 证据缓存机制（Cache 阶段）
+
+边缘侧维护 `EvidenceCache`，以 `(event_id, evidence_id)` 为键存储短期取证数据。缓存 TTL 可通过环境变量 `EVIDENCE_CACHE_TTL_SECONDS` 配置（默认 900 秒）。当 central-agent 回拉 context 时，edge-agent 优先从缓存读取，避免重复取证。
+
+```python
+# edge-agent/app/main.py
+evidence_cache = EvidenceCache(default_ttl_seconds=EVIDENCE_CACHE_TTL_SECONDS)
+observation_policy = ObservationPolicy(default_ttl_seconds=EVIDENCE_CACHE_TTL_SECONDS)
+```
+
+> 📎 参考：[main.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/main.py#L180-L190)
+
+## 3. 中心复核开环：ingest → triage → investigation → resolution
+
+### 3.1 阶段定义
+
+| 阶段 | 职责 | 核心模块 | 输出 |
+|------|------|----------|------|
+| **ingest** | 接收 Event Package、去重、挂入案件 | `ReportStore` | `case_id`、`event_id` |
+| **triage** | Review Loop 决定 `confirm / correct / request_more_context` | `ReviewLoop` | 决策分支 |
+| **investigation** | 调用 edge retrieval、查历史案件、构建 correlation summary，按需下发 `increase_observation` / `track_entity` | `EdgeClient`、`ReportStore` | `retrieved_context_summary` |
+| **resolution** | 产出最终标签、置信度、理由，写入 correction record | `ReportStore`、`LLMClient` | `final_label`、`correction_record` |
+
+> 📎 参考：[architecture.md](https://github.com/Ttungx/tanwei/blob/main/docs/design-docs/architecture.md#L40-L50), [review_loop.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/review_loop.py#L1-L100)
+
+### 3.2 Review Loop 核心逻辑
+
+`ReviewLoop.review_case` 方法是中心复核的核心入口，其决策树如下：
+
+```text
+flowchart TD
+    Start["开始 review_case"] --> Fetch["获取 case 与 events"]
+    Fetch --> CheckRetrieval["检查 retrieval_handle"]
+    CheckRetrieval -->|可用| CheckPending["context 是否已在 pending"]
+    CheckPending -->|是| LLM["LLM 分析"]
+    CheckPending -->|否| CheckEdgeSignal{"边缘信号是否弱?"}
+    CheckEdgeSignal -->|是| RequestContext["request_more_context<br/>下发 increase_observation"]
+    CheckEdgeSignal -->|否| LLM
+    LLM --> CheckLLMContext{"LLM 是否需要更多 context?"}
+    CheckLLMContext -->|是| RequestContext
+    CheckLLMContext -->|否| Resolve["resolve_case<br/>写入最终标签"]
+    Resolve --> CheckDecision{"decision == correct?"}
+    CheckDecision -->|是| InsertCorrection["插入 correction_record"]
+    CheckDecision -->|否| CheckTracking{"置信度 >= 0.9<br/>且支持 followup?"}
+    CheckTracking -->|是| TrackEntity["下发 track_entity"]
+    CheckTracking -->|否| End["结束"]
+    InsertCorrection --> CheckTracking
+    TrackEntity --> End
+    RequestContext --> End
+```
+
+**图 3：Review Loop 决策树**  
+*基于边缘信号强度与 LLM 需求的动态上下文请求策略。*
+
+> 📎 参考：[review_loop.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/review_loop.py#L40-L180)
+
+### 3.3 运行时抽象：Legacy 与 LangGraph
+
+`review_runtime.py` 提供了两种运行时实现，通过环境变量 `CENTRAL_AGENT_REVIEW_RUNTIME` 切换：
+
+| 运行时 | 实现类 | 持久化 | 适用场景 |
+|--------|--------|--------|----------|
+| **legacy** | `ReviewLoop` | 内存 + SQLite | 快速原型、轻量级部署 |
+| **langgraph** | `LangGraphReviewRuntime` | `AsyncSqliteSaver` | 需要状态检查点、复杂工作流编排 |
+
+```python
+# central-agent/app/review_runtime.py
+def resolve_review_runtime_name() -> str:
+    value = os.getenv("CENTRAL_AGENT_REVIEW_RUNTIME", "legacy").strip().lower()
+    return value or "legacy"
+```
+
+LangGraph 运行时通过 `thread_id = f"&#123;prefix&#125;:&#123;case_id&#125;:&#123;uuid&#125;"` 确保每次复核请求独立，避免检查点状态污染。
+
+> 📎 参考：[review_runtime.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/review_runtime.py#L1-L60)
+
+## 4. 端云通信契约
+
+### 4.1 Event Package 结构
+
+edge-agent → central-agent 的主契约为 `EventPackageIn`，其核心字段包括：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `edge_id` | string | 边缘节点标识 |
+| `event_id` | string | 事件唯一标识 |
+| `flow_id` | string | 流标识 |
+| `source` | string | 事件来源 |
+| `reported_at` | string | 上报时间 ISO 8601 |
+| `event` | object | 事件主体 |
+| └ `identity` | object | 五元组、流元信息 |
+| └ `flow_summary` | object | 流统计摘要 |
+| └ `edge_assessment` | object | 边缘标签、置信度 |
+| └ `lightweight_evidence` | object | 轻量证据摘要 |
+| └ `local_context` | object | 本地上下文 |
+| └ `retrieval_handle` | object | 取证句柄（evidence_id、available_levels） |
+
+> 📎 参考：[architecture.md](https://github.com/Ttungx/tanwei/blob/main/docs/design-docs/architecture.md#L70-L90)
+
+### 4.2 上云白名单与黑名单
+
+**上云白名单**：五元组、流元信息、edge 标签/置信度、压缩 token、retrieval handle、correction record 事实字段。
+
+**上云黑名单**：原始 pcap/payload、完整十六进制包、`flow_text`、边缘 prompt/模型全文输出、本地路径/URL/环境变量/异常栈。
+
+```python
+# edge-agent/app/central_reporter.py
+async def report_event(self, payload: dict[str, Any]) -> dict[str, Any]:
+    url = f"{self.base_url}/api/v1/events"
+    async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+        response = await client.post(url, json=payload)
+```
+
+> 📎 参考：[architecture.md](https://github.com/Ttungx/tanwei/blob/main/docs/design-docs/architecture.md#L80-L100), [central_reporter.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/central_reporter.py#L40-L70)
+
+## 5. 失败隔离与容错策略
+
+双层架构通过严格的边界隔离确保单点故障不扩散：
+
+| 故障场景 | 影响范围 | 处理策略 |
+|----------|----------|----------|
+| 单个 edge 任务失败 | 仅该边缘任务 | edge-agent 内部标记 `failed`，不影响其他任务 |
+| edge-agent 不可达 | console 查询失败 | 返回明确失败状态，**不生成 mock** |
+| edge → central 上报失败 | 仅该事件上报 | 不阻断边缘闭环，edge-agent 继续本地检测 |
+| central → edge 回拉失败 | 仅当前案件 | 影响上下文获取，不影响已归档报告 |
+| central 单案件复核失败 | 仅该案件 | 不破坏已归档报告，保持 case 状态不变 |
+
+> 📎 参考：[architecture.md](https://github.com/Ttungx/tanwei/blob/main/docs/design-docs/architecture.md#L100-L110)
+
+## 6. 工程指标红线
+
+双层架构的运行效率受以下指标约束：
+
+| 指标 | 目标 | 红线 | 告警阈值 |
+|------|------|------|----------|
+| SVM 推理延迟 | < 1ms | > 10ms | > 10ms 告警 |
+| LLM 推理延迟 | < 100ms | > 500ms | > 500ms 告警 |
+| 端到端检测延迟 | < 5s | > 30s | > 30s 超时 |
+| 带宽压降率 | > 70% | < 50% | < 50% 不达标 |
+| SVM 异常召回率 | > 85% | < 70% | < 70% 不达标 |
+
+> 📎 参考：[architecture.md](https://github.com/Ttungx/tanwei/blob/main/docs/design-docs/architecture.md#L110-L117)
+
+## 7. 技术栈红线
+
+- **edge-agent**：禁止 torch/tensorflow/transformers；禁止 pandas 进运行时。
+- **central-agent**：不本地常驻巨型模型（仅外部 LLM API）。
+- **console**：唯一统一控制台，不允许旁路调用 `svm-filter-service` / `central-edge-model-service`。
+
+> 📎 参考：[architecture.md](https://github.com/Ttungx/tanwei/blob/main/docs/design-docs/architecture.md#L20-L25)
+
+---
+
+**延伸阅读**：  
+- 边缘五阶段检测流水线的详细实现，请参阅 [边缘五阶段检测流水线](8-bian-yuan-wu-jie-duan-jian-ce-liu-shui-xian)。  
+- 中心侧复核运行时的 LangGraph 实现，请参阅 [复核运行时：Legacy 与 LangGraph](12-fu-he-yun-xing-shi-legacy-yu-langgraph)。  
+- 端云通信契约的完整规范，请参阅 [端云通信边界与契约约束](6-duan-yun-tong-xin-bian-jie-yu-qi-yue-yue-shu)。

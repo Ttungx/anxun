@@ -1,0 +1,189 @@
+---
+title: "本文档阐述系统中 **SVM 流量过滤服务** 与 **LLM 推理服务** 的架构设计、核心组件及协同工作流程"
+---
+
+本文档阐述系统中 **SVM 流量过滤服务** 与 **LLM 推理服务** 的架构设计、核心组件及协同工作流程。前者作为第一级过滤器以微秒级延迟处理网络流量，后者在中心侧对 SVM 标记为异常的流量执行深度语义分析，形成"轻量过滤 + 深度推理"的双层检测体系。
+
+## 系统架构总览
+
+```
+graph LR
+    subgraph Edge Layer ["边缘层 (Edge Agent)"]
+        A[流量采集] --> B[特征提取<br/>32维向量]
+        B --> C{SVM 过滤服务<br/>svm-filter-service:8001}
+    end
+
+    subgraph Center Layer ["中心层 (Central + Model)"]
+        C -->|正常流量| D[直接归档]
+        C -->|异常流量| E[Central Agent]
+        E --> F[LLM 推理服务<br/>central-edge-model-service]
+        F --> G[深度语义分析]
+        G --> H[复核与案件闭环]
+    end
+
+    style C fill:#e1f5fe,stroke:#01579b,stroke-width:2px
+    style F fill:#f3e5f5,stroke:#4a148c,stroke-width:2px
+```
+
+SVM 过滤服务与 LLM 推理服务通过 **异步 HTTP 调用** 解耦，边缘侧优先完成统计特征级过滤，中心侧对可疑流量进行大模型推理，实现计算负载与检测精度的最优分配。
+
+> 📎 参考：[svm-filter-service/app/main.py](https://github.com/Ttungx/tanwei/blob/main/svm-filter-service/app/main.py#L1-L75), [edge-agent/app/svm_client.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/svm_client.py#L1-L73), [central-agent/app/llm_client.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/llm_client.py#L1-L50)
+
+## 核心组件详解
+
+### 1. SVM 过滤服务（svm-filter-service）
+
+SVM 过滤服务是一个独立的 FastAPI 微服务，负责接收边缘端提取的 32 维流量特征向量，返回二分类结果（正常/异常）。
+
+**服务启动与模型加载流程**：
+- 服务启动时从 `/app/models/saved/` 加载预训练的 `svm_model.pkl` 与 `scaler.pkl`
+- 若模型文件不存在，服务进入 503 就绪态并记录错误日志，防止未训练模型进入生产
+- 开发模式下保留 `train_default_model()` 作为本地回退，但生产环境必须挂载预训练模型
+
+**核心 API 端点**：
+
+| 端点 | 方法 | 功能 |
+|------|------|------|
+| `/api/classify` | POST | 接收特征向量，返回预测结果 |
+| `/health` | GET | 健康检查（存活态） |
+| `/ready` | GET | 就绪检查（模型已加载） |
+
+**预测响应结构**：
+```json
+{
+  "prediction": 0,
+  "label": "normal",
+  "confidence": 0.97,
+  "latency_ms": 0.12
+}
+```
+
+> 📎 参考：[svm-filter-service/app/main.py](https://github.com/Ttungx/tanwei/blob/main/svm-filter-service/app/main.py#L142-L161), [svm-filter-service/app/main.py](https://github.com/Ttungx/tanwei/blob/main/svm-filter-service/app/main.py#L79-L140)
+
+### 2. 统一特征提取器（feature_extractor）
+
+特征提取器是整个检测系统的 **单一事实来源（Single Source of Truth）**，确保训练与推理阶段的特征语义完全一致。32 维特征向量按语义分为 6 个组：
+
+| 组 | 索引 | 特征名称 | 语义说明 |
+|----|------|----------|----------|
+| A | 0-7 | 基础统计特征 | 帧长度、IP 长度、TCP 负载长度、TTL 的均值与标准差，总字节数 |
+| B | 8-11 | 协议类型特征 | IP 协议号、TCP/UDP/其他协议占比 |
+| C | 12-19 | TCP 行为特征 | 窗口大小统计、SYN/ACK/PSH/FIN/RST 标志计数、平均头部长度 |
+| D | 20-23 | 时间特征 | 流持续时间、包间到达时间统计、包速率 |
+| E | 24-27 | 端口特征 | 源/目的端口 Shannon 熵、知名端口占比、高端口占比 |
+| F | 28-31 | 地址特征 | 唯一目的 IP 数、内网 IP 占比、DF 标志占比、归一化 IP ID |
+
+提取器提供两个入口点：
+- `extract_features_from_packet_text()`：解析 TrafficLLM 格式的 `<packet>:` 文本描述（训练阶段使用）
+- `extract_features_from_flow()`：聚合原始包字典列表（边缘推理阶段使用）
+
+> 📎 参考：[svm-filter-service/feature_extractor.py](https://github.com/Ttungx/tanwei/blob/main/svm-filter-service/feature_extractor.py#L16-L73), [svm-filter-service/feature_extractor.py](https://github.com/Ttungx/tanwei/blob/main/svm-filter-service/feature_extractor.py#L149-L200)
+
+### 3. 边缘 SVM 客户端（svm_client）
+
+边缘端通过 `svm_client.py` 封装对 SVM 过滤服务的 HTTP 调用，关键设计要点：
+
+- **连接池复用**：使用模块级 `httpx.AsyncClient` 单例，避免对同一 pcap 的数百次分类请求重复建立连接
+- **超时与熔断**：默认超时 5 秒，超时或服务端错误时抛出 `HTTPException(503)`，携带标准化错误码 `SVM_SERVICE_UNAVAILABLE`
+- **优雅关闭**：提供 `close_client()` 用于应用关闭时清理连接池
+
+> 📎 参考：[edge-agent/app/svm_client.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/svm_client.py#L17-L36), [edge-agent/app/svm_client.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/svm_client.py#L39-L73)
+
+### 4. LLM 推理服务（central-edge-model-service）
+
+LLM 推理服务作为中心侧模型网关，接收来自 Central Agent 的深度分析请求。该服务基于 FastAPI + vLLM/ transformers 构建，提供大模型推理 API，支持对 SVM 过滤后的异常流量进行语义级分析。
+
+与 SVM 服务的关键差异：
+
+| 维度 | SVM 过滤服务 | LLM 推理服务 |
+|------|-------------|-------------|
+| 延迟要求 | 微秒级（&lt;1ms） | 百毫秒级（可接受） |
+| 计算复杂度 | 低（线性核） | 高（Transformer 前向传播） |
+| 部署位置 | 边缘侧/独立服务 | 中心侧/GPU 节点 |
+| 输入模态 | 32 维统计特征 | 流量文本描述 + 上下文 |
+| 输出类型 | 二分类标签 | 语义分析报告 + 威胁标签 |
+
+> 📎 参考：[central-edge-model-service/app/main.py](https://github.com/Ttungx/tanwei/blob/main/central-edge-model-service/app/main.py#L1-L80), [central-agent/app/llm_client.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/llm_client.py#L1-L80)
+
+## 训练与部署流水线
+
+### 模型训练
+
+SVM 模型训练脚本 `train_svm.py` 采用多数据集联合训练策略：
+
+**数据集来源**：
+- `dapt-2020`：现代 Web 攻击检测数据集
+- `iscx-botnet-2014`：僵尸网络流量数据集
+- `ustc-tfc-2016`：入侵检测数据集
+- `csic-2010`：HTTP 攻击数据集（因文本格式无 `<packet>:` 块，自动跳过）
+
+**训练流程**：
+1. 从各数据集加载 JSONL 样本，通过统一特征提取器转换为 32 维向量
+2. 自动过滤无法解析的样本（如 CSIC HTTP 文本格式）
+3. 使用 `StandardScaler` 进行特征标准化
+4. 支持两种模型选择：`LinearSVC`（默认，快速）或 `SVC(kernel='rbf')`（通过网格搜索调优）
+5. 通过 `adjust_threshold_for_normal_recall()` 调整决策阈值，确保正常流量过滤率 ≥90%
+
+**性能基准**（单样本推理延迟，2000 次迭代测量）：
+
+| 指标 | 值 |
+|------|-----|
+| 平均延迟 | ~50 μs |
+| 中位延迟 | ~45 μs |
+| P99 延迟 | ~120 μs |
+
+> 📎 参考：[svm-filter-service/models/train_svm.py](https://github.com/Ttungx/tanwei/blob/main/svm-filter-service/models/train_svm.py#L54-L127), [svm-filter-service/models/train_svm.py](https://github.com/Ttungx/tanwei/blob/main/svm-filter-service/models/train_svm.py#L129-L174), [svm-filter-service/models/train_svm.py](https://github.com/Ttungx/tanwei/blob/main/svm-filter-service/models/train_svm.py#L176-L250)
+
+### 模型部署
+
+训练完成后，需将以下产物挂载到 SVM 过滤服务的 `/app/models/saved/` 目录：
+- `svm_model.pkl`：序列化后的 scikit-learn 模型
+- `scaler.pkl`：序列化后的 `StandardScaler` 对象
+- `metadata.json`：模型元数据（特征维度、训练数据集、性能指标）
+
+服务启动时自动加载模型，`/ready` 端点仅在模型成功加载后返回 200，供 Kubernetes/Docker Compose 健康检查使用。
+
+> 📎 参考：[svm-filter-service/app/main.py](https://github.com/Ttungx/tanwei/blob/main/svm-filter-service/app/main.py#L66-L75), [svm-filter-service/app/main.py](https://github.com/Ttungx/tanwei/blob/main/svm-filter-service/app/main.py#L142-L161)
+
+## 与 LLM 推理服务的协同机制
+
+边缘侧流量处理流水线中，SVM 过滤与 LLM 推理形成 **两级过滤漏斗**：
+
+```
+graph TD
+    A[原始流量] --> B[边缘 Agent]
+    B --> C[32维特征提取]
+    C --> D{SVM 过滤}
+    D -->|预测=0 正常| E[流量直接归档]
+    D -->|预测=1 异常| F[上报 Central Agent]
+    F --> G{是否需要深度分析}
+    G -->|是| H[LLM 推理服务]
+    G -->|否| I[标记为低置信异常]
+    H --> J[生成语义分析报告]
+    J --> K[复核工作流]
+    K --> L[案件闭环]
+```
+
+**协同关键点**：
+- SVM 过滤服务专注于 **高吞吐、低延迟** 的一级过滤，目标是过滤 99% 正常流量
+- 仅当 SVM 置信度高于阈值且预测为异常时，才触发中心侧的 LLM 推理
+- LLM 推理服务处理延迟较高（通常数百毫秒），因此仅对可疑流量执行，避免资源浪费
+- 边缘端通过 `svm_client.py` 的 `classify()` 方法发起同步调用，中心侧通过 `llm_client.py` 异步调用模型服务
+
+> 📎 参考：[edge-agent/app/svm_client.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/svm_client.py#L39-L73), [central-agent/app/llm_client.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/llm_client.py#L1-L80)
+
+## 关键设计约束与边界
+
+- **特征语义一致性**：训练与推理必须使用同一份 `feature_extractor.py`，禁止在边缘端重新实现特征逻辑，否则会导致严重的分布偏移
+- **模型热更新**：当前版本需重启服务加载新模型，不支持热更新；生产环境应通过滚动部署实现零停机更新
+- **降级策略**：当 SVM 服务不可用时，边缘端应配置降级逻辑（如直接转发全部流量至中心或采用更简单的规则过滤），当前 `svm_client.py` 在超时时直接返回 503，上游需处理此异常
+- **CSIC 数据集兼容性**：CSIC-2010 采用 HTTP 文本格式，无 `<packet>:` 块，特征提取器自动返回 `None`，训练脚本自动跳过此类样本
+
+> 📎 参考：[svm-filter-service/feature_extractor.py](https://github.com/Ttungx/tanwei/blob/main/svm-filter-service/feature_extractor.py#L3-L15), [svm-filter-service/app/main.py](https://github.com/Ttungx/tanwei/blob/main/svm-filter-service/app/main.py#L153-L161), [svm-filter-service/models/train_svm.py](https://github.com/Ttungx/tanwei/blob/main/svm-filter-service/models/train_svm.py#L58-L61)
+
+## 下一步阅读建议
+
+- 若要理解边缘端如何集成 SVM 过滤，参阅：[边缘五阶段检测流水线](8-bian-yuan-wu-jie-duan-jian-ce-liu-shui-xian)
+- 若要了解中心侧如何接收 SVM 异常结果并进行 LLM 推理，参阅：[中心侧复核与调查闭环](9-zhong-xin-ce-fu-he-yu-diao-cha-bi-huan)
+- 若要了解流量分词与截断机制如何影响特征提取，参阅：[流量分词与双重截断机制](10-liu-liang-fen-ci-yu-shuang-zhong-jie-duan-ji-zhi)
+- 若要查看 API 详细契约，参阅：[检测任务与状态查询接口](16-jian-ce-ren-wu-yu-zhuang-tai-cha-xun-jie-kou)

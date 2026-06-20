@@ -1,0 +1,82 @@
+---
+title: "本页深入解析边缘侧分类护栏（Guardrails）与取证缓存（Evidence Cache）的设计原理、实现细节及协作机制"
+---
+
+本页深入解析边缘侧分类护栏（Guardrails）与取证缓存（Evidence Cache）的设计原理、实现细节及协作机制。护栏策略作为保守的覆盖层，防止明显高风险流量被误判为 Normal；取证缓存则为后续调查与关联分析提供多级证据回溯能力，两者共同支撑边缘五阶段检测流水线中的风险修正与证据持久化环节。前置知识请参阅 [边缘五阶段检测流水线](8-bian-yuan-wu-jie-duan-jian-ce-liu-shui-xian) 与 [流量分词与双重截断机制](10-liu-liang-fen-ci-yu-shuang-zhong-jie-duan-ji-zhi)。
+
+## 护栏策略核心架构
+护栏策略的核心设计原则是**保守覆盖**：仅在多个高置信度信号与 LLM 的 Normal 判定相矛盾时，才将最终标签修正为 Suspicious，且绝不修改原始分类结果。该策略以 `apply_guardrails` 为入口，接收流量字典、分类结果及可选的 SVM 置信度与策略实例，始终返回一个浅拷贝的新字典，确保输入数据的不可变性。
+
+护栏策略定义了三类冲突规则，按优先级依次触发。第一类为 **SMB 异常模式**：当目标端口为 445、数据包数不少于 3、LLM 输出 Normal 且 SVM 置信度不低于 `smb_conflict_threshold` 时，判定为 `overruled_by_guardrail: smb_exploit_pattern`。第二类为 **端口扫描模式**：当证据信号中包含 "scan" 或 "port_scan" 关键词、LLM 输出 Normal 且 SVM 置信度不低于 `scan_conflict_threshold` 时，修正为 `overruled_by_guardrail: port_scan_pattern`。第三类为 **SVM-LLM 冲突兜底**：当 LLM 输出 Normal 但置信度低于 `low_confidence_normal_threshold`、且 SVM 置信度不低于 `svm_conflict_threshold` 时，修正为 `overruled_by_guardrail: svm_llm_conflict`。
+
+```text
+flowchart TD
+    A[apply_guardrails] --> B{guardrail_candidate?}
+    B -->|False| Z[返回原分类]
+    B -->|True| C{规则1: SMB异常}
+    C -->|命中| D[修正为Suspicious<br/>smb_exploit_pattern]
+    C -->|未命中| E{规则2: 端口扫描}
+    E -->|命中| F[修正为Suspicious<br/>port_scan_pattern]
+    E -->|未命中| G{规则3: SVM-LLM冲突}
+    G -->|命中| H[修正为Suspicious<br/>svm_llm_conflict]
+    G -->|未命中| Z
+    D --> Z
+    F --> Z
+    H --> Z
+```
+
+> 📎 参考：[classification_guardrails.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/classification_guardrails.py#L1-L107)
+
+## 策略阈值配置机制
+护栏策略的敏感度由 `GuardrailPolicy` 数据类集中管理，该数据类被声明为 `frozen=True`，确保配置实例在运行时不可变。四个核心阈值分别为：`low_confidence_normal_threshold`（Normal 低置信度阈值，默认 0.8）、`scan_conflict_threshold`（扫描冲突阈值，默认 0.7）、`svm_conflict_threshold`（SVM 冲突阈值，默认 0.9）以及 `smb_conflict_threshold`（SMB 冲突阈值，默认 0.7）。
+
+配置支持从环境变量动态加载，通过 `from_env` 类方法读取 `GUARDRAIL_LOW_CONFIDENCE_NORMAL_THRESHOLD`、`GUARDRAIL_SCAN_CONFLICT_THRESHOLD`、`GUARDRAIL_SVM_CONFLICT_THRESHOLD` 和 `GUARDRAIL_SMB_CONFLICT_THRESHOLD` 四个环境变量，允许在容器化部署中通过 Docker Compose 或 Kubernetes ConfigMap 实现零代码调优。这种设计将策略阈值与业务逻辑解耦，使得安全运营团队可以在不重新构建镜像的情况下调整护栏敏感度。
+
+> 📎 参考：[classification_guardrail_policy.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/classification_guardrail_policy.py#L1-L30)
+
+## 取证缓存机制设计
+取证缓存 `EvidenceCache` 为边缘检测到的异常事件提供多级证据持久化能力，默认 TTL 为 900 秒（15 分钟）。缓存的键由 `(event_id, evidence_id)` 元组构成，其中 `event_id` 关联检测事件，`evidence_id` 关联具体证据链，这种二维键设计支持同一事件下多条证据的独立生命周期管理。
+
+缓存支持四级访问粒度，形成金字塔式的证据回溯体系。`summary_plus` 级别仅返回摘要信息，适用于对外态势展示；`evidence_plus` 在摘要基础上增加证据详情；`correlated_flows` 进一步关联关联流数据；`raw_window` 则暴露最原始的窗口流量数据。这种分级设计使得不同消费场景（如 API 查询、深度调查、合规审计）可按需获取最小必要数据，避免敏感原始数据的过度暴露。
+
+缓存采用线程安全的惰性过期策略。所有写操作与读操作均通过 `threading.Lock` 互斥访问内部字典 `_items`。过期清理并非后台定时任务，而是在 `put` 操作时通过 `_evict_expired_locked` 方法批量移除已过期条目，这种设计简化了并发控制，但依赖写入流量来触发清理；在低流量场景下，已过期条目可能持续驻留内存直至下一次写入。
+
+```text
+classDiagram
+    class EvidenceCache {
+        -dict _items
+        -Lock _lock
+        -int default_ttl_seconds
+        -Callable _time_source
+        +put(event_id, evidence_id, summary, evidence, correlated_flows, raw_window, ttl_seconds)
+        +get(event_id, evidence_id, level) dict
+        +clear()
+        -_evict_expired_locked(now)
+    }
+
+    class GuardrailPolicy {
+        +float low_confidence_normal_threshold
+        +float scan_conflict_threshold
+        +float svm_conflict_threshold
+        +float smb_conflict_threshold
+        +from_env() GuardrailPolicy
+    }
+
+    EvidenceCache --> "4" SUPPORTED_LEVELS : supports
+    class SUPPORTED_LEVELS {
+        enumeration
+        summary_plus
+        evidence_plus
+        correlated_flows
+        raw_window
+    }
+```
+
+> 📎 参考：[evidence_cache.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/evidence_cache.py#L1-L81), [classification_guardrail_policy.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/classification_guardrail_policy.py#L1-L30)
+
+## 护栏与缓存的协作关系
+护栏策略与取证缓存在边缘检测流水线中形成**前置修正-后置固化**的协作模式。当护栏策略判定某流量的最终标签从 Normal 被覆盖为 Suspicious 时，该流量即具备"高置信度风险"特征，此时对应的检测证据（包括原始窗口、关联流、摘要及详细证据）应被纳入取证缓存以备后续调查。这种协作确保了被修正的异常流量不仅标签被提升，其支撑证据也以多级粒度被持久化。
+
+从数据流角度，`apply_guardrails` 在分类阶段尾声介入，接收上游 LLM 与 SVM 的联合输出；而 `EvidenceCache.put` 通常在事件聚合器 `IncidentAggregator` 或报告映射器 `ReportMapper` 中被调用，接收经过护栏修正后的分类结果所对应的原始流量窗口与关联流。两者通过 `event_id` 和 `evidence_id` 实现逻辑关联：护栏修正改变了事件的最终标签，缓存则根据该标签（或事件严重程度）决定 TTL 与访问权限。
+
+在实际运行时，若某流量触发 `svm_llm_conflict` 或 `port_scan_pattern` 修正，其 `evidence_signals` 中必然包含 SVM 的高异常分数或端口扫描信号，这些信号同时作为缓存中 `evidence` 字段的关键组成部分，使得调查人员在回溯时能够清晰地看到"为何该流量被护栏捕获"——既看到 LLM 的原始判断，也看到 SVM 的冲突信号，以及护栏策略的最终裁决。

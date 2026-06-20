@@ -1,0 +1,140 @@
+---
+title: "本文档面向初学者，系统性地介绍 anxun 项目的本地开发模式、热更新机制以及配套的启动/停止脚本"
+---
+
+本文档面向初学者，系统性地介绍 anxun 项目的本地开发模式、热更新机制以及配套的启动/停止脚本。通过理解这些配置，开发者可以实现代码修改后的即时反馈，显著提升开发效率。内容涵盖 Docker Compose 开发覆盖层、容器内热更新挂载策略、前端 Vite 开发服务器集成，以及多模式启动脚本的使用方法。
+
+## 开发模式概览
+
+anxun 项目提供了四种开发模式，通过 `scripts/dev-up.sh` 的不同参数组合进行切换。这些模式的设计原则是：**保持稳定基础设施服务运行，仅重建或重启开发中频繁修改的服务**，从而减少启动时间。
+
+```text
+flowchart TD
+    A["dev-up.sh"] --> B{模式选择}
+    B -->|默认| C["全量开发模式"]
+    B -->|--backend-only| D["后端开发模式"]
+    B -->|--infra| E["基础设施模式"]
+    B -->|-m, --multi-edge| F["多边缘节点模式"]
+    
+    C --> G["console + console-frontend-dev<br/>edge-agent + central-agent"]
+    D --> H["edge-agent + central-agent"]
+    E --> I["central-edge-model-service<br/>svm-filter-service"]
+    F --> J["edge-agent + edge-agent-edge2<br/>+ edge-agent-edge3"]
+    
+    G --> K["docker compose<br/>up --build"]
+    H --> K
+    I --> K
+    J --> K
+    
+    style A fill:#f9f,stroke:#333,stroke-width:2px
+    style B fill:#bbf,stroke:#333,stroke-width:2px
+    style C fill:#9f9,stroke:#333,stroke-width:1px
+    style D fill:#9f9,stroke:#333,stroke-width:1px
+    style E fill:#9f9,stroke:#333,stroke-width:1px
+    style F fill:#9f9,stroke:#333,stroke-width:1px
+```
+
+**全量开发模式**（默认）启动后端与前端开发服务，包含 console、console-frontend-dev、edge-agent、central-agent。**后端开发模式**仅启动后端服务，适用于仅修改 Python 后端代码的场景。**基础设施模式**启动 central-edge-model-service 和 svm-filter-service 等稳定性较高的服务，供其他开发者依赖。**多边缘节点模式**通过 `--profile multi-edge` 启用，同时启动 edge-agent-edge2 和 edge-agent-edge3，用于多节点联调，此时会导出 `EDGE_CONTEXT_URL_MAP` 环境变量映射多边缘节点地址。
+
+> 📎 参考：[dev-up.sh](https://github.com/Ttungx/tanwei/blob/main/scripts/dev-up.sh#L1-L176)
+
+## 热更新机制详解
+
+热更新的核心原理是**将本地源代码目录挂载到容器内部路径**，并配合进程管理工具的自动重启能力，实现代码变更的即时反映。在 anxun 项目中，热更新分为 Python 后端热更新和前端热更新两层。
+
+### 后端热更新配置
+
+在 `docker-compose.dev.yml` 中，三个核心后端服务（console、edge-agent、central-agent）均配置了 `--reload` 参数和源代码卷挂载。以 console 服务为例：
+
+```yaml
+command:
+  - uvicorn
+  - app.main:app
+  - --host
+  - 0.0.0.0
+  - --port
+  - "8000"
+  - --reload
+volumes:
+  - ./console/backend/app:/app/app
+  - ./data/test_traffic/demo_show:/app/demo-samples:ro
+  - ./console/backend/uploads:/app/uploads
+```
+
+Uvicorn 的 `--reload` 参数会监控应用目录下的 Python 文件变更。当检测到文件修改时，Uvicorn 会自动重启 worker 进程。源代码目录 `./console/backend/app` 被挂载到容器内的 `/app/app`，因此本地 IDE 中的代码修改会立即同步到容器内，触发 Uvicorn 重载。
+
+> 📎 参考：[docker-compose.dev.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.dev.yml#L1-L72)
+
+### 前端热更新配置
+
+前端热更新通过独立的 `console-frontend-dev` 服务实现，该服务基于 `node:20-alpine` 镜像，启动 Vite 开发服务器：
+
+```text
+flowchart LR
+    A[本地文件<br/>./console/frontend] -->|volume| B[容器 /workspace]
+    B --> C[Vite dev server<br/>--host 0.0.0.0:5173]
+    C --> D[浏览器<br/>localhost:5173]
+    E[API 请求] -->|代理| F[VITE_API_PROXY_TARGET<br/>http://console:8000]
+    F --> G[后端 console 服务]
+    
+    style A fill:#9f9,stroke:#333,stroke-width:1px
+    style B fill:#bbf,stroke:#333,stroke-width:1px
+    style C fill:#f9f,stroke:#333,stroke-width:2px
+    style D fill:#ff9,stroke:#333,stroke-width:1px
+```
+
+Vite 开发服务器默认具备热模块替换（HMR）能力。本地前端源码通过 volume 挂载到容器工作目录，同时 `node_modules` 和 npm 缓存分别持久化为独立卷（`console-frontend-node_modules`、`console-frontend-npm-cache`），避免容器重建时重复安装依赖。环境变量 `VITE_API_PROXY_TARGET=http://console:8000` 确保前端开发环境下的 API 请求正确代理到后端服务。
+
+> 📎 参考：[docker-compose.dev.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.dev.yml#L45-L65)
+
+## 启动与停止脚本使用
+
+### 开发环境启动
+
+`scripts/dev-up.sh` 封装了复杂的 Docker Compose 命令组合。默认情况下，脚本会合并基础配置文件 `docker-compose.yml` 和开发覆盖层 `docker-compose.dev.yml`，并添加 `--no-deps` 参数（仅当非基础设施模式且非重置模式时），确保不会意外重建依赖的基础设施服务。
+
+常用命令示例：
+
+| 命令 | 效果 |
+|------|------|
+| `./scripts/dev-up.sh` | 启动全量开发环境（前端+后端） |
+| `./scripts/dev-up.sh --infra` | 仅启动稳定基础设施服务 |
+| `./scripts/dev-up.sh --backend-only` | 仅启动后端开发服务 |
+| `./scripts/dev-up.sh -m` | 启动多边缘节点联调环境 |
+| `./scripts/dev-up.sh -m --reset` | 重置并启动多边缘节点环境 |
+| `./scripts/dev-up.sh --fast` | 跳过构建步骤直接启动（用于已构建镜像） |
+
+当使用 `--reset` 参数时，脚本会先执行 `down --remove-orphans` 清理旧容器，然后扫描并强制删除项目标签为 `com.docker.compose.project=anxun` 的残留容器。如果清理失败，脚本会提示 Docker 元数据损坏，建议重启 Docker 或手动清理 `/var/lib/docker/containers` 下的破损元数据。
+
+> 📎 参考：[dev-up.sh](https://github.com/Ttungx/tanwei/blob/main/scripts/dev-up.sh#L40-L120)
+
+### 开发环境停止
+
+`scripts/dev-down.sh` 提供统一的停止入口，支持传递任意 `docker compose down` 参数。多边缘节点模式下需添加 `--profile multi-edge` 以正确停止相关服务。
+
+> 📎 参考：[dev-down.sh](https://github.com/Ttungx/tanwei/blob/main/scripts/dev-down.sh#L1-L38)
+
+## 多边缘节点开发配置
+
+多边缘节点模式不仅需要启动额外的边缘服务容器，还需要正确配置多节点的上下文映射。当启用 `--multi-edge` 或 `-m` 参数时：
+
+1. Docker Compose 加载 `--profile multi-edge`，启动 edge-agent-edge2 和 edge-agent-edge3 服务
+2. 脚本导出环境变量 `EDGE_CONTEXT_URL_MAP='&#123;"edge1":"http://edge-agent:8002","edge2":"http://edge-agent-edge2:8002","edge3":"http://edge-agent-edge3:8002"&#125;'`
+
+该环境变量被边缘代理（edge-agent）用于向中心侧报告多个边缘节点的上下文地址，使中心侧能够区分不同边缘节点上报的事件和流量数据。在本地联调时，开发者可以同时观察三个边缘节点的行为，验证多节点协同逻辑的正确性。
+
+> 📎 参考：[dev-up.sh](https://github.com/Ttungx/tanwei/blob/main/scripts/dev-up.sh#L50-L65), [dev-up.sh](https://github.com/Ttungx/tanwei/blob/main/scripts/dev-up.sh#L70-L78)
+
+## 开发工作流最佳实践
+
+为了获得最佳的热更新开发体验，建议遵循以下流程：
+
+1. **首次启动**：执行 `./scripts/dev-up.sh --reset` 清理旧环境并重新构建所有镜像
+2. **日常开发**：使用 `./scripts/dev-up.sh --fast` 快速启动（跳过构建步骤），依赖文件挂载实现热更新
+3. **依赖变更**：当修改 `requirements.txt` 或前端依赖时，需使用 `./scripts/dev-up.sh`（不带 `--fast`）强制重新构建
+4. **多节点联调**：使用 `./scripts/dev-up.sh -m` 启动三边缘节点环境，验证跨节点协同逻辑
+5. **环境清理**：开发完成后执行 `./scripts/dev-down.sh` 停止所有服务，或添加 `-v` 参数同时清理数据卷
+
+对于需要频繁切换项目的开发者，可以设置环境变量 `DEV_UP_PRINT_CMD=1` 使脚本仅打印最终执行的 Docker Compose 命令而不实际执行，便于调试脚本行为。
+
+如需了解多边缘节点的详细联调配置，请参阅 [多边缘节点联调配置](4-duo-bian-yuan-jie-dian-lian-diao-pei-zhi)。若需了解 Docker Compose 生产环境配置，请参阅 [Docker Compose 与运行时配置](19-docker-compose-yu-yun-xing-shi-pei-zhi)。

@@ -1,0 +1,100 @@
+---
+title: "在中心侧服务架构中，SQLite 作为轻量级持久化层承担着报告归档、案件状态追踪、证据链留存以及矫正数据记录的核心职责"
+---
+
+在中心侧服务架构中，SQLite 作为轻量级持久化层承担着报告归档、案件状态追踪、证据链留存以及矫正数据记录的核心职责。`ReportStore` 类通过单库多表的设计，将边缘上报的原始报告、案件生命周期事件、时间线条目、动作分发记录及模型矫正样本统一收敛到本地 SQLite 数据库中，为后续的审计回溯、协同调查与模型再训练提供结构化数据底座。本页聚焦于该存储层的 Schema 设计、并发控制策略、迁移机制及数据流接入方式。
+
+## 存储架构与组件定位
+`ReportStore` 位于 `central-agent/app/storage.py`，作为中心 Agent 的持久化依赖被初始化并贯穿整个服务生命周期。它采用**单线程锁 + 连接工厂**的模式：所有写操作通过 `self._lock` 进行串行化，读操作同样在锁保护下通过 `_connect()` 获取连接，从而在 SQLite 本身无共享缓存连接限制的前提下实现线程安全。存储层与上层业务通过字典记录（record）交互，内部负责 JSON 序列化与时间戳规范化，对调用方透明。
+
+```text
+graph TB
+    subgraph "Central Agent 服务层"
+        API[FastAPI 接口层]
+        Review[复核与调查闭环]
+        Collab[协同态势问答]
+    end
+    
+    subgraph "ReportStore 持久化层"
+        RS[ReportStore<br/>central-agent/app/storage.py]
+        LOCK[threading.Lock<br/>串行化控制]
+        CONN[SQLite 连接工厂<br/>_connect()]
+    end
+    
+    subgraph "SQLite 数据库文件"
+        DB[(reports.db<br/>或自定义路径)]
+    end
+    
+    API -->|insert_report| RS
+    Review -->|create_case/insert_event| RS
+    Collab -->|query cases/events| RS
+    RS --> LOCK
+    LOCK --> CONN
+    CONN --> DB
+    
+    style RS fill:#f9f,stroke:#333,stroke-width:2px
+    style DB fill:#bbf,stroke:#333,stroke-width:2px
+```
+
+> 📎 参考：[storage.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/storage.py#L1-L80)
+
+## 数据库 Schema 设计
+`initialize()` 方法负责建表与索引创建，共定义六张核心表，覆盖从原始报告到矫正样本的全链路数据：
+
+| 表名 | 主键 | 核心用途 | 关键索引 |
+|------|------|----------|----------|
+| `reports` | `report_id` | 归档边缘上报的原始报告 JSON | `idx_reports_edge_reported_at` (edge_id, reported_at DESC) |
+| `cases` | `case_id` | 案件主记录，包含状态、优先级、关联边缘节点集合 | 无显式索引（主键即查询入口） |
+| `case_events` | `event_id` | 案件关联的事件明细，关联 flow/session | `idx_case_events_case_id` (case_id, reported_at DESC) |
+| `case_timeline` | `timeline_id` | 案件时间线，记录 agent 动作与状态变迁 | `idx_case_timeline_case_id` (case_id, created_at DESC) |
+| `case_actions` | `action_id` | 边缘动作分发与回执记录 | `idx_case_actions_case_id` (case_id, dispatched_at DESC) |
+| `corrections` | `record_id` | 模型预测矫正样本，用于再训练 | `idx_corrections_created_at` (created_at DESC) |
+
+`case_timeline` 与 `corrections` 表在初始化时通过 `_ensure_column()` 进行**向后兼容的列扩充**，确保旧库升级时不会因缺少 `agent_role`、`runtime`、`review_notes` 等字段而报错。
+
+> 📎 参考：[storage.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/storage.py#L22-L120)
+
+## 并发控制与连接管理
+SQLite 在默认配置下对同一进程内的多连接写入支持有限，因此 `ReportStore` 采用**粗粒度锁 + 短连接**策略：`self._lock` 为 `threading.Lock`，每次数据库操作都在 `with self._lock, self._connect() as connection:` 块中完成。`_connect()` 工厂方法负责创建新连接并启用外键约束（若配置），操作结束后连接随 `with` 语句块结束而关闭，避免长连接持有导致的锁定冲突。
+
+时间戳处理统一采用 UTC ISO 8601 格式，通过 `_normalize_timestamp()` 将输入标准化为 `datetime` 对象再存入 `TEXT` 字段，保证跨时区查询的一致性。JSON 字段（`report_json`、`event_json`、`payload_json` 等）通过 `_encode_json()` 进行序列化，支持复杂嵌套结构的无损存储。
+
+> 📎 参考：[storage.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/storage.py#L8-L20), [storage.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/storage.py#L121-L180)
+
+## 数据写入路径：报告、案件与事件
+存储层的写入遵循**先报告、后案件、再事件**的关联顺序：
+
+1. **原始报告归档**：`insert_report()` 接收包含 `report_id`、`edge_id`、`reported_at`、`received_at` 及完整 `report` 载荷的记录，直接插入 `reports` 表。`reported_at` 为边缘侧生成时间，`received_at` 为中心侧接收时间，两者差值可用于计算网络传输延迟。
+2. **案件创建**：`create_case()` 接收边缘节点列表与主事件 ID，生成 UUID 作为 `case_id`，初始化 `status`、`priority` 及 `edge_ids_json`（JSON 数组）。该方法自动校验标识符格式并规范化边缘 ID 列表。
+3. **事件绑定**：`insert_event()` 将具体检测事件插入 `case_events`，同时可通过 `case_id` 外键关联到已有案件。事件记录包含 `flow_id` 与 `session_id`，为后续流量取证与回放提供定位能力。
+
+三者通过 `case_id` 与 `event_id` 形成主从关联，支撑从案件视角聚合事件、从事件视角追溯原始报告的链路查询。
+
+> 📎 参考：[storage.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/storage.py#L181-L260)
+
+## 时间线与动作审计
+`case_timeline` 表记录案件的全生命周期节点，每次状态变迁或人工干预都会插入一条 `timeline_id` 记录，包含 `entry_type`（如 `status_change`、`human_review`、`action_dispatched`）、`agent_role`（调用方角色）及 `runtime`（触发运行时，如 `legacy` 或 `langgraph`）。`case_actions` 表则专注于**边缘动作的端到端追踪**：从 `dispatched_at`（中心下发时间）到 `ack_at`（边缘确认）、`applied_at`（实际执行）及 `expires_at`（动作过期时间），形成完整的动作生命周期审计链。
+
+这种双表设计将**业务状态变迁**（timeline）与**基础设施动作**（actions）解耦，既支持业务人员查看案件处理历史，也支持运维人员追踪指令下发成功率与延迟。
+
+> 📎 参考：[storage.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/storage.py#L261-L400)
+
+## 矫正数据与模型再训练支撑
+`corrections` 表是存储层面向机器学习闭环的关键出口。每当复核过程中发现边缘预测与中心判断不一致时，系统会记录一条矫正样本，包含：
+- 原始边缘标签与置信度 (`edge_label`, `edge_confidence`)
+- 中心判定标签与置信度 (`central_label`, `central_confidence`)
+- 矫正原因与复核笔记 (`correction_reason`, `review_notes`)
+- 初始证据摘要与检索上下文摘要（JSON 格式）
+- 涉及模型版本列表 (`model_versions_json`)
+
+这些记录通过 `review_status` 字段追踪审核状态，最终流向 [技术债务与执行计划](23-ji-zhu-zhai-wu-zhui-zong-yu-zhi-xing-ji-hua) 中描述的模型再训练流水线，实现边缘模型的自迭代优化。
+
+> 📎 参考：[storage.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/storage.py#L401-L500)
+
+## 与边缘缓存层的分工边界
+值得注意的是，边缘侧（`edge-agent`）存在两类**内存级**缓存组件——`FlowSketchStore`（流量摘要存储）与 `EvidenceCache`（证据分级缓存）——它们与中心侧 SQLite 存储形成**热温冷分层**：边缘内存缓存负责实时流量预处理与快速取证响应，仅在需要持久化或跨节点协同时才将数据推送至中心 SQLite 层。这种设计避免了高频流量数据直接写入数据库带来的 I/O 瓶颈，同时保证了关键证据的最终归档。
+
+> 📎 参考：[flow_sketch_store.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/flow_sketch_store.py#L1-L47), [evidence_cache.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/evidence_cache.py#L1-L81)
+
+## 运维与扩展建议
+在实际部署中，建议通过 [Docker Compose 与运行时配置](19-docker-compose-yu-yun-xing-shi-pei-zhi) 将 SQLite 文件挂载到持久化卷，避免容器重启导致数据丢失。对于高吞吐场景，可考虑将 `reports` 表按 `edge_id` 进行分库分表，或迁移至 PostgreSQL 以获得更好的并发写入性能。当前索引策略已针对 `edge_id + reported_at` 与 `case_id + dispatched_at` 等高频查询模式进行优化，但在案件状态枚举查询上仍有提升空间，可参考 [技术债务追踪与执行计划](23-ji-zhu-zhai-wu-zhui-zong-yu-zhi-xing-ji-hua) 中的后续迭代项。

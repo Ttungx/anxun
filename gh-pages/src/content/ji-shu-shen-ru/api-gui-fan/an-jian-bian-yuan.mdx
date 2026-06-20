@@ -1,0 +1,144 @@
+---
+title: "本页面覆盖 **central-agent 服务** 中面向案件全生命周期管理、边缘节点状态查询、跨节点关联分析的 12 个核心 REST 接口，是控制台后端、自动化编排系统与中心侧能力交互的标准入口"
+---
+
+本页面覆盖 **central-agent 服务** 中面向案件全生命周期管理、边缘节点状态查询、跨节点关联分析的 12 个核心 REST 接口，是控制台后端、自动化编排系统与中心侧能力交互的标准入口，接口遵循 OpenAPI 3.0 规范，所有请求/响应均采用 JSON 格式。
+
+## 接口分类与能力矩阵
+接口按业务域分为三大类，路径前缀、核心能力与适用场景对比如下：
+
+| 接口分类       | 路径前缀                  | 核心能力                                                                 | 适用场景                     |
+|----------------|---------------------------|--------------------------------------------------------------------------|------------------------------|
+| 案件管理接口   | `/api/v1/cases`           | 案件列表查询、详情获取、复核触发、动作生命周期管理                       | 分析师调查、案件状态追踪     |
+| 边缘与报告接口 | `/api/v1/edges`、`/api/v1/reports` | 边缘节点列表查询、情报报告上报与查询                                     | 边缘状态监控、情报归档       |
+| 关联分析接口   | `/api/v1/network/analyze`、`/api/v1/chat` | 单边缘深度分析、跨节点关联分析、自然语言态势问答                         | 威胁狩猎、协同研判           |
+
+所有接口均由 FastAPI 框架实现，依赖 `ReportStore` 完成 SQLite 数据持久化，复核逻辑支持 Legacy 与 LangGraph 双运行时切换，运行时配置通过环境变量 `CENTRAL_AGENT_REVIEW_RUNTIME` 控制。
+> 📎 参考：[main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L1-L200), [models.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/models.py#L1-L100)
+
+## 案件管理接口
+案件是中心侧对边缘上报事件的聚合调查单元，接口覆盖从案件创建到动作闭环的全流程操作。
+
+### 1. 案件查询与详情获取
+- **列表查询**：`GET /api/v1/cases` 支持分页、时间范围、优先级筛选，返回 `CaseListResponse` 结构，包含案件总数与分页后的案件摘要。
+- **详情查询**：`GET /api/v1/cases/&#123;case_id&#125;` 返回 `CaseDetailResponse` 结构，包含案件基础属性、关联事件列表、时间线记录、复核结果、已派发动作列表等全量信息。
+
+`CaseDetailResponse` 的核心字段定义如下：
+```python
+class CaseDetailResponse(BaseModel):
+    case_id: str                  # 案件唯一标识
+    primary_event_id: str         # 主事件ID
+    status: str                   # 案件状态（待复核/已结案/已归档等）
+    priority: str                 # 优先级（高/中/低）
+    edge_ids: list[str]           # 关联的边缘节点ID列表
+    opened_at: str                # 案件创建时间（ISO 8601格式）
+    updated_at: str               # 最后更新时间
+    final_label: str | None       # 最终定级标签
+    final_confidence: float | None # 最终定级置信度
+    timeline: list[dict[str, Any]] # 案件时间线，包含动作确认、观察调整等事件条目
+    actions: list[CaseActionRecord] # 已派发给边缘的动作列表
+```
+
+时间线条目通过 `entry_type` 字段区分事件类型，当前支持的类型包括 `action_acknowledged`（动作被边缘确认）、`observation_adjusted`（边缘观察参数已调整）等，所有条目均记录操作角色（中心/边缘）与操作载荷。
+> 📎 参考：[main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L56-L85), [test_case_actions_api.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/tests/test_case_actions_api.py#L120-L145)
+
+### 2. 案件复核与动作管理
+案件复核是中心侧对案件定级的核心流程，接口支持手动触发复核、查询已派发动作、确认动作执行状态：
+- **复核触发**：`POST /api/v1/cases/&#123;case_id&#125;/review` 触发中心侧复核逻辑，根据配置的运行时（Legacy/LangGraph）执行定级推理，复核结果会更新案件的 `final_label`、`final_confidence` 字段，并可能派发调整边缘观察策略的动作。
+- **动作列表查询**：`GET /api/v1/cases/&#123;case_id&#125;/actions` 返回该案件下所有已派发给边缘的动作，按派发时间倒序排列。
+- **动作确认**：`POST /api/v1/cases/&#123;case_id&#125;/actions/&#123;action_id&#125;/ack` 支持边缘节点或中心侧确认动作执行状态，请求体支持指定 `applied` 字段标识动作是否已实际执行，接口会自动更新动作状态并追加对应时间线条目。
+
+动作状态流转遵循 strict 状态机规则：
+```
+sent（已派发） → ack（已确认） → applied（已执行）
+```
+若请求中 `applied=true`，接口会直接更新为 `applied` 状态并生成 `observation_adjusted` 时间线条目；若 `applied=false`，则仅更新为 `ack` 状态并生成 `action_acknowledged` 条目。所有非法状态转换均会被拒绝，返回 `400 Bad Request` 错误。
+> 📎 参考：[main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L90-L130), [test_case_actions_api.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/tests/test_case_actions_api.py#L70-L200)
+
+## 边缘节点与报告接口
+边缘接口支持查询边缘节点基本信息、上报/查询边缘侧生成的情报报告，是端云数据交互的核心通道。
+
+### 1. 边缘节点与报告查询
+- **边缘列表查询**：`GET /api/v1/edges` 返回所有已注册的边缘节点列表，每个节点包含 `edge_id`、最后上报时间、在线状态等基础信息，返回结构为 `EdgeListResponse`。
+- **边缘报告查询**：`GET /api/v1/edges/&#123;edge_id&#125;/reports` 查询指定边缘节点上报的历史情报报告，支持时间范围筛选，返回 `EdgeReportsResponse` 结构。
+
+### 2. 情报报告上报
+- **报告创建**：`POST /api/v1/reports` 支持边缘节点或中心侧上报结构化情报报告，请求体为 `EdgeReportIn` 模型，核心字段如下：
+```python
+class EdgeReportIn(BaseModel):
+    edge_id: str                 # 上报的边缘节点ID
+    report_id: str | None        # 自定义报告ID，为空时自动生成UUID
+    source: str                  # 上报源，默认值为"edge-agent"
+    reported_at: datetime | None # 报告生成时间，为空时取当前UTC时间
+    intel: EdgeReportPayload     # 结构化情报载荷
+```
+
+`intel` 字段为 `EdgeReportPayload` 类型，包含以下核心子块：
+- `incidents`：事件列表，每个事件包含 headline、最终定级、风险等级、支撑威胁ID等字段；
+- `threats`：威胁列表，每个威胁包含 threat_id、标题、严重等级、置信度、证据摘要等字段；
+- `statistics`、`metrics`、`context`：统计指标、度量数据、上下文信息，均通过结构化校验规则验证。
+
+所有 `intel` 子块均会经过 `validate_structured_intel` 安全校验，禁止传入非预期的嵌套结构或敏感字段，避免注入攻击。
+> 📎 参考：[models.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/models.py#L60-L180), [main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L200-L260)
+
+## 关联分析接口
+关联分析接口支持触发边缘侧深度分析、跨节点网络级关联分析、自然语言态势问答三类能力，满足不同粒度的研判需求。
+
+### 1. 边缘侧深度分析
+- **触发分析**：`POST /api/v1/edges/&#123;edge_id&#125;/analyze` 请求体为 `EdgeAnalyzeRequest`，支持指定分析的时间范围、目标事件ID、分析深度等参数，接口会向指定边缘节点下发分析任务，返回 `AnalysisResponse` 结构，包含分析任务ID、状态、初步结果等字段。
+- 该接口为异步接口，实际分析结果会通过边缘节点上报的事件包或报告接口回传。
+
+### 2. 网络级关联分析
+- **跨节点分析**：`POST /api/v1/network/analyze` 请求体为 `NetworkAnalyzeRequest`，支持指定分析的时间范围、涉及边缘节点范围、关联规则等参数，接口会聚合多个边缘节点的事件、威胁、情报数据，执行跨节点的流量关联、事件聚类、攻击链还原等分析，返回 `AnalysisResponse` 结构。
+- 该接口依赖边缘节点的数据上报完整性，若指定节点存在数据缺失，会在响应中标注数据缺口。
+
+### 3. 协同态势问答
+- **自然语言查询**：`POST /api/v1/chat` 请求体为 `ChatRequest`，支持通过自然语言查询当前网络态势，核心字段如下：
+```python
+class ChatRequest(BaseModel):
+    message: str                 # 自然语言查询内容
+    scope: str = "network"       # 查询范围，可选值为"network"（全网）或"edge"（单边缘）
+    edge_id: str | None = None   # 当scope为"edge"时，指定目标边缘节点ID
+```
+- 接口会结合 LLM 推理能力与存储的历史数据生成回答，返回 `ChatResponse` 结构，包含回答内容、关联的分析依据、时间戳等字段。
+> 📎 参考：[main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L85-L100), [main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L600-L750)
+
+## 接口通用规范
+### 错误码定义
+所有接口统一返回标准错误结构，核心错误码如下：
+| 错误码                     | 说明                                   | 对应HTTP状态码 |
+|----------------------------|----------------------------------------|----------------|
+| `CASE_NOT_FOUND`           | 查询的案件ID不存在                     | 404            |
+| `CASE_ACTION_NOT_FOUND`    | 查询的案件动作ID不存在或不属于该案件   | 404            |
+| `REVIEW_RUNTIME_UNSUPPORTED` | 配置的复核运行时不支持               | 500            |
+| `VALIDATION_ERROR`         | 请求参数校验失败                       | 400            |
+
+### 运行时依赖
+案件复核、关联分析类接口依赖复核运行时的配置，当前支持两种运行时：
+1. **Legacy 运行时**：基于规则与模板的复核逻辑，响应速度快，适合高吞吐场景；
+2. **LangGraph 运行时**：基于图结构的 LLM 推理流程，支持复杂推理链，适合高精度研判场景。
+
+运行时切换仅需修改环境变量 `CENTRAL_AGENT_REVIEW_RUNTIME` 的值为 `legacy` 或 `langgraph`，无需修改业务代码。
+> 📎 参考：[main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L40-L65), [review_runtime.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/review_runtime.py#L1-L50)
+
+## 接口交互流程示例
+以下是案件从创建到动作确认的完整交互流程，用 Mermaid 状态图表示：
+```text
+stateDiagram-v2
+    [*] --> 事件上报: 边缘节点上报事件包
+    事件上报 --> 案件创建: 中心侧自动创建关联案件
+    案件创建 --> 待复核: 案件进入复核队列
+    待复核 --> 复核完成: 触发复核接口
+    复核完成 --> 动作派发: 复核结果需要调整边缘策略
+    动作派发 --> 已确认: 边缘调用ack接口确认收到
+    已确认 --> 已执行: 边缘调用ack接口确认已执行
+    已执行 --> 案件结案: 案件状态更新为已结案
+```
+> 📎 参考：[test_case_actions_api.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/tests/test_case_actions_api.py#L1-L100), [main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L100-L200)
+
+---
+
+### 延伸阅读
+- 若需了解案件时间线的详细结构，可参考[检测任务与状态查询接口](16-jian-ce-ren-wu-yu-zhuang-tai-cha-xun-jie-kou)
+- 若需了解边缘节点的上报逻辑，可参考[边缘五阶段检测流水线](8-bian-yuan-wu-jie-duan-jian-ce-liu-shui-xian)
+- 若需了解复核运行时的实现细节，可参考[复核运行时：Legacy 与 LangGraph](12-fu-he-yun-xing-shi-legacy-yu-langgraph)

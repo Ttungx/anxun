@@ -1,0 +1,175 @@
+---
+title: "本文档聚焦于多边缘节点（Multi-Edge）的本地联调环境搭建与配置规范"
+---
+
+本文档聚焦于多边缘节点（Multi-Edge）的本地联调环境搭建与配置规范。在开发与测试阶段，通过 Docker Compose 同时启动多个边缘智能体实例（edge-agent-edge1、edge-agent-edge2、edge-agent-edge3），验证端云协同、流量分发、案件关联与复核闭环等核心能力。本页仅覆盖多节点联调的基础设施与启动流程；边缘五阶段检测流水线的业务逻辑请参阅 [边缘五阶段检测流水线](8-bian-yuan-wu-jie-duan-jian-ce-liu-shui-xian)，中心侧复核机制请参阅 [中心侧复核与调查闭环](9-zhong-xin-ce-fu-he-yu-diao-cha-bi-huan)。
+
+## 服务编排架构
+多边缘节点联调基于 Docker Compose 的 **profiles** 机制实现可选部署。基础层（central-edge-model-service、svm-filter-service）始终启动；边缘实例根据 `--profile multi-edge` 动态扩展。以下架构图展示了三节点联调时的服务依赖与网络拓扑：
+
+```text
+graph TB
+    subgraph "主机端口映射"
+        P1[localhost:8002<br/>edge1]
+        P2[localhost:8004<br/>edge2]
+        P3[localhost:8005<br/>edge3]
+    end
+
+    subgraph "Docker 内部网络 tanwei-internal"
+        direction TB
+        EM[central-edge-model-service<br/>:8090]
+        SVM[svm-filter-service<br/>:8001]
+        E1[edge-agent<br/>EDGE_ID=edge1]
+        E2[edge-agent-edge2<br/>EDGE_ID=edge2]
+        E3[edge-agent-edge3<br/>EDGE_ID=edge3]
+        CA[central-agent<br/>:8003]
+    end
+
+    P1 --> E1
+    P2 --> E2
+    P3 --> E3
+
+    E1 --> SVM
+    E2 --> SVM
+    E3 --> SVM
+
+    E1 --> EM
+    E2 --> EM
+    E3 --> EM
+
+    E1 --> CA
+    E2 --> CA
+    E3 --> CA
+
+    style EM fill:#4CAF50,color:#fff
+    style SVM fill:#2196F3,color:#fff
+    style E1 fill:#FF9800,color:#fff
+    style E2 fill:#FF9800,color:#fff
+    style E3 fill:#FF9800,color:#fff
+    style CA fill:#9C27B0,color:#fff
+```
+
+各边缘节点通过 `EDGE_ID` 环境变量实现身份区分，并在 `central-agent` 侧按此标识聚合案件与取证数据。所有边缘实例共享同一份共享模型服务与过滤服务，资源配额按需限制。
+
+> 📎 参考：[docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L1-L150), [scripts/dev-up.sh](https://github.com/Ttungx/tanwei/blob/main/scripts/dev-up.sh#L1-L176)
+
+## 快速启动流程
+使用 `scripts/dev-up.sh` 的 `-m`（或 `--multi-edge`）参数即可一键拉起三节点联调环境。该脚本自动组合 `docker-compose.yml` 与 `docker-compose.dev.yml`，并注入边缘上下文映射。
+
+| 步骤 | 命令 | 说明 |
+|------|------|------|
+| 1. 完整构建并启动多边缘 | `./scripts/dev-up.sh -m` | 构建镜像并启动所有服务（含 edge2、edge3） |
+| 2. 仅启动稳定基础设施 | `./scripts/dev-up.sh --infra` | 启动 central-edge-model-service 与 svm-filter-service |
+| 3. 仅启动后端开发服务 | `./scripts/dev-up.sh --backend-only` | 启动 edge1 与 central-agent，带热更新挂载 |
+| 4. 快速重启（跳过构建） | `./scripts/dev-up.sh -m --fast` | 加速重启，适用于代码未变更的场景 |
+| 5. 重置环境 | `./scripts/dev-up.sh --reset -m` | 先 down 再 up，清理孤儿容器 |
+
+启动成功后，可通过以下端点访问各边缘节点：
+- **edge1**: `http://localhost:8002`
+- **edge2**: `http://localhost:8004`
+- **edge3**: `http://localhost:8005`
+
+> 📎 参考：[scripts/dev-up.sh](https://github.com/Ttungx/tanwei/blob/main/scripts/dev-up.sh#L35-L176)
+
+## 配置详解：边缘实例差异
+虽然 edge-agent-edge2 与 edge-agent-edge3 复用同一套 Dockerfile 与镜像，但通过独立的 Compose Service 实现运行态隔离。下表对比了三者的关键配置差异：
+
+| 配置项 | edge1 | edge2 | edge3 |
+|--------|-------|-------|-------|
+| 容器名 | tanwei-edge-agent | tanwei-edge-agent-edge2 | tanwei-edge-agent-edge3 |
+| Compose Profile | 默认 | multi-edge | multi-edge |
+| 主机端口 | 8002 | 8004 | 8005 |
+| 宿主机卷挂载 | ./edge-agent/uploads | ./edge-agent/uploads-edge2 | （未单独定义，沿用 edge1 或需自定义） |
+| EDGE_ID | edge1 | edge2 | edge3 |
+| CENTRAL_AGENT_URL | http://central-agent:8003 | http://central-agent:8003 | http://central-agent:8003 |
+| CLASSIFICATION_MODEL_BASE_URL | http://central-edge-model-service:8090 | 同左 | 同左 |
+| SVM_SERVICE_URL | http://svm-filter-service:8001 | 同左 | 同左 |
+
+> **注意**：edge-agent-edge3 在提供的 docker-compose.yml 片段中仅展示了部分定义，建议在完整文件中核对是否存在独立 `volumes` 挂载配置。若未显式定义，则 edge3 将共享 edge1 的上传目录，可能导致并发写入冲突；建议为 edge3 单独指定 `./edge-agent/uploads-edge3:/app/uploads`。
+
+> 📎 参考：[docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L100-L200)
+
+## 开发模式与热更新
+`docker-compose.dev.yml` 为开发场景提供了 **热更新** 能力，使代码变更无需重建镜像即可生效。其覆盖机制如下：
+
+| 服务 | 覆盖命令 | 关键挂载卷 | 效果 |
+|------|----------|------------|------|
+| console | `uvicorn app.main:app --reload` | `./console/backend/app:/app/app` | Python 代码变更自动重启 |
+| edge-agent | `uvicorn app.main:app --reload` | `./edge-agent/app:/app/app` | 边缘逻辑热更新 |
+| central-agent | `uvicorn app.main:app --reload` | `./central-agent/app:/app/app` | 中心逻辑热更新 |
+| console-frontend-dev | `npm run dev -- --host 0.0.0.0` | `./console/frontend:/workspace` | 前端 Vite 热更新 |
+
+当启用 `--multi-edge` 时，`dev-up.sh` 仅对 edge-agent（edge1）应用热更新挂载；edge2 与 edge3 仍基于构建镜像运行，不挂载源码目录。若需对边缘实例进行热更新调试，可临时编辑 `docker-compose.dev.yml` 为 edge-agent-edge2 添加 volume 挂载。
+
+> 📎 参考：[docker-compose.dev.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.dev.yml#L1-L72), [scripts/dev-up.sh](https://github.com/Ttungx/tanwei/blob/main/scripts/dev-up.sh#L90-L140)
+
+## 环境变量与上下文映射
+`dev-up.sh` 在启用多边缘模式时，会自动导出 `EDGE_CONTEXT_URL_MAP` 环境变量。该 JSON 格式的映射表供中心侧与前端识别各边缘节点的实际访问地址，是 **协同态势** 与 **多边缘关联分析** 的前置配置。
+
+```bash
+export EDGE_CONTEXT_URL_MAP='{
+  "edge1":"http://edge-agent:8002",
+  "edge2":"http://edge-agent-edge2:8002",
+  "edge3":"http://edge-agent-edge3:8002"
+}'
+```
+
+该环境变量在容器启动时由 Compose 注入，使 `central-agent` 与 `console` 后端能够按 `edge_id` 路由请求到对应边缘实例的上下文 API。例如，当需要查询 edge2 的实时流量摘要时，控制台后端会解析此映射并转发请求。
+
+**共享环境变量**（所有边缘实例统一读取）：
+
+| 变量名 | 默认值 | 作用 |
+|--------|--------|------|
+| SVM_SERVICE_URL | http://svm-filter-service:8001 | 一级过滤服务地址 |
+| CLASSIFICATION_MODEL_BASE_URL | http://central-edge-model-service:8090 | 共享分类模型服务 |
+| CLASSIFICATION_MODEL_NAME | qwen3.5-0.8b | 模型标识 |
+| CLASSIFICATION_API_KEY | &#36;&#123;CLASSIFICATION_API_KEY:-&#125; | 模型服务鉴权（可选） |
+| CENTRAL_AGENT_URL | http://central-agent:8003 | 中心智能体地址 |
+| MAX_TIME_WINDOW | 60 | 流量时间窗口（秒） |
+| MAX_PACKET_COUNT | 10 | 窗口内最大报文数 |
+| MAX_TOKEN_LENGTH | 690 | 分词最大长度 |
+
+> 📎 参考：[scripts/dev-up.sh](https://github.com/Ttungx/tanwei/blob/main/scripts/dev-up.sh#L45-L50), [docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L60-L140)
+
+## 资源配额与健康检查
+多边缘联调对宿主机资源有明确要求。生产级模型服务（central-edge-model-service）依赖 NVIDIA GPU，而边缘实例与过滤服务为纯 CPU 容器。
+
+| 服务 | CPU 限制 | 内存限制 | 健康检查策略 |
+|------|----------|----------|--------------|
+| central-edge-model-service | 4 核 | 4096M | 启动 180s 后，每 30s 检查 `/health` 的 `upstream_ready` 字段 |
+| svm-filter-service | 无限制 | 300M | 每 30s curl `/health` |
+| edge-agent（各实例） | 无限制 | 500M | 每 30s curl `/health` |
+
+边缘实例的 `depends_on` 条件为 `service_healthy`，确保模型服务与过滤服务就绪后才启动边缘容器，避免启动时因连接失败导致的初始化报错。
+
+> 📎 参考：[docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L15-L45), [docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L75-L130)
+
+## 验证与测试
+启动完成后，建议按以下顺序验证多边缘联调状态：
+
+1. **基础设施健康**：检查 central-edge-model-service 与 svm-filter-service 的 `/health` 端点返回 200。
+2. **边缘注册**：分别访问 `http://localhost:8002/health`、`http://localhost:8004/health`、`http://localhost:8005/health`，确认各实例独立运行。
+3. **上下文映射生效**：在 console 后端或直接访问 central-agent 的协同接口，确认返回的 `edge_context_url_map` 包含三个节点。
+4. **流量分发测试**：通过控制台或直接 POST 到各边缘的 `/api/v1/detect`，验证案件数据按 `EDGE_ID` 正确归集。
+
+若需深入测试边缘上下文 API 的契约一致性，可参考 [测试套件与契约验证框架](22-ce-shi-tao-jian-yu-qi-yue-yan-zheng-kuang-jia) 中的 `test_edge_context_api.py`。
+
+> 📎 参考：[scripts/dev-up.sh](https://github.com/Ttungx/tanwei/blob/main/scripts/dev-up.sh#L160-L176), [docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L1-L331)
+
+## 常见问题与排查
+**Q：edge3 启动失败，提示端口冲突？**  
+A：确认宿主机 8005 端口未被占用。若占用，可在 `docker-compose.yml` 中修改 edge3 的 `8005:8002` 映射为其他高位端口（如 8006）。
+
+**Q：多边缘模式下前端无法显示全部节点？**  
+A：检查 `EDGE_CONTEXT_URL_MAP` 是否注入成功。在容器内执行 `env | grep EDGE_CONTEXT_URL_MAP` 确认环境变量存在且 JSON 格式正确。
+
+**Q：edge2 与 edge3 的代码热更新不生效？**  
+A：开发覆盖配置仅对 `edge-agent`（edge1）生效。如需调试 edge2，可临时在 `docker-compose.dev.yml` 中添加：
+```yaml
+edge-agent-edge2:
+  volumes:
+    - ./edge-agent/app:/app/app
+```
+
+**Q：模型服务启动缓慢导致边缘超时？**  
+A：central-edge-model-service 的 `start_period` 为 180 秒，edge-agent 的 `CLASSIFICATION_REQUEST_TIMEOUT_SECONDS` 默认为 30 秒。若首次启动模型加载较慢，可适当增大超时或耐心等待健康检查通过。
