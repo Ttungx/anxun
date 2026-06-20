@@ -100,6 +100,14 @@ CLASSIFICATION_API_KEY = os.environ.get("CLASSIFICATION_API_KEY", "").strip()
 CLASSIFICATION_REQUEST_TIMEOUT_SECONDS = float(
     os.environ.get("CLASSIFICATION_REQUEST_TIMEOUT_SECONDS", "30")
 )
+# Token budget for the LLM classification response. The 4-field JSON schema
+# (label/confidence/rationale/evidence_signals) needs headroom for a verbose
+# rationale; the old default of 96 truncated almost every response and caused
+# parse failures. 256 + the "rationale under 40 words" prompt constraint keeps
+# output complete while staying fast.
+CLASSIFICATION_MAX_TOKENS = int(
+    os.environ.get("CLASSIFICATION_MAX_TOKENS", "256")
+)
 CLASSIFICATION_ADAPTER_NAME = os.environ.get("CLASSIFICATION_ADAPTER_NAME", "").strip()
 MAX_TIME_WINDOW = int(os.environ.get("MAX_TIME_WINDOW", "60"))
 MAX_PACKET_COUNT = int(os.environ.get("MAX_PACKET_COUNT", "10"))
@@ -120,10 +128,16 @@ AGENT_VERSION = "1.0.0"
 # ============================================================
 
 class TaskStage(str, Enum):
-    """任务阶段枚举"""
+    """任务阶段枚举
+
+    Stage 顺序对齐 ``docs/references/api_specs.md`` 的契约真源，前端
+    ``view-models.ts`` 的 PIPELINE 按同一序列绘制链路；任何枚举值缺失或
+    上报跳过都会在前端表现为永久灰色的"已排队"节点（视觉断层）。
+    """
     PENDING = "pending"
     PACKET_INTAKE = "packet_intake"
     FLOW_SKETCH = "flow_sketch"
+    FLOW_RECONSTRUCTION = "flow_reconstruction"
     SVM_PREFILTER = "svm_prefilter"
     WINDOWED_REASSEMBLY = "windowed_reassembly"
     DEEP_ANALYSIS = "deep_analysis"
@@ -796,7 +810,7 @@ async def run_detection_pipeline(task_id: str):
                     )
 
                     if ready and flow_key not in evaluated_flows:
-                        features = flow_processor.extract_statistical_features(flow)
+                        features = flow_processor.extract_unified_features(flow)
                         svm_result = await call_svm_service(features)
                         evaluated_flows.add(flow_key)
 
@@ -875,21 +889,79 @@ async def run_detection_pipeline(task_id: str):
                         queue_depth=scheduler.queued_count + scheduler.inflight_count,
                     )
                 else:
-                    update_task_progress(
-                        task,
-                        stage=TaskStage.PACKET_INTAKE,
-                        overall_progress=min(15, int(packet_progress * 0.15)),
-                        stage_progress=packet_progress,
-                        counters={
-                            "packets_ingested": replay_batch.cursor.packets_ingested,
-                            "total_packets": replay_batch.cursor.total_packets,
-                            "flows_observed": len(flow_cache),
-                        },
-                        message="仿真态流式回放中",
-                        replay_cursor=replay_cursor,
-                        active_window_count=window_manager.snapshot_counts()["active_windows"],
-                        queue_depth=scheduler.queued_count + scheduler.inflight_count,
-                    )
+                    # Distinguish the three physical sub-stages that the
+                    # api_specs contract exposes as independent pipeline nodes
+                    # (packet_intake → flow_sketch → flow_reconstruction). The
+                    # previous implementation collapsed all three into a single
+                    # packet_intake report, which left flow_sketch /
+                    # flow_reconstruction permanently "queued" on the console
+                    # — a visual break in the progress chain.
+                    sketch_counts = sketch_store.snapshot_counts()
+                    observed_flows = sketch_counts["observed"]
+                    ready_flows = sketch_counts["prefilter_ready"]
+                    flows_observed = len(flow_cache)
+
+                    if flows_observed == 0:
+                        # No flow aggregated yet: pure packet intake.
+                        update_task_progress(
+                            task,
+                            stage=TaskStage.PACKET_INTAKE,
+                            overall_progress=min(10, int(packet_progress * 0.10)),
+                            stage_progress=packet_progress,
+                            counters={
+                                "packets_ingested": replay_batch.cursor.packets_ingested,
+                                "total_packets": replay_batch.cursor.total_packets,
+                                "flows_observed": flows_observed,
+                            },
+                            message="仿真态流式回放中",
+                            replay_cursor=replay_cursor,
+                            active_window_count=window_manager.snapshot_counts()["active_windows"],
+                            queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                        )
+                    elif ready_flows < max(observed_flows, 1):
+                        # Flows exist but most have not yet accumulated enough
+                        # packets for SVM prefiltering: building flow sketches.
+                        sketch_ratio = min(1.0, observed_flows / max(safe_total_flows, 1))
+                        update_task_progress(
+                            task,
+                            stage=TaskStage.FLOW_SKETCH,
+                            overall_progress=min(20, 10 + int(sketch_ratio * 10)),
+                            stage_progress=int(sketch_ratio * 100),
+                            counters={
+                                "packets_ingested": replay_batch.cursor.packets_ingested,
+                                "total_packets": replay_batch.cursor.total_packets,
+                                "flows_observed": flows_observed,
+                                "flows_ready": ready_flows,
+                            },
+                            message="归并轻量流统计，为粗筛建立工作单位",
+                            replay_cursor=replay_cursor,
+                            active_window_count=window_manager.snapshot_counts()["active_windows"],
+                            queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                        )
+                    else:
+                        # All observed flows are prefilter-ready: aggregating
+                        # packet timing and five-tuple context into analysable
+                        # flows (flow reconstruction).
+                        reconstruction_ratio = min(
+                            1.0,
+                            ready_flows / max(safe_total_flows, 1),
+                        )
+                        update_task_progress(
+                            task,
+                            stage=TaskStage.FLOW_RECONSTRUCTION,
+                            overall_progress=min(30, 20 + int(reconstruction_ratio * 10)),
+                            stage_progress=int(reconstruction_ratio * 100),
+                            counters={
+                                "packets_ingested": replay_batch.cursor.packets_ingested,
+                                "total_packets": replay_batch.cursor.total_packets,
+                                "flows_reconstructed": ready_flows,
+                                "flows_observed": flows_observed,
+                            },
+                            message="聚合报文时序与五元组上下文，形成可分析流",
+                            replay_cursor=replay_cursor,
+                            active_window_count=window_manager.snapshot_counts()["active_windows"],
+                            queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                        )
 
             for flow_key in list(suspicious_flows):
                 trailing_window = window_manager.close_flow(flow_key)
@@ -953,11 +1025,45 @@ async def run_detection_pipeline(task_id: str):
                 task.updated_at = time.time()
                 return
 
+            # Batch path (no streaming replay) still walks the flow_sketch →
+            # flow_reconstruction contract stages so the console pipeline does
+            # not skip nodes. Both are instantaneous here because process_pcap
+            # returns fully-aggregated flows, but surfacing them keeps the
+            # stage chain aligned with api_specs and the streaming path.
+            update_task_progress(
+                task,
+                stage=TaskStage.FLOW_SKETCH,
+                overall_progress=15,
+                stage_progress=100,
+                counters={
+                    "packets_ingested": total_packets,
+                    "total_packets": total_packets,
+                    "flows_observed": total_flows,
+                    "flows_ready": total_flows,
+                },
+                message="归并轻量流统计，为粗筛建立工作单位",
+                replay_cursor={"packets_ingested": total_packets, "total_packets": total_packets},
+            )
+            update_task_progress(
+                task,
+                stage=TaskStage.FLOW_RECONSTRUCTION,
+                overall_progress=25,
+                stage_progress=100,
+                counters={
+                    "packets_ingested": total_packets,
+                    "total_packets": total_packets,
+                    "flows_reconstructed": total_flows,
+                    "flows_observed": total_flows,
+                },
+                message="聚合报文时序与五元组上下文，形成可分析流",
+                replay_cursor={"packets_ingested": total_packets, "total_packets": total_packets},
+            )
+
             for i, flow in enumerate(flows):
                 update_task_progress(
                     task,
                     stage=TaskStage.SVM_PREFILTER,
-                    overall_progress=min(50, 15 + int((i / max(total_flows, 1)) * 35)),
+                    overall_progress=min(50, 30 + int((i / max(total_flows, 1)) * 20)),
                     stage_progress=int((i / max(total_flows, 1)) * 100),
                     counters={
                         "processed": i,
@@ -970,7 +1076,9 @@ async def run_detection_pipeline(task_id: str):
                     active_window_count=window_manager.snapshot_counts()["active_windows"],
                     queue_depth=scheduler.queued_count + scheduler.inflight_count,
                 )
-                features = flow_processor.extract_statistical_features(flow)
+                # 用单包对齐特征（与训练分布一致）。流级统计聚合会引入
+                # train/serve skew，导致 Miuref/Tinba 检出率从 ~100% 跌到 <15%。
+                features = flow_processor.extract_unified_features(flow)
                 svm_result = await call_svm_service(features)
 
                 if svm_result.get("prediction", 0) == 1:
@@ -1072,7 +1180,7 @@ async def run_detection_pipeline(task_id: str):
                         system_prompt="You are a network traffic classifier. Return JSON only.",
                         user_prompt=prompt,
                         adapter_name=CLASSIFICATION_ADAPTER_NAME,
-                        max_tokens=96,
+                        max_tokens=CLASSIFICATION_MAX_TOKENS,
                     )
                 except ModelServiceError as exc:
                     raise HTTPException(
@@ -1088,6 +1196,7 @@ async def run_detection_pipeline(task_id: str):
                     flow={
                         "five_tuple": five_tuple_to_dict(scheduled.flow_key),
                         "flow_metadata": {"packet_count": scheduled.packet_count},
+                        "flow_text": flow_text,
                     },
                     classification=classification,
                     svm_confidence=scheduled.svm_confidence,

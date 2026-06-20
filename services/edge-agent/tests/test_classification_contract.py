@@ -149,6 +149,73 @@ class TestParseClassificationResponse:
 
 
 # ------------------------------------------------------------------
+# parse_classification_response — tolerance for small-LLM output
+# (markdown fences, prose wrapping, max_tokens truncation)
+# ------------------------------------------------------------------
+
+
+class TestParseClassificationResponseTolerance:
+    def test_recovers_label_from_truncated_json(self):
+        # truncated mid-object by a tight max_tokens budget — the label is
+        # still recoverable and must NOT silently become Suspicious.
+        response = '{"label":"Scan","confidence":0.4,"rationale":"por'
+        result = parse_classification_response(response)
+
+        assert result.label == "Scan"
+        assert result.confidence == 0.4
+        assert result.parse_status == "parse_incomplete"
+        assert result.guardrail_candidate is True
+
+    def test_recovers_label_from_truncated_missing_brace(self):
+        response = '{"label":"Malware","confidence":0.9'
+        result = parse_classification_response(response)
+
+        assert result.label == "Malware"
+        assert result.parse_status == "parse_incomplete"
+        assert result.guardrail_candidate is True
+
+    def test_strips_markdown_json_fence(self):
+        response = '```json\n{"label":"Normal","confidence":0.95}\n```'
+        result = parse_classification_response(response)
+
+        assert result.label == "Normal"
+        assert result.confidence == 0.95
+        # clean JSON after fence stripping is a successful (not incomplete) parse
+        assert result.parse_status == "ok"
+        assert result.guardrail_candidate is True
+
+    def test_extracts_json_from_surrounding_prose(self):
+        response = (
+            'Here is the classification:\n'
+            '{"label":"C2","confidence":0.8,"rationale":"beaconing"}\n'
+            'Done.'
+        )
+        result = parse_classification_response(response)
+
+        assert result.label == "C2"
+        assert result.confidence == 0.8
+        assert result.parse_status == "ok"
+
+    def test_truncated_normal_label_is_guardrail_candidate(self):
+        # a truncated output that recovers to Normal should still be flagged
+        # for guardrail review (parse was incomplete).
+        response = '{"label":"Normal","confidence":0.9'
+        result = parse_classification_response(response)
+
+        assert result.label == "Normal"
+        assert result.parse_status == "parse_incomplete"
+        assert result.guardrail_candidate is True
+
+    def test_pure_prose_still_parse_failed(self):
+        # truly unparseable output stays parse_failed (not parse_incomplete).
+        result = parse_classification_response("just some words, no braces at all")
+
+        assert result.parse_status == "parse_failed"
+        assert result.label == "Suspicious"
+        assert result.guardrail_candidate is True
+
+
+# ------------------------------------------------------------------
 # build_classification_prompt
 # ------------------------------------------------------------------
 
@@ -185,13 +252,40 @@ class TestBuildClassificationPrompt:
         for label in ALLOWED_LABELS:
             assert label in prompt
 
-    def test_prefers_suspicious_when_not_confident_enough_for_normal(self):
+    def test_uses_neutral_normal_guidance(self):
         prompt = build_classification_prompt(
             flow_text="test",
             five_tuple={"src_ip": "a", "dst_ip": "b", "src_port": 1, "dst_port": 2, "protocol": "TCP"},
         )
 
-        assert 'If you are not confident enough to return "Normal", prefer "Suspicious".' in prompt
+        # The prompt must NOT bias toward Suspicious; it should describe when
+        # Normal is appropriate, so benign traffic can be correctly labelled.
+        assert 'prefer "Suspicious"' not in prompt
+        assert "Normal" in prompt
+        assert "benign" in prompt.lower()
+
+    def test_includes_few_shot_examples(self):
+        prompt = build_classification_prompt(
+            flow_text="test",
+            five_tuple={"src_ip": "a", "dst_ip": "b", "src_port": 1, "dst_port": 2, "protocol": "TCP"},
+        )
+
+        # Few-shot examples anchor the small model's output format and label
+        # behaviour. A benign example (Normal) and a malicious example must
+        # both be present.
+        assert "Normal" in prompt
+        assert "Malware" in prompt
+
+    def test_constrains_rationale_length(self):
+        prompt = build_classification_prompt(
+            flow_text="test",
+            five_tuple={"src_ip": "a", "dst_ip": "b", "src_port": 1, "dst_port": 2, "protocol": "TCP"},
+        )
+
+        # Keeps the model concise so output fits a 256-token budget without
+        # truncation, and reduces parse failures.
+        assert "rationale" in prompt.lower()
+        assert "40 words" in prompt
 
     def test_requires_evidence_signals_in_output_schema(self):
         prompt = build_classification_prompt(
@@ -200,7 +294,7 @@ class TestBuildClassificationPrompt:
         )
 
         assert '"evidence_signals"' in prompt
-        assert "Always include evidence_signals as a JSON array" in prompt
+        assert "JSON array" in prompt
 
 
 # ------------------------------------------------------------------

@@ -126,7 +126,7 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
         )
         flow_processor = SimpleNamespace(
             process_pcap=lambda _: ([flow], {"total_packets": 5}),
-            extract_statistical_features=lambda _: {"feature": 1},
+            extract_unified_features=lambda _: {"feature": 1},
             flow_to_text=lambda _: "flow text",
         )
         tokenizer = SimpleNamespace(
@@ -182,7 +182,7 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
         )
         flow_processor = SimpleNamespace(
             process_pcap=lambda _: ([flow], {"total_packets": 5}),
-            extract_statistical_features=lambda _: {"feature": 1},
+            extract_unified_features=lambda _: {"feature": 1},
             flow_to_text=lambda _: "flow text",
         )
         tokenizer = SimpleNamespace(
@@ -342,7 +342,7 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
         )
         flow_processor = SimpleNamespace(
             process_pcap=lambda _: ([flow_one, flow_two], {"total_packets": 11}),
-            extract_statistical_features=lambda _: {"feature": 1},
+            extract_unified_features=lambda _: {"feature": 1},
             flow_to_text=lambda flow: f"flow text {flow.sport}",
         )
         tokenizer = SimpleNamespace(
@@ -397,7 +397,7 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
         )
         flow_processor = SimpleNamespace(
             process_pcap=lambda _: ([flow], {"total_packets": 5}),
-            extract_statistical_features=lambda _: {"feature": 1},
+            extract_unified_features=lambda _: {"feature": 1},
             flow_to_text=lambda _: "benign gmail flow",
         )
         tokenizer = SimpleNamespace(
@@ -449,7 +449,7 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
         )
         flow_processor = SimpleNamespace(
             process_pcap=lambda _: ([flow], {"total_packets": 5}),
-            extract_statistical_features=lambda _: {"feature": 1},
+            extract_unified_features=lambda _: {"feature": 1},
             flow_to_text=lambda _: "flow text",
         )
         tokenizer = SimpleNamespace()

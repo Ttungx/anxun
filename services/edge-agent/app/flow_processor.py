@@ -9,7 +9,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import binascii
 
 import numpy as np
@@ -443,6 +443,93 @@ class FlowProcessor:
         }
 
         return features
+
+    def extract_unified_features(self, flow: Flow) -> dict:
+        """提取与训练侧语义一致的 32 维单包特征（统一真源）。
+
+        关键：SVM 模型是用 TrafficLLM 单包文本（每行一个 ``<packet>:``）训练
+        的——训练数据中每条样本是一个包的字段描述，提取为单包 32 维特征。
+        因此推理时也必须用**单包**特征，而不是流级聚合（mean/std/entropy
+        等统计量），否则特征分布完全不同，模型泛化失败。
+
+        本方法取 flow 的第一个包，构造 canonical packet dict，调用
+        ``extract_features_from_flow([single_packet])``（与训练用的
+        ``extract_features_from_packet_text`` 走同一聚合函数），产出模型
+        能识别的 32 维特征。
+
+        废弃的多包聚合方法为 ``extract_statistical_features``（保留不删）。
+        """
+        from .feature_extractor import extract_features_from_flow, features_to_dict
+
+        if not flow.packets:
+            return {}
+
+        # Take the first packet only — matches single-packet training distribution.
+        p = flow.packets[0]
+        protocol = flow.five_tuple.protocol
+        is_tcp = protocol == "TCP"
+        is_udp = protocol == "UDP"
+        ip_proto = 6 if is_tcp else (17 if is_udp else 0)
+        src_port = flow.five_tuple.src_port
+        dst_port = flow.five_tuple.dst_port
+
+        raw = p.raw_data
+        ip_off = 0
+        if len(raw) >= 14 and (raw[14] & 0xF0) == 0x40:
+            ip_off = 14
+
+        frame_len = float(p.size)
+        ip_len = frame_len
+        ip_ttl = 64.0
+        ip_id_norm = 0.0
+        df = 0.0
+        tcp_len = 0.0
+        hdr_len = 0.0
+        window_size = 0.0
+
+        if len(raw) >= ip_off + 20 and (raw[ip_off] & 0xF0) == 0x40:
+            ip_hdr = raw[ip_off:]
+            ihl = (ip_hdr[0] & 0x0F) * 4
+            ip_len = float((ip_hdr[2] << 8) | ip_hdr[3])
+            ip_id = (ip_hdr[4] << 8) | ip_hdr[5]
+            ip_id_norm = min(ip_id / 65535.0, 1.0)
+            df = 1.0 if (ip_hdr[6] & 0x40) else 0.0
+            ip_ttl = float(ip_hdr[8])
+
+            if is_tcp and len(ip_hdr) >= ihl + 20:
+                tcp_hdr = ip_hdr[ihl:]
+                dataofs = ((tcp_hdr[12] >> 4) & 0x0F) * 4
+                hdr_len = float(dataofs)
+                window_size = float((tcp_hdr[14] << 8) | tcp_hdr[15])
+                tcp_len = float(max(len(ip_hdr) - ihl - dataofs, 0))
+            elif is_udp and len(ip_hdr) >= ihl + 8:
+                udp_hdr = ip_hdr[ihl:]
+                udp_len = (udp_hdr[4] << 8) | udp_hdr[5]
+                tcp_len = float(max(udp_len - 8, 0))
+
+        vec = extract_features_from_flow([{
+            "frame_len": frame_len,
+            "ip_len": ip_len,
+            "tcp_len": tcp_len,
+            "ip_ttl": ip_ttl,
+            "ip_proto": float(ip_proto),
+            "is_tcp": float(is_tcp),
+            "is_udp": float(is_udp),
+            "src_port": int(src_port),
+            "dst_port": int(dst_port),
+            "window_size": window_size,
+            "hdr_len": hdr_len,
+            "syn": float(p.flag_syn),
+            "ack": float(p.flag_ack),
+            "push": float(p.flag_psh),
+            "fin": float(p.flag_fin),
+            "rst": float(p.flag_rst),
+            "df": df,
+            "ip_id": ip_id_norm,
+            "dst_ip": flow.five_tuple.dst_ip,
+            "time_delta": 0.0,
+        }])
+        return features_to_dict(vec)
 
     def flow_to_text(self, flow: Flow) -> str:
         """

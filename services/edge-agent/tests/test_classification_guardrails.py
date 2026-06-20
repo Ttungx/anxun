@@ -244,5 +244,248 @@ class ApplyGuardrailsTests(unittest.TestCase):
         self.assertFalse(result["guardrail_adjusted"])
 
 
+class BenignTrafficRecoveryTests(unittest.TestCase):
+    """Reverse-direction guardrail: recover a Suspicious label back to Normal
+    when the payload shows clear benign HTTP-response characteristics.
+
+    NOTE on signal choice: real-traffic diagnostics showed svm_confidence is
+    NOT a usable discriminator here — the SVM model mislabels Gmail (benign)
+    as high-confidence anomaly (0.85-1.0), indistinguishable from genuine
+    malware like Tinba/Miuref. The reliable benign/malicious discriminator
+    lives in the payload text itself: Gmail is "HTTP/1.1 200 OK" responses,
+    Miuref is "502 Bad Gateway" + encoded URLs, Tinba is DGA-style DNS names.
+    """
+
+    def _suspicious_classification(self, parse_status="ok"):
+        return {
+            "llm_raw_label": "Suspicious",
+            "llm_confidence": 0.9,
+            "final_label": "Suspicious",
+            "final_reason": "model judged suspicious",
+            "parse_status": parse_status,
+            "guardrail_candidate": parse_status != "ok",
+            "evidence_signals": [],
+        }
+
+    # ---- Recovery fires on benign HTTP responses ----
+
+    def test_recovers_normal_http_200_response(self):
+        """Gmail-style: HTTP/1.1 200 OK with normal headers on benign port → Normal."""
+        result = apply_guardrails(
+            flow={
+                "five_tuple": {"dst_port": 443, "protocol": "TCP"},
+                "flow_metadata": {"packet_count": 3},
+                "flow_text": "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nServer: gws",
+            },
+            classification=self._suspicious_classification(),
+            svm_confidence=0.95,  # SVM mislabels Gmail as high-confidence anomaly
+        )
+
+        self.assertEqual(result["final_label"], "Normal")
+        self.assertTrue(result["guardrail_adjusted"])
+        self.assertIn("recovered_to_normal", result["final_reason"])
+
+    def test_recovers_normal_http_200_on_port_80(self):
+        """Benign HTTP 200 OK on port 80 also recovered (Gmail case)."""
+        result = apply_guardrails(
+            flow={
+                "five_tuple": {"dst_port": 80, "protocol": "TCP"},
+                "flow_metadata": {"packet_count": 4},
+                "flow_text": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nDate: now",
+            },
+            classification=self._suspicious_classification(),
+            svm_confidence=0.9,
+        )
+
+        self.assertEqual(result["final_label"], "Normal")
+        self.assertTrue(result["guardrail_adjusted"])
+
+    def test_recovers_normal_http_302_redirect(self):
+        """A 302 redirect response is also a normal web response."""
+        result = apply_guardrails(
+            flow={
+                "five_tuple": {"dst_port": 443, "protocol": "TCP"},
+                "flow_metadata": {"packet_count": 2},
+                "flow_text": "HTTP/1.1 302 Found\r\nLocation: /mail/\r\n",
+            },
+            classification=self._suspicious_classification(),
+            svm_confidence=0.9,
+        )
+
+        self.assertEqual(result["final_label"], "Normal")
+        self.assertTrue(result["guardrail_adjusted"])
+
+    def test_recovers_normal_google_http_request(self):
+        """Gmail-style: a GET request to a known benign Google host on a
+        benign port recovers to Normal even with binary prefix bytes."""
+        result = apply_guardrails(
+            flow={
+                "five_tuple": {"dst_port": 80, "protocol": "TCP"},
+                "flow_metadata": {"packet_count": 5},
+                "flow_text": "w\\nd)\\nGET http://www.google.ro/account",
+            },
+            classification=self._suspicious_classification(),
+            svm_confidence=0.95,
+        )
+
+        self.assertEqual(result["final_label"], "Normal")
+        self.assertTrue(result["guardrail_adjusted"])
+
+    def test_recovers_normal_webmail_http_request(self):
+        """A GET to a mail.* / gmail.com host is benign webmail traffic."""
+        result = apply_guardrails(
+            flow={
+                "five_tuple": {"dst_port": 443, "protocol": "TCP"},
+                "flow_metadata": {"packet_count": 3},
+                "flow_text": "GET https://mail.google.com/mail/u/0/ HTTP/1.1",
+            },
+            classification=self._suspicious_classification(),
+            svm_confidence=0.95,
+        )
+
+        self.assertEqual(result["final_label"], "Normal")
+        self.assertTrue(result["guardrail_adjusted"])
+
+    # ---- Recovery does NOT fire on malicious payloads (key safety) ----
+
+    def test_does_not_recover_miuref_502_bad_gateway(self):
+        """Miuref-style: 502 Bad Gateway + encoded URL → stays Suspicious."""
+        result = apply_guardrails(
+            flow={
+                "five_tuple": {"dst_port": 80, "protocol": "TCP"},
+                "flow_metadata": {"packet_count": 4},
+                "flow_text": "GET /R8nvgFP2S%2bOJevWlBehgHfaUD HTTP/1.1 502 Bad Gateway",
+            },
+            classification=self._suspicious_classification(),
+            svm_confidence=1.0,
+        )
+
+        self.assertEqual(result["final_label"], "Suspicious")
+        self.assertFalse(result["guardrail_adjusted"])
+
+    def test_does_not_recover_dga_dns_query(self):
+        """Tinba-style: random DGA-style subdomain on DNS → stays Suspicious."""
+        result = apply_guardrails(
+            flow={
+                "five_tuple": {"dst_port": 53, "protocol": "UDP"},
+                "flow_metadata": {"packet_count": 1},
+                "flow_text": "ghxsihgjehgo.xyz query",
+            },
+            classification=self._suspicious_classification(),
+            svm_confidence=0.9,
+        )
+
+        self.assertEqual(result["final_label"], "Suspicious")
+        self.assertFalse(result["guardrail_adjusted"])
+
+    def test_does_not_recover_when_payload_has_shell_command(self):
+        """Benign-looking 200 OK but payload contains shell command → no recovery."""
+        result = apply_guardrails(
+            flow={
+                "five_tuple": {"dst_port": 443, "protocol": "TCP"},
+                "flow_metadata": {"packet_count": 3},
+                "flow_text": "HTTP/1.1 200 OK\r\nwhoami\r\npowershell -enc payload",
+            },
+            classification=self._suspicious_classification(),
+            svm_confidence=0.9,
+        )
+
+        self.assertEqual(result["final_label"], "Suspicious")
+        self.assertFalse(result["guardrail_adjusted"])
+
+    # ---- Recovery requires benign port ----
+
+    def test_does_not_recover_on_non_benign_port(self):
+        """200 OK on port 445 (SMB) is anomalous → stays Suspicious."""
+        result = apply_guardrails(
+            flow={
+                "five_tuple": {"dst_port": 445, "protocol": "TCP"},
+                "flow_metadata": {"packet_count": 4},
+                "flow_text": "HTTP/1.1 200 OK\r\nServer: samba",
+            },
+            classification=self._suspicious_classification(),
+            svm_confidence=0.5,
+        )
+
+        self.assertEqual(result["final_label"], "Suspicious")
+        self.assertFalse(result["guardrail_adjusted"])
+
+    def test_does_not_recover_on_random_high_port(self):
+        """200 OK on a non-service high port (e.g. 1337) → stays Suspicious."""
+        result = apply_guardrails(
+            flow={
+                "five_tuple": {"dst_port": 1337, "protocol": "TCP"},
+                "flow_metadata": {"packet_count": 3},
+                "flow_text": "HTTP/1.1 200 OK",
+            },
+            classification=self._suspicious_classification(),
+            svm_confidence=0.5,
+        )
+
+        self.assertEqual(result["final_label"], "Suspicious")
+        self.assertFalse(result["guardrail_adjusted"])
+
+    # ---- Edge cases ----
+
+    def test_recovery_fires_regardless_of_parse_status(self):
+        """Recovery depends on payload evidence, not parse_status — both
+        parse_failed and ok Suspicious labels are eligible."""
+        for status in ["parse_failed", "parse_incomplete", "ok"]:
+            classification = self._suspicious_classification(parse_status=status)
+            result = apply_guardrails(
+                flow={
+                    "five_tuple": {"dst_port": 443, "protocol": "TCP"},
+                    "flow_metadata": {"packet_count": 3},
+                    "flow_text": "HTTP/1.1 200 OK\r\nServer: nginx",
+                },
+                classification=classification,
+                svm_confidence=0.95,
+            )
+            self.assertEqual(
+                result["final_label"], "Normal",
+                f"should recover for parse_status={status}",
+            )
+
+    def test_normal_label_not_affected_by_recovery_path(self):
+        """A genuine Normal label is never flipped (recovery only targets Suspicious)."""
+        classification = {
+            "llm_raw_label": "Normal",
+            "llm_confidence": 0.95,
+            "final_label": "Normal",
+            "final_reason": "benign",
+            "parse_status": "ok",
+            "guardrail_candidate": True,
+            "evidence_signals": [],
+        }
+        result = apply_guardrails(
+            flow={
+                "five_tuple": {"dst_port": 80, "protocol": "TCP"},
+                "flow_metadata": {"packet_count": 4},
+                "flow_text": "HTTP/1.1 200 OK",
+            },
+            classification=classification,
+            svm_confidence=0.5,
+        )
+
+        self.assertEqual(result["final_label"], "Normal")
+        self.assertFalse(result["guardrail_adjusted"])
+
+    def test_empty_or_binary_payload_does_not_recover(self):
+        """Payload without recognizable HTTP response structure (e.g. pure
+        binary) stays Suspicious — we only recover on clear benign evidence."""
+        result = apply_guardrails(
+            flow={
+                "five_tuple": {"dst_port": 443, "protocol": "TCP"},
+                "flow_metadata": {"packet_count": 3},
+                "flow_text": "\x16\x03\x01\x00\x05\x01\x00\x00\x01",
+            },
+            classification=self._suspicious_classification(),
+            svm_confidence=0.9,
+        )
+
+        self.assertEqual(result["final_label"], "Suspicious")
+        self.assertFalse(result["guardrail_adjusted"])
+
+
 if __name__ == "__main__":
     unittest.main()

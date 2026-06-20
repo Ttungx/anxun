@@ -64,7 +64,12 @@ class TrafficTokenizer:
 
     def _truncate_to_token_limit(self, text: str) -> Tuple[str, bool]:
         """
-        截断文本以符合 Token 长度限制
+        截断文本以符合 Token 长度限制。
+
+        策略：prompt 结构是「固定指令前缀 + 流量证据(Five-tuple/Flow text) +
+        少量 few-shot 示例」。截断时优先保留指令前缀和流量证据，从尾部
+        （few-shot 示例）开始舍弃——因为分类真正依赖的是待分析的流量，
+        而示例只是辅助小模型理解输出格式。
 
         Returns:
             (截断后的文本, 是否被截断)
@@ -74,11 +79,23 @@ class TrafficTokenizer:
         if estimated <= self.max_token_length:
             return text, False
 
-        # 需要截断
-        # 保留指令部分，截断数据部分
+        # 找到 "Examples:" 标记，它是可被牺牲的尾部部分。
+        examples_marker = "\nExamples:\n"
+        marker_idx = text.find(examples_marker)
+
+        if marker_idx != -1:
+            # 保留指令前缀 + 流量证据，舍弃 few-shot 示例。
+            head = text[:marker_idx]
+            if self._estimate_token_count(head) <= self.max_token_length:
+                return head, True
+            # 前缀本身仍超限：退回到按比例截断前缀，再补回空 schema 提示。
+            ratio = self.max_token_length / estimated
+            target_length = int(len(head) * ratio * 0.95)
+            return head[:target_length], True
+
+        # 无 Examples 标记（非标准 prompt）：按整体比例从尾部截断。
         ratio = self.max_token_length / estimated
         target_length = int(len(text) * ratio * 0.95)  # 留 5% 余量
-
         truncated = text[:target_length]
         return truncated, True
 

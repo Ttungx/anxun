@@ -44,3 +44,16 @@ class FlowSketchStore:
             sketch.prefilter_ready = True
             return True
         return False
+
+    def snapshot_counts(self) -> dict[str, int]:
+        """Return coarse counters used to report per-stage progress.
+
+        ``observed`` is the number of flows the sketch has seen so far;
+        ``prefilter_ready`` is the subset that has accumulated enough packets
+        to become a candidate for SVM prefiltering. The gap between the two
+        is exactly the "flow sketch → flow reconstruction" window surfaced as
+        independent pipeline stages to the console.
+        """
+        observed = len(self._items)
+        ready = sum(1 for sketch in self._items.values() if sketch.prefilter_ready)
+        return {"observed": observed, "prefilter_ready": ready}

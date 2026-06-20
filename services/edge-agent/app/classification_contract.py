@@ -97,17 +97,33 @@ class ClassificationParseResult:
 def build_classification_prompt(*, flow_text: str, five_tuple: dict) -> str:
     """Build a JSON-only classification prompt for the LLM.
 
-    The prompt instructs the LLM to return a single JSON object with
-    keys: label, confidence, rationale, evidence_signals.
+    The prompt is deliberately neutral about the Suspicious/Normal trade-off
+    (it does NOT tell the model to "prefer Suspicious"), describes when Normal
+    is appropriate, includes two few-shot examples to anchor the small model's
+    output format and label behaviour, and constrains the rationale length so
+    the response fits a 256-token budget without truncation.
+
+    Layout note: the fixed instruction/schema block comes first, then the
+    five-tuple and flow text (the actual evidence to classify), and the
+    few-shot examples last. The tokenizer truncates from the end, so when a
+    tight token limit forces a cut, the expendable examples are dropped while
+    the schema and the traffic-under-analysis are preserved.
     """
     return (
-        "You are a network traffic classifier. Return JSON only. "
-        'Use one label from ["Malware","Exploit","C2","Scan","DDoS","Suspicious","Normal"].\n'
-        'If you are not confident enough to return "Normal", prefer "Suspicious".\n'
-        'Output schema: {"label":"...","confidence":0.0,"rationale":"...","evidence_signals":["..."]}\n'
-        'Always include evidence_signals as a JSON array, even when it is empty.\n'
+        "You are a network traffic classifier. Return JSON only, no prose.\n"
+        'Labels: "Malware","Exploit","C2","Scan","DDoS","Suspicious","Normal".\n'
+        'Use "Normal" for ordinary benign traffic (HTTP/HTTPS, webmail, DNS, '
+        'clean TLS). Use "Malware"/"Exploit"/"C2"/"Scan"/"DDoS" for concrete '
+        'malicious evidence. Use "Suspicious" only for genuinely ambiguous traffic. '
+        "Do NOT default to Suspicious for ordinary requests.\n"
+        "Keep rationale under 40 words.\n"
+        'Schema: {"label":"...","confidence":0.0,"rationale":"...","evidence_signals":["..."]}\n'
+        'evidence_signals must be a JSON array (empty [] if none).\n'
         f"Five-tuple: {json.dumps(five_tuple, ensure_ascii=False)}\n"
-        f"Flow text: {flow_text}"
+        f"Flow text: {flow_text}\n"
+        "Examples:\n"
+        '{"label":"Normal","confidence":0.9,"rationale":"Standard HTTPS webmail request, no anomalies.","evidence_signals":[]}\n'
+        '{"label":"Malware","confidence":0.85,"rationale":"Known C2 beacon domain with periodic short connections.","evidence_signals":["c2_domain","beaconing"]}'
     )
 
 
@@ -125,6 +141,11 @@ def normalize_classification_label(label: str) -> str | None:
 def parse_classification_response(response: str) -> ClassificationParseResult:
     """Parse an LLM response string into a ClassificationParseResult.
 
+    Uses a layered JSON-repair strategy (markdown fences, prose extraction,
+    truncation repair) so that small-LLM outputs truncated by a tight
+    ``max_tokens`` budget can still yield their label instead of collapsing
+    to Suspicious.
+
     Failure modes:
     - Non-JSON output    → parse_failed,  label=Suspicious, guardrail_candidate=True
     - Invalid label      → invalid_label, label=Suspicious, guardrail_candidate=True
@@ -134,11 +155,54 @@ def parse_classification_response(response: str) -> ClassificationParseResult:
     - label from the whitelist
     - Normal → guardrail_candidate=True (guardrails should double-check Normal calls)
     - Any other label → guardrail_candidate=False
+
+    A label recovered from *truncated* JSON is reported as
+    ``parse_status="parse_incomplete"`` (guardrail_candidate=True) so that
+    downstream guardrails can still review the call.
     """
-    # --- try JSON decode ---
-    try:
-        payload = json.loads(response)
-    except (json.JSONDecodeError, TypeError):
+    # --- try JSON decode, with layered repair tolerance ---
+    from app.json_repair import (
+        extract_brace_span as _extract_brace_span,
+        strip_markdown_fence as _strip_fence,
+        try_loads as _try_loads,
+        repair_truncated as _repair_truncated,
+    )
+
+    payload = None
+    repaired = False
+
+    # Stage A: direct parse (fast path) or lossless extraction (fence/prose).
+    # Lossless extraction yields the *complete* JSON the model produced, just
+    # cleaned of surrounding noise → counts as a clean "ok" parse.
+    candidates_lossless = [response]
+    fenced = _strip_fence(response)
+    if fenced != response:
+        candidates_lossless.append(fenced)
+    span = _extract_brace_span(fenced)
+    if span:
+        candidates_lossless.append(span)
+    for cand in candidates_lossless:
+        if _try_loads(cand) is not None:
+            try:
+                payload = json.loads(cand)
+                break
+            except (json.JSONDecodeError, TypeError):
+                pass
+
+    # Stage B: lossy truncation repair — only when lossless extraction failed.
+    # The recovered JSON is missing content (truncated), so it is flagged
+    # parse_incomplete for guardrail review.
+    if payload is None:
+        repaired_source = span if span else fenced
+        recovered = _repair_truncated(repaired_source)
+        if recovered is not None:
+            try:
+                payload = json.loads(recovered)
+                repaired = True
+            except (json.JSONDecodeError, TypeError):
+                payload = None
+
+    if payload is None:
         return ClassificationParseResult(
             label="Suspicious",
             confidence=None,
@@ -175,12 +239,19 @@ def parse_classification_response(response: str) -> ClassificationParseResult:
         if str(item).strip()
     ]
 
+    # A truncated/repaired parse is flagged parse_incomplete so downstream
+    # guardrails can review it; a clean parse is "ok".
+    parse_status = "parse_incomplete" if repaired else "ok"
+    # parse_incomplete is always a guardrail candidate regardless of label,
+    # because the LLM never actually finished its reasoning.
+    guardrail_candidate = repaired or (label == "Normal")
+
     return ClassificationParseResult(
         label=label,
         confidence=confidence,
         rationale=rationale,
         evidence_signals=evidence_signals,
-        parse_status="ok",
+        parse_status=parse_status,
         raw_response=response[:300],
-        guardrail_candidate=(label == "Normal"),
+        guardrail_candidate=guardrail_candidate,
     )
