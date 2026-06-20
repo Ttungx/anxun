@@ -5,6 +5,7 @@ const withNextra = nextra({})
 export default withNextra({
   output: 'export',
   basePath: '/tanwei',
+  trailingSlash: true,
   images: { unoptimized: true },
   webpack: (config) => {
     config.resolve.alias['next-mdx-import-source-file'] = [
