@@ -2,7 +2,7 @@
 SVM Filter Service - Main Application
 First-stage traffic filter with microsecond-level latency
 
-API Spec: /root/anxun/docs/references/api_specs.md
+API Spec: docs/references/api_specs.md (仓库相对路径)
 """
 
 import os

@@ -17,9 +17,21 @@ edge-agent ⇄ central-agent（仅结构化情报，禁止原始 pcap/payload �
 | 架构、边界、红线、分词 | `docs/design-docs/architecture.md` |
 | API 契约 | `docs/references/api_specs.md` |
 | 部署与运行 | `docs/references/deployment.md` |
+| Windows 开发环境搭建与运维 | `docs/references/windows-dev-setup.md` |
 | 当前计划 | `docs/exec-plans/active-plan.md` |
 | 技术债 | `docs/exec-plans/tech-debt.md` |
 | SVM 训练与特征 | `services/svm-filter-service/feature_extractor.py`（代码即文档） |
+
+## 开发环境
+
+项目开发环境永久采用 **Windows 编辑 + WSL2 提供 Docker** 拓扑：
+
+- **项目代码位于 Windows 磁盘**（如 `E:\...\anxun`，WSL 视角为 `/mnt/e/.../anxun`）。
+- **编辑、Git、IDE 全在 Windows 侧**。
+- **Python 虚拟环境用 [uv](https://docs.astral.sh/uv/) 创建在项目根目录 `.venv/`**（Windows 下为 `.venv\Scripts\`，脚本已做跨平台探测）。
+- **Docker Desktop 后端为 WSL2**，复用现有 Ubuntu distro 仅作容器引擎。
+- **GPU**：vLLM 经 NVIDIA Windows 驱动的 WSL2 GPU 支持直通，无需在 WSL 内另装 Linux 驱动。
+- **`scripts/*.sh` 是 bash 脚本，必须在 WSL 终端或 Git Bash 执行**（Windows cmd/PowerShell 无 bash）；Python / npm 命令可在 Windows 侧用本地 venv 跑，也可走容器。
 
 ## 核心约束
 
@@ -31,7 +43,8 @@ edge-agent ⇄ central-agent（仅结构化情报，禁止原始 pcap/payload �
 
 ## 开发约束
 
-1. git信息采用中文，必要的词语可采用英文
+1. git 提交信息采用中文，必要的技术词语可采用英文。
+2. 复杂改动先列影响范围、服务边界、API 变化、验证命令。
 
 ## 开发流程
 
@@ -43,7 +56,7 @@ edge-agent ⇄ central-agent（仅结构化情报，禁止原始 pcap/payload �
 ## 验证
 
 ```bash
-./scripts/test.sh   # 全量回归（pytest + npm test + build）
+./scripts/test.sh   # 全量回归（pytest + npm test + build），在 WSL 终端或 Git Bash 执行
 ```
 
 ## MCP 工具约定

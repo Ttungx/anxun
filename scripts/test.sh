@@ -2,10 +2,22 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PYTHON_BIN="${ROOT_DIR}/.venv/bin/python"
 
-if [ ! -x "${PYTHON_BIN}" ]; then
-  PYTHON_BIN="$(command -v python3)"
+# 跨平台定位项目 venv 的 python。
+# uv/venv 在 Linux/macOS 创建 .venv/bin/python，在 Windows 创建 .venv/Scripts/python(.exe)。
+# 优先用项目 venv，其次 PATH 上的 python3/python。
+PYTHON_BIN=""
+for candidate in \
+  "${ROOT_DIR}/.venv/bin/python" \
+  "${ROOT_DIR}/.venv/Scripts/python.exe" \
+  "${ROOT_DIR}/.venv/Scripts/python"; do
+  if [ -x "${candidate}" ]; then
+    PYTHON_BIN="${candidate}"
+    break
+  fi
+done
+if [ -z "${PYTHON_BIN}" ]; then
+  PYTHON_BIN="$(command -v python3 || command -v python || true)"
 fi
 
 # Each service vendors its own `app` package and assumes pytest is run from

@@ -29,6 +29,7 @@ archive/demo_story
 
 # LLM model files (large binary files)
 # Training assets consolidated under training/ (model/, TrafficLLM/, adapter/)
+qwen3.5-0.8b/
 *.gguf
 *.bin
 training/adapter
@@ -59,6 +60,7 @@ training/train/edge_trafficllm_vllm/reports/*
 
 # TrafficLLM source (external dependency)
 training/TrafficLLM/
+training/trafficllm_raw_data
 data/tran_data
 
 # Uploaded files and test data

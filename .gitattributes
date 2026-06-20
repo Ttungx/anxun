@@ -1,0 +1,52 @@
+# 探微 (Tanwei) - 换行符与二进制规范
+#
+# 仓库统一使用 LF（Unix 风格）。项目容器均为 Linux，CRLF 会导致 shell
+# 脚本、Dockerfile、Python 在容器内执行报错。Windows 开发者 clone 后
+# 请配合 `git config core.autocrlf input`：提交时转 LF、检出时保留 LF。
+
+# 默认：所有文本文件自动识别并强制 LF
+* text=auto eol=lf
+
+# 明确强制 LF 的关键文件类型
+*.sh   text eol=lf
+*.py   text eol=lf
+*.js   text eol=lf
+*.ts   text eol=lf
+*.tsx  text eol=lf
+*.css  text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.yml  text eol=lf
+*.yaml text eol=lf
+*.md   text eol=lf
+*.toml text eol=lf
+*.cfg  text eol=lf
+*.ini  text eol=lf
+*.env  text eol=lf
+Dockerfile text eol=lf
+
+# Windows 批处理保留 CRLF
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+
+# 二进制文件（禁止任何换行符/编码转换）
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.svg  binary
+*.woff binary
+*.woff2 binary
+*.pcap binary
+*.cap  binary
+*.pkl  binary
+*.safetensors binary
+*.bin  binary
+*.gguf binary
+*.so   binary
+*.dylib binary
+*.dll  binary
+*.db   binary
+*.sqlite binary

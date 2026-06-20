@@ -20,8 +20,12 @@ from sklearn.svm import LinearSVC
 
 warnings.filterwarnings("ignore")
 
-DATASET_DIR = Path("/root/anxun/data/test_traffic/clone/USTC-TFC2016")
-OUTPUT_PATH = Path("/root/anxun/services/svm-filter-service/models/svm_model.pkl")
+# 仓库根：本脚本位于 <root>/scripts/，所以根是其父目录。
+# 路径用相对仓库根表达，避免硬编码宿主绝对路径（原 WSL 写死 /root/anxun 在 Windows 下失效）。
+# 可用环境变量 SVM_DATASET_DIR / SVM_OUTPUT_PATH 覆盖。
+ROOT_DIR = Path(__file__).resolve().parent.parent
+DATASET_DIR = Path(os.environ.get("SVM_DATASET_DIR", ROOT_DIR / "data/test_traffic/clone/USTC-TFC2016"))
+OUTPUT_PATH = Path(os.environ.get("SVM_OUTPUT_PATH", ROOT_DIR / "services/svm-filter-service/models/svm_model.pkl"))
 
 FEATURE_NAMES = [
     "avg_packet_len", "std_packet_len", "avg_ip_len", "std_ip_len",

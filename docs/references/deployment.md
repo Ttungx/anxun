@@ -38,9 +38,23 @@ central-agent -> edge-agent   (central-to-edge context retrieval / actions)
 
 | 软件 | 最低版本 | 推荐版本 |
 |------|------|------|
-| Docker | 20.10 | 24.0+ |
+| Docker | 20.10 | 24.0+（Windows 用 Docker Desktop，WSL2 后端） |
 | Docker Compose | 2.0 | 2.20+ |
 | Linux Kernel | 4.18 | 5.10+ |
+| NVIDIA 驱动 | 较新 | 最新版（vLLM 推理依赖；Windows 走 NVIDIA Windows 驱动的 WSL2 GPU 支持，**勿在 WSL 内另装 Linux 驱动**） |
+
+### 2.3 Windows 开发环境
+
+项目开发环境永久采用「Windows 侧编辑 + WSL2 提供 Docker」拓扑：
+
+- 项目代码位于 Windows 磁盘（如 `E:\...\anxun`，WSL 视角 `/mnt/e/.../anxun`）。
+- Python 虚拟环境用 uv 创建在项目根目录 `.venv/`（Windows 结构为 `.venv\Scripts\`）。
+- Docker Desktop 后端勾选 WSL2，复用现有 Ubuntu distro 仅作容器引擎。
+- GPU 经 NVIDIA Windows 驱动的 WSL2 GPU 支持直通，无需额外配置。
+- `scripts/*.sh` 是 bash 脚本，必须在 WSL 终端或 Git Bash 执行。
+- 仓库换行符统一 LF（`.gitattributes` 强制），Windows clone 后须 `git config core.autocrlf input`。
+
+搭建与排障细节见 `windows-dev-setup.md`。
 
 ## 3. 端口与暴露策略
 

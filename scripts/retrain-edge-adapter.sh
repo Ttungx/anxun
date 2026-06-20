@@ -2,10 +2,20 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PYTHON_BIN="${ROOT_DIR}/.venv/bin/python"
 
-if [ ! -x "${PYTHON_BIN}" ]; then
-  PYTHON_BIN="$(command -v python3)"
+# 跨平台定位项目 venv 的 python（同 test.sh）。
+PYTHON_BIN=""
+for candidate in \
+  "${ROOT_DIR}/.venv/bin/python" \
+  "${ROOT_DIR}/.venv/Scripts/python.exe" \
+  "${ROOT_DIR}/.venv/Scripts/python"; do
+  if [ -x "${candidate}" ]; then
+    PYTHON_BIN="${candidate}"
+    break
+  fi
+done
+if [ -z "${PYTHON_BIN}" ]; then
+  PYTHON_BIN="$(command -v python3 || command -v python || true)"
 fi
 
 DEFAULT_PREPARED_DIR="${ROOT_DIR}/training/train/edge_trafficllm_vllm/data/human_corrections"
