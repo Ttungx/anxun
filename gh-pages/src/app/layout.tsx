@@ -26,6 +26,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           sidebar={{ defaultMenuCollapseLevel: 1 }}
           toc={{ title: '本页目录', backToTop: '回到顶部' }}
           themeSwitch={{ dark: '深色模式', light: '浅色模式' }}
+          nextThemes={{ defaultTheme: 'dark' }}
+          search={null}
         >
           {children}
         </Layout>

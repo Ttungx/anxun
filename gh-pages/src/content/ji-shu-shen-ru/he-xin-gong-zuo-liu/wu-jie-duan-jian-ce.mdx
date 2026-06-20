@@ -149,7 +149,7 @@ flowchart LR
 - **中心报告器（Central Reporter）**：`edge-agent/app/central_reporter.py`，实现与 Central Agent 的双向通信，支持失败重试、幂等提交与流量控制；
 - **事件聚合器（Incident Aggregator）**：`edge-agent/app/incident_aggregator.py`，在边缘侧本地对同一攻击链路上的多个事件进行关联聚合，减少上报噪音。
 
-**上报策略**：采用**异步非阻塞**方式，报告先写入本地 SQLite（见 [SQLite 存储与报告归档机制](21-sqlite-cun-chu-yu-bao-gao-gui-dang-ji-zhi)），再由后台线程批量或实时推送到中心。断网时支持离线缓存，网络恢复后自动续传。
+**上报策略**：采用**异步非阻塞**方式，报告先写入本地 SQLite（见 [SQLite 存储与报告归档机制](/ji-shu-shen-ru/ji-chu-she-shi/sqlite-cun-chu)），再由后台线程批量或实时推送到中心。断网时支持离线缓存，网络恢复后自动续传。
 
 > 📎 参考：[edge-agent/app/central_reporter.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/central_reporter.py), [edge-agent/app/report_mapper.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/report_mapper.py), [edge-agent/app/incident_aggregator.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/incident_aggregator.py), [edge-agent/tests/test_pipeline_reporting.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/tests/test_pipeline_reporting.py)
 
@@ -181,6 +181,6 @@ flowchart LR
 
 ## 九、与中心侧系统的交互
 
-边缘五阶段流水线的最终输出通过 [端云通信边界与契约约束](6-duan-yun-tong-xin-bian-jie-yu-qi-yue-yue-shu) 中定义的契约，与 Central Agent 进行交互。上报的 `EdgeReport` 将触发中心侧的复核流程（见 [中心侧复核与调查闭环](9-zhong-xin-ce-fu-he-yu-diao-cha-bi-huan)），形成完整的检测-响应闭环。
+边缘五阶段流水线的最终输出通过 [端云通信边界与契约约束](/ji-shu-shen-ru/jia-gou-she-ji/duan-yun-tong-xin) 中定义的契约，与 Central Agent 进行交互。上报的 `EdgeReport` 将触发中心侧的复核流程（见 [中心侧复核与调查闭环](/ji-shu-shen-ru/he-xin-gong-zuo-liu/zhong-xin-fu-he)），形成完整的检测-响应闭环。
 
-若需了解流水线中 LLM 推理服务的具体实现与部署方式，请参阅 [SVM 过滤与 LLM 推理服务](11-svm-guo-lu-yu-llm-tui-li-fu-wu)；若需深入理解护栏策略的设计原理，请参阅 [护栏策略与取证缓存机制](13-hu-lan-ce-lue-yu-qu-zheng-huan-cun-ji-zhi)。
+若需了解流水线中 LLM 推理服务的具体实现与部署方式，请参阅 [SVM 过滤与 LLM 推理服务](/ji-shu-shen-ru/ji-shu-zu-jian/svm-llm)；若需深入理解护栏策略的设计原理，请参阅 [护栏策略与取证缓存机制](/ji-shu-shen-ru/ji-shu-zu-jian/hu-lan-ce-lue)。

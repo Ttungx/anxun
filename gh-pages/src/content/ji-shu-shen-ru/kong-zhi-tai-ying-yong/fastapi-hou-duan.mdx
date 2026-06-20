@@ -154,6 +154,6 @@ SSL 方面，`_build_upstream_verify` 支持通过 `SSL_CERT_FILE` 或 `SSL_CERT
 
 **同步 vs 异步客户端**：`CentralAgentClient` 采用同步 `httpx`，在 FastAPI 的异步生命周期中可能阻塞事件循环。当前请求量较低时风险可控，但若需支持高并发控制面查询，建议迁移至 `httpx.AsyncClient` 或引入 `asyncio.to_thread` 包装。
 
-**内存任务状态**：`tasks` 字典驻留内存，服务重启后状态丢失。结合 Docker 部署场景，建议后续集成 Redis 或 SQLite（项目已引入 `storage.py`）实现持久化，相关内容可参考 [SQLite 存储与报告归档机制](21-sqlite-cun-chu-yu-bao-gao-gui-dang-ji-zhi)。
+**内存任务状态**：`tasks` 字典驻留内存，服务重启后状态丢失。结合 Docker 部署场景，建议后续集成 Redis 或 SQLite（项目已引入 `storage.py`）实现持久化，相关内容可参考 [SQLite 存储与报告归档机制](/ji-shu-shen-ru/ji-chu-she-shi/sqlite-cun-chu)。
 
 **代理层无状态性**：Model Service 当前不缓存对话上下文，完全依赖 vLLM 侧状态。若需实现多轮对话的会话管理或请求限流，可在该层引入 FastAPI 依赖注入（`Depends`）与中间件机制。

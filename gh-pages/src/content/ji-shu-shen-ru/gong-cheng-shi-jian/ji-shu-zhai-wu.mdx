@@ -35,7 +35,7 @@ stateDiagram-v2
 
 **阶段流转规则**：
 - **identified → planned**：必须在迭代规划会议上评审，确认优先级和资源
-- **planned → in_progress**：需要创建关联的 Git 分支和测试契约（参考[测试套件与契约验证框架](22-ce-shi-tao-jian-yu-qi-yue-yan-zheng-kuang-jia)）
+- **planned → in_progress**：需要创建关联的 Git 分支和测试契约（参考[测试套件与契约验证框架](/ji-shu-shen-ru/gong-cheng-shi-jian/ce-shi-tao-jian)）
 - **in_progress → resolved**：必须通过全部关联测试，且代码审查（Code Review）确认债务消除
 - **in_progress → identified**：阻塞超过一个迭代周期时自动回退，需重新评估优先级
 
@@ -86,7 +86,7 @@ graph TD
 ```
 
 **典型债务模式识别**：
-1. **循环架构债务**：`central-agent/app/review_loop.py` 存在 Legacy 与 LangGraph 双运行时并存（参考[复核运行时：Legacy 与 LangGraph](12-fu-he-yun-xing-shi-legacy-yu-langgraph)），导致维护成本翻倍
+1. **循环架构债务**：`central-agent/app/review_loop.py` 存在 Legacy 与 LangGraph 双运行时并存（参考[复核运行时：Legacy 与 LangGraph](/ji-shu-shen-ru/ji-shu-zu-jian/fu-he-yun-xing-shi)），导致维护成本翻倍
 2. **契约漂移债务**：边缘-中心通信接口缺少严格的 schema 验证，部分字段在 `edge-agent/app/classification_contract.py` 与 `central-agent/app/models.py` 之间不一致
 3. **测试缺口债务**：`console/backend` 层集成测试覆盖率低于 60%，主要依赖手动测试
 
@@ -138,7 +138,7 @@ flowchart LR
 - 修复代码通过全部单元测试和集成测试
 - 债务条目在 `tech-debt.md` 中状态更新为 `resolved`
 - 修复 PR 包含性能基准对比（如涉及性能债务）
-- 相关文档已同步更新（API 变更需同步更新[API 规范](16-jian-ce-ren-wu-yu-zhuang-tai-cha-xun-jie-kou)等页面）
+- 相关文档已同步更新（API 变更需同步更新[API 规范](/ji-shu-shen-ru/api-gui-fan/jian-ce-ren-wu)等页面）
 
 > 📎 参考：[tech-debt.md](https://github.com/Ttungx/tanwei/blob/main/docs/exec-plans/tech-debt.md#L200-L280), [test_tech_debt_contract.py](https://github.com/Ttungx/tanwei/blob/main/tests/test_tech_debt_contract.py#L50-L120)
 
@@ -156,9 +156,9 @@ flowchart LR
 - 重大债务决策（如 wont_fix）需在 `docs/design-docs/architecture.md` 中留下架构决策记录（ADR）
 
 **关联文档维护责任**：
-- 架构债务 → 更新[三层平面与逻辑拓扑](5-san-ceng-ping-mian-yu-luo-ji-tuo-bu)
+- 架构债务 → 更新[三层平面与逻辑拓扑](/ji-shu-shen-ru/jia-gou-she-ji/san-ceng-ping-mian)
 - API 契约债务 → 更新对应 API 规范页面
-- 基础设施债务 → 更新[Docker Compose 与运行时配置](19-docker-compose-yu-yun-xing-shi-pei-zhi)
+- 基础设施债务 → 更新[Docker Compose 与运行时配置](/ji-shu-shen-ru/ji-chu-she-shi/docker-compose)
 
 > 📎 参考：[tech-debt.md](https://github.com/Ttungx/tanwei/blob/main/docs/exec-plans/tech-debt.md#L280-L350), [active-plan.md](https://github.com/Ttungx/tanwei/blob/main/docs/exec-plans/active-plan.md#L220-L300)
 
@@ -166,5 +166,5 @@ flowchart LR
 对于希望参与技术债务清理的开发者，建议按以下路径推进：
 1. 查阅[技术债务注册表](docs/exec-plans/tech-debt.md)筛选当前 `identified` 状态的条目
 2. 参考[执行计划](docs/exec-plans/active-plan.md)了解本迭代已承诺的债务处置工作
-3. 阅读[测试套件与契约验证框架](22-ce-shi-tao-jian-yu-qi-yue-yan-zheng-kuang-jia)理解债务修复的测试准入要求
-4. 对于涉及架构调整的债务，先阅读[三层平面与逻辑拓扑](5-san-ceng-ping-mian-yu-luo-ji-tuo-bu)确保方案符合整体架构约束
+3. 阅读[测试套件与契约验证框架](/ji-shu-shen-ru/gong-cheng-shi-jian/ce-shi-tao-jian)理解债务修复的测试准入要求
+4. 对于涉及架构调整的债务，先阅读[三层平面与逻辑拓扑](/ji-shu-shen-ru/jia-gou-she-ji/san-ceng-ping-mian)确保方案符合整体架构约束

@@ -4,7 +4,6 @@ const path = require('path');
 const srcDir = '/root/anxun/.zread/wiki/versions/2026-06-18-232304';
 const destDir = '/root/anxun/gh-pages/src/content';
 
-// 文件映射：原始文件名（去掉数字前缀）→ 简化 slug
 const slugs = {
   'xiang-mu-gai-shu-yu-he-xin-jie-zhi': 'xiang-mu-gai-shu',
   'huan-jing-zhun-bei-yu-jian-qi-dong': 'huan-jing-zhun-bei',
@@ -31,7 +30,6 @@ const slugs = {
   'ji-zhu-zhai-wu-zhui-zong-yu-zhi-xing-ji-hua': 'ji-shu-zhai-wu',
 };
 
-// 目录结构：slug → [section, group]
 const dirs = {
   'xiang-mu-gai-shu': ['kuai-su-ru-men', null],
   'huan-jing-zhun-bei': ['kuai-su-ru-men', null],
@@ -60,31 +58,38 @@ const dirs = {
 
 const REPO = 'https://github.com/Ttungx/tanwei/blob/main';
 
-// 确保目标目录存在
-fs.mkdirSync(destDir, { recursive: true });
+// Build reverse mapping: numbered-filename -> full URL path
+const linkMap = {};
+const files0 = fs.readdirSync(srcDir).filter(f => f.endsWith('.md'));
+files0.forEach(f => {
+  const numbered = f.replace('.md', '');
+  const key = numbered.replace(/^\d+-/, '');
+  const slug = slugs[key];
+  if (!slug || !dirs[slug]) return;
+  const [sec, grp] = dirs[slug];
+  linkMap[numbered] = '/' + sec + (grp ? '/' + grp : '') + '/' + slug;
+});
+console.log('Link map:', Object.keys(linkMap).length, 'entries');
 
-// 收集所有需要创建的目录
+// Ensure directories
+fs.mkdirSync(destDir, { recursive: true });
 const allDirs = new Set(['kuai-su-ru-men', 'ji-shu-shen-ru']);
 Object.values(dirs).forEach(([sec, grp]) => {
   allDirs.add(sec);
-  if (grp) allDirs.add(`${sec}/${grp}`);
+  if (grp) allDirs.add(sec + '/' + grp);
 });
 allDirs.forEach(d => fs.mkdirSync(path.join(destDir, d), { recursive: true }));
 
-// 处理每个文件
+// Process each file
 const files = fs.readdirSync(srcDir).filter(f => f.endsWith('.md'));
 files.forEach(f => {
-  // 去掉数字前缀得到 key
   const key = f.replace(/^\d+-/, '').replace('.md', '');
   const slug = slugs[key];
-  if (!slug || !dirs[slug]) {
-    console.log('SKIP:', f);
-    return;
-  }
+  if (!slug || !dirs[slug]) { console.log('SKIP:', f); return; }
 
   let content = fs.readFileSync(path.join(srcDir, f), 'utf-8');
 
-  // 1. 提取标题（取第一段正文的第一句，最多 100 字符）
+  // 1. Title
   let title = slug.replace(/-/g, ' ');
   const firstPara = content.split('\n').find(l => {
     const t = l.trim();
@@ -92,46 +97,49 @@ files.forEach(f => {
   });
   if (firstPara) {
     title = firstPara.trim().split(/[。？！\n]/)[0].slice(0, 100);
-    // 替换中文引号为单引号避免 YAML 解析冲突
-    title = title.replace(/["""]/g, "'");
+    title = title.replace(/[""\u201c\u201d]/g, "'");
   }
 
-  // 2. Sources 引用转 GitHub 链接
+  // 2. Sources -> GitHub links
   content = content.replace(/^Sources: (.+)$/gm, (_, refs) => {
-    return '> 📎 参考：' + refs.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, text, url) => {
-      return `[${text}](${REPO}/${url})`;
+    return '> \u{1F4CE} \u53C2\u8003\uFF1A' + refs.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, text, url) => {
+      return '[' + text + '](' + REPO + '/' + url + ')';
     });
   });
 
-  // 3. 修复 MDX 语法冲突
-  // <1ms → &lt;1ms
+  // 3. Rewrite internal links: (NUMBER-slug-text) -> (/section/group/slug)
+  content = content.replace(/\]\((\d+-[a-z0-9-]+)\)/g, (match, numbered) => {
+    if (linkMap[numbered]) return '](' + linkMap[numbered] + ')';
+    return match;
+  });
+
+  // 4. MDX syntax fixes
   content = content.replace(/<(\d)/g, '&lt;$1');
-  // ${...} 表达式（可能出现在表格或行内）→ &#36;&#123;...&#125;
   content = content.replace(/\$\{([^}]*)\}/g, '&#36;&#123;$1&#125;');
-  // Mermaid 代码块 → text（避免 Mermaid 渲染依赖问题）
   content = content.replace(/```mermaid/g, '```text');
-  // 行内代码中的 { } → &#123; &#125;（MDX 会将 {} 解析为 JSX 表达式）
-  // 先提取 fenced 代码块避免误匹配
+
+  // Fix braces in inline code (not fenced blocks)
   const fencedBlocks = [];
-  content = content.replace(/```[\s\S]*?```/g, match => {
+  content = content.replace(/```[\s\S]*?```/g, (match) => {
     fencedBlocks.push(match);
-    return `\x00FENCED${fencedBlocks.length - 1}\x00`;
+    return '\x00FENCED' + (fencedBlocks.length - 1) + '\x00';
   });
   content = content.replace(/`([^`]*)`/g, (match, inner) => {
     return '`' + inner.replace(/\{/g, '&#123;').replace(/\}/g, '&#125;') + '`';
   });
   content = content.replace(/\x00FENCED(\d+)\x00/g, (_, idx) => fencedBlocks[parseInt(idx)]);
-  // Mermaid UML <<enumeration>> → 去掉 << >>
+
+  // Remove << >>
   content = content.replace(/<</g, '').replace(/>>/g, '');
 
-  // 4. 添加 frontmatter
-  content = `---\ntitle: "${title}"\n---\n\n${content}`;
+  // 5. Add frontmatter
+  content = '---\ntitle: "' + title + '"\n---\n\n' + content;
 
-  // 5. 写入目标路径
+  // 6. Write
   const [sec, grp] = dirs[slug];
-  const destPath = path.join(destDir, sec, grp || '', `${slug}.mdx`);
+  const destPath = path.join(destDir, sec, grp || '', slug + '.mdx');
   fs.writeFileSync(destPath, content, 'utf-8');
   console.log('OK:', slug);
 });
 
-console.log(`\nDone! ${files.length} files processed`);
+console.log('\nDone! ' + files.length + ' files processed');

@@ -2,7 +2,7 @@
 title: "本文档聚焦于多边缘节点（Multi-Edge）的本地联调环境搭建与配置规范"
 ---
 
-本文档聚焦于多边缘节点（Multi-Edge）的本地联调环境搭建与配置规范。在开发与测试阶段，通过 Docker Compose 同时启动多个边缘智能体实例（edge-agent-edge1、edge-agent-edge2、edge-agent-edge3），验证端云协同、流量分发、案件关联与复核闭环等核心能力。本页仅覆盖多节点联调的基础设施与启动流程；边缘五阶段检测流水线的业务逻辑请参阅 [边缘五阶段检测流水线](8-bian-yuan-wu-jie-duan-jian-ce-liu-shui-xian)，中心侧复核机制请参阅 [中心侧复核与调查闭环](9-zhong-xin-ce-fu-he-yu-diao-cha-bi-huan)。
+本文档聚焦于多边缘节点（Multi-Edge）的本地联调环境搭建与配置规范。在开发与测试阶段，通过 Docker Compose 同时启动多个边缘智能体实例（edge-agent-edge1、edge-agent-edge2、edge-agent-edge3），验证端云协同、流量分发、案件关联与复核闭环等核心能力。本页仅覆盖多节点联调的基础设施与启动流程；边缘五阶段检测流水线的业务逻辑请参阅 [边缘五阶段检测流水线](/ji-shu-shen-ru/he-xin-gong-zuo-liu/wu-jie-duan-jian-ce)，中心侧复核机制请参阅 [中心侧复核与调查闭环](/ji-shu-shen-ru/he-xin-gong-zuo-liu/zhong-xin-fu-he)。
 
 ## 服务编排架构
 多边缘节点联调基于 Docker Compose 的 **profiles** 机制实现可选部署。基础层（central-edge-model-service、svm-filter-service）始终启动；边缘实例根据 `--profile multi-edge` 动态扩展。以下架构图展示了三节点联调时的服务依赖与网络拓扑：
@@ -152,7 +152,7 @@ export EDGE_CONTEXT_URL_MAP='{
 3. **上下文映射生效**：在 console 后端或直接访问 central-agent 的协同接口，确认返回的 `edge_context_url_map` 包含三个节点。
 4. **流量分发测试**：通过控制台或直接 POST 到各边缘的 `/api/v1/detect`，验证案件数据按 `EDGE_ID` 正确归集。
 
-若需深入测试边缘上下文 API 的契约一致性，可参考 [测试套件与契约验证框架](22-ce-shi-tao-jian-yu-qi-yue-yan-zheng-kuang-jia) 中的 `test_edge_context_api.py`。
+若需深入测试边缘上下文 API 的契约一致性，可参考 [测试套件与契约验证框架](/ji-shu-shen-ru/gong-cheng-shi-jian/ce-shi-tao-jian) 中的 `test_edge_context_api.py`。
 
 > 📎 参考：[scripts/dev-up.sh](https://github.com/Ttungx/tanwei/blob/main/scripts/dev-up.sh#L160-L176), [docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L1-L331)
 

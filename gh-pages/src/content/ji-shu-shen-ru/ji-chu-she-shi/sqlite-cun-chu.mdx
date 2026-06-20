@@ -87,7 +87,7 @@ SQLite 在默认配置下对同一进程内的多连接写入支持有限，因�
 - 初始证据摘要与检索上下文摘要（JSON 格式）
 - 涉及模型版本列表 (`model_versions_json`)
 
-这些记录通过 `review_status` 字段追踪审核状态，最终流向 [技术债务与执行计划](23-ji-zhu-zhai-wu-zhui-zong-yu-zhi-xing-ji-hua) 中描述的模型再训练流水线，实现边缘模型的自迭代优化。
+这些记录通过 `review_status` 字段追踪审核状态，最终流向 [技术债务与执行计划](/ji-shu-shen-ru/gong-cheng-shi-jian/ji-shu-zhai-wu) 中描述的模型再训练流水线，实现边缘模型的自迭代优化。
 
 > 📎 参考：[storage.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/storage.py#L401-L500)
 
@@ -97,4 +97,4 @@ SQLite 在默认配置下对同一进程内的多连接写入支持有限，因�
 > 📎 参考：[flow_sketch_store.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/flow_sketch_store.py#L1-L47), [evidence_cache.py](https://github.com/Ttungx/tanwei/blob/main/edge-agent/app/evidence_cache.py#L1-L81)
 
 ## 运维与扩展建议
-在实际部署中，建议通过 [Docker Compose 与运行时配置](19-docker-compose-yu-yun-xing-shi-pei-zhi) 将 SQLite 文件挂载到持久化卷，避免容器重启导致数据丢失。对于高吞吐场景，可考虑将 `reports` 表按 `edge_id` 进行分库分表，或迁移至 PostgreSQL 以获得更好的并发写入性能。当前索引策略已针对 `edge_id + reported_at` 与 `case_id + dispatched_at` 等高频查询模式进行优化，但在案件状态枚举查询上仍有提升空间，可参考 [技术债务追踪与执行计划](23-ji-zhu-zhai-wu-zhui-zong-yu-zhi-xing-ji-hua) 中的后续迭代项。
+在实际部署中，建议通过 [Docker Compose 与运行时配置](/ji-shu-shen-ru/ji-chu-she-shi/docker-compose) 将 SQLite 文件挂载到持久化卷，避免容器重启导致数据丢失。对于高吞吐场景，可考虑将 `reports` 表按 `edge_id` 进行分库分表，或迁移至 PostgreSQL 以获得更好的并发写入性能。当前索引策略已针对 `edge_id + reported_at` 与 `case_id + dispatched_at` 等高频查询模式进行优化，但在案件状态枚举查询上仍有提升空间，可参考 [技术债务追踪与执行计划](/ji-shu-shen-ru/gong-cheng-shi-jian/ji-shu-zhai-wu) 中的后续迭代项。

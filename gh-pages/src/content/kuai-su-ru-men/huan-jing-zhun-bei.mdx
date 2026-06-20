@@ -63,7 +63,7 @@ mkdir -p model/qwen3.5-0.8b
 # 复制到 model/qwen3.5-0.8b/ 目录下
 ```
 
-容器启动后，`central-edge-model-service` 会通过环境变量 `MODEL_PATH=/models/qwen3.5-0.8b` 定位权重。若需启用 LoRA adapter，请设置 `ENABLE_ADAPTERS=true` 并配置 `DEFAULT_ADAPTER` 与 `DEFAULT_ADAPTER_PATH`，详细参数说明参见 [Docker Compose 与运行时配置](19-docker-compose-yu-yun-xing-shi-pei-zhi)。
+容器启动后，`central-edge-model-service` 会通过环境变量 `MODEL_PATH=/models/qwen3.5-0.8b` 定位权重。若需启用 LoRA adapter，请设置 `ENABLE_ADAPTERS=true` 并配置 `DEFAULT_ADAPTER` 与 `DEFAULT_ADAPTER_PATH`，详细参数说明参见 [Docker Compose 与运行时配置](/ji-shu-shen-ru/ji-chu-she-shi/docker-compose)。
 
 > 📎 参考：[README.md](https://github.com/Ttungx/tanwei/blob/main/README.md#L52-L58), [docker-compose.yml](https://github.com/Ttungx/tanwei/blob/main/docker-compose.yml#L18-L27)
 
@@ -170,4 +170,4 @@ docker compose --profile multi-edge up -d
 | `edge-agent` 健康检查失败 | 依赖服务未就绪 | 检查 `central-edge-model-service` 与 `svm-filter-service` 日志 |
 | 内存不足导致容器 OOM Kill | 默认内存限制不足 | 在 `docker-compose.yml` 的 `deploy.resources.limits.memory` 中调高对应服务限额 |
 
-更深入的运行时配置（如 GPU 资源分配、adapter 热切换、环境变量全量说明）请参阅 [Docker Compose 与运行时配置](19-docker-compose-yu-yun-xing-shi-pei-zhi)。若需了解各服务的内部架构与数据流，可继续阅读 [三层平面与逻辑拓扑](5-san-ceng-ping-mian-yu-luo-ji-tuo-bu) 与 [端云通信边界与契约约束](6-duan-yun-tong-xin-bian-jie-yu-qi-yue-yue-shu)。
+更深入的运行时配置（如 GPU 资源分配、adapter 热切换、环境变量全量说明）请参阅 [Docker Compose 与运行时配置](/ji-shu-shen-ru/ji-chu-she-shi/docker-compose)。若需了解各服务的内部架构与数据流，可继续阅读 [三层平面与逻辑拓扑](/ji-shu-shen-ru/jia-gou-she-ji/san-ceng-ping-mian) 与 [端云通信边界与契约约束](/ji-shu-shen-ru/jia-gou-she-ji/duan-yun-tong-xin)。

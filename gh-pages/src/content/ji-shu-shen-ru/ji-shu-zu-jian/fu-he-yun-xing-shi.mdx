@@ -145,4 +145,4 @@ LangGraph 运行时依赖 `langgraph-checkpoint-sqlite` 异步组件，若导入
 
 当前架构支持运行时热插拔，为技术演进提供安全网。对于新功能开发，建议优先在 LangGraph 运行时验证，因其声明式结构更利于流程可视化与状态调试；对于性能敏感或低延迟场景，Legacy 运行时的同步调用栈可能更具优势。两种运行时的业务逻辑一致性通过共享辅助函数与集成测试保障，长期目标是在功能对等后以 LangGraph 运行时作为默认值。
 
-如需了解复核流程在整体架构中的位置，请参阅[双层 Agent 循环架构](7-shuang-ceng-agent-xun-huan-jia-gou)；若需理解边缘节点如何触发复核，请参阅[边缘五阶段检测流水线](8-bian-yuan-wu-jie-duan-jian-ce-liu-shui-xian)。
+如需了解复核流程在整体架构中的位置，请参阅[双层 Agent 循环架构](/ji-shu-shen-ru/jia-gou-she-ji/shuang-ceng-agent)；若需理解边缘节点如何触发复核，请参阅[边缘五阶段检测流水线](/ji-shu-shen-ru/he-xin-gong-zuo-liu/wu-jie-duan-jian-ce)。

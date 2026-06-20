@@ -2,7 +2,7 @@
 title: "本文档定义 Tanwei 五容器架构中可观测性（Observability）的三根支柱：健康检查、Prometheus 指标暴露与结构化日志规范"
 ---
 
-本文档定义 Tanwei 五容器架构中可观测性（Observability）的三根支柱：健康检查、Prometheus 指标暴露与结构化日志规范。内容覆盖 Docker Compose 编排层的存活探针、各服务内部的 `/health` 与 `/metrics` HTTP 端点，以及边缘侧统一的 loguru 日志配置。可观测性规范与 [Docker Compose 与运行时配置](19-docker-compose-yu-yun-xing-shi-pei-zhi) 和 [测试套件与契约验证框架](22-ce-shi-tao-jian-yu-qi-yue-yan-zheng-kuang-jia) 紧密耦合，任何运行时配置变更都应同步更新健康检查契约测试。
+本文档定义 Tanwei 五容器架构中可观测性（Observability）的三根支柱：健康检查、Prometheus 指标暴露与结构化日志规范。内容覆盖 Docker Compose 编排层的存活探针、各服务内部的 `/health` 与 `/metrics` HTTP 端点，以及边缘侧统一的 loguru 日志配置。可观测性规范与 [Docker Compose 与运行时配置](/ji-shu-shen-ru/ji-chu-she-shi/docker-compose) 和 [测试套件与契约验证框架](/ji-shu-shen-ru/gong-cheng-shi-jian/ce-shi-tao-jian) 紧密耦合，任何运行时配置变更都应同步更新健康检查契约测试。
 
 ## 可观测性架构总览
 
@@ -124,4 +124,4 @@ graph TB
 
 ## 下一步阅读建议
 
-如需深入理解健康检查与容器配置的关联，请阅读 [Docker Compose 与运行时配置](19-docker-compose-yu-yun-xing-shi-pei-zhi)。若需了解测试如何守护这些契约，请参阅 [测试套件与契约验证框架](22-ce-shi-tao-jian-yu-qi-yue-yan-zheng-kuang-jia)。对于指标数据如何支撑 P6 监控面板的决策链路，可参考 [技术债务追踪与执行计划](23-ji-zhu-zhai-wu-zhui-zong-yu-zhi-xing-ji-hua) 中的监控覆盖部分。
+如需深入理解健康检查与容器配置的关联，请阅读 [Docker Compose 与运行时配置](/ji-shu-shen-ru/ji-chu-she-shi/docker-compose)。若需了解测试如何守护这些契约，请参阅 [测试套件与契约验证框架](/ji-shu-shen-ru/gong-cheng-shi-jian/ce-shi-tao-jian)。对于指标数据如何支撑 P6 监控面板的决策链路，可参考 [技术债务追踪与执行计划](/ji-shu-shen-ru/gong-cheng-shi-jian/ji-shu-zhai-wu) 中的监控覆盖部分。

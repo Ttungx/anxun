@@ -2,7 +2,7 @@
 title: "本页深入解析边缘侧分类护栏（Guardrails）与取证缓存（Evidence Cache）的设计原理、实现细节及协作机制"
 ---
 
-本页深入解析边缘侧分类护栏（Guardrails）与取证缓存（Evidence Cache）的设计原理、实现细节及协作机制。护栏策略作为保守的覆盖层，防止明显高风险流量被误判为 Normal；取证缓存则为后续调查与关联分析提供多级证据回溯能力，两者共同支撑边缘五阶段检测流水线中的风险修正与证据持久化环节。前置知识请参阅 [边缘五阶段检测流水线](8-bian-yuan-wu-jie-duan-jian-ce-liu-shui-xian) 与 [流量分词与双重截断机制](10-liu-liang-fen-ci-yu-shuang-zhong-jie-duan-ji-zhi)。
+本页深入解析边缘侧分类护栏（Guardrails）与取证缓存（Evidence Cache）的设计原理、实现细节及协作机制。护栏策略作为保守的覆盖层，防止明显高风险流量被误判为 Normal；取证缓存则为后续调查与关联分析提供多级证据回溯能力，两者共同支撑边缘五阶段检测流水线中的风险修正与证据持久化环节。前置知识请参阅 [边缘五阶段检测流水线](/ji-shu-shen-ru/he-xin-gong-zuo-liu/wu-jie-duan-jian-ce) 与 [流量分词与双重截断机制](/ji-shu-shen-ru/ji-shu-zu-jian/liu-liang-fen-ci)。
 
 ## 护栏策略核心架构
 护栏策略的核心设计原则是**保守覆盖**：仅在多个高置信度信号与 LLM 的 Normal 判定相矛盾时，才将最终标签修正为 Suspicious，且绝不修改原始分类结果。该策略以 `apply_guardrails` 为入口，接收流量字典、分类结果及可选的 SVM 置信度与策略实例，始终返回一个浅拷贝的新字典，确保输入数据的不可变性。

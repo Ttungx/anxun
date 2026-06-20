@@ -82,6 +82,6 @@ sequenceDiagram
 所有分析类接口均依赖外部 LLM 服务的可用性，若 LLM 未配置，接口将返回 `503 EXTERNAL_LLM_NOT_CONFIGURED` 错误。分析接口拉取的报告数量存在上限约束，避免超出 LLM 上下文窗口限制。问答接口的对话历史存储在进程内存中，服务重启后会丢失。Sources: [main.py](central-agent/app/main.py#L667-L674), [models.py](central-agent/app/models.py#L231-L245)
 
 ## 与周边模块的关联
-- 报告数据来源于边缘节点通过 `/api/v1/reports` 端点上报的检测结果，归档逻辑参考 [SQLite 存储与报告归档机制](21-sqlite-cun-chu-yu-bao-gao-gui-dang-ji-zhi)
-- 分析结果可用于生成案件线索，关联案件管理能力参考 [案件、边缘与关联分析接口](17-an-jian-bian-yuan-yu-guan-lian-fen-xi-jie-kou)
-- 控制台前端可通过这些接口实现态势问答交互，前端集成参考 [React 前端架构与状态管理](14-react-qian-duan-jia-gou-yu-zhuang-tai-guan-li)
+- 报告数据来源于边缘节点通过 `/api/v1/reports` 端点上报的检测结果，归档逻辑参考 [SQLite 存储与报告归档机制](/ji-shu-shen-ru/ji-chu-she-shi/sqlite-cun-chu)
+- 分析结果可用于生成案件线索，关联案件管理能力参考 [案件、边缘与关联分析接口](/ji-shu-shen-ru/api-gui-fan/an-jian-bian-yuan)
+- 控制台前端可通过这些接口实现态势问答交互，前端集成参考 [React 前端架构与状态管理](/ji-shu-shen-ru/kong-zhi-tai-ying-yong/react-qian-duan)
