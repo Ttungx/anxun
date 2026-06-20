@@ -129,6 +129,9 @@ class ClassifyResponse(BaseModel):
     label: str = Field(..., description="'normal' or 'anomaly'")
     confidence: float = Field(..., description="Confidence score [0.0, 1.0]")
     latency_ms: float = Field(..., description="Inference latency in milliseconds")
+    boundary_recall: bool = Field(
+        False, description="True if prediction was promoted from normal to anomaly by near-boundary recall"
+    )
 
 
 class HealthResponse(BaseModel):
@@ -308,6 +311,33 @@ def get_confidence(decision_value: float) -> float:
     return float(1.0 / (1.0 + np.exp(-decision_value)))
 
 
+# Boundary recall margin: flows whose decision_function falls in
+# [-BOUNDARY_MARGIN, 0) sit just on the "normal" side of the SVM boundary.
+# These near-boundary flows are promoted to "anomaly" and forwarded to the
+# LLM for a definitive verdict — a safety net against boundary drift on
+# real pcaps. Tune via env; 0 disables the recall.
+#
+# Default 0.15 is conservative: it catches flows hugging the boundary
+# without flooding the LLM. Harder cases (e.g. Miuref, whose flows cluster
+# at dec≈-0.21) need a higher margin, but that also re-routes more genuine
+# normal traffic to the LLM, lowering the bandwidth-reduction target (>70%).
+# Those cases are better solved by retraining on real pcaps than by widening
+# this margin.
+BOUNDARY_MARGIN = float(os.environ.get("SVM_BOUNDARY_MARGIN", "0.15"))
+
+
+def apply_boundary_recall(prediction: int, decision_value: float) -> tuple[int, bool]:
+    """Promote near-boundary normal predictions to anomaly for LLM review.
+
+    Returns ``(prediction, boundary_recall)`` where ``boundary_recall`` is
+    True when the promotion fired (so downstream can distinguish a strong
+    anomaly hit from a safety-net recall).
+    """
+    if prediction == 0 and -BOUNDARY_MARGIN <= decision_value < 0:
+        return 1, True
+    return prediction, False
+
+
 @app.on_event("startup")
 async def startup_event():
     """Initialize model on startup"""
@@ -406,18 +436,24 @@ async def classify_traffic(request: ClassifyRequest):
 
     # Get decision value for confidence
     decision_value = float(svm_model.decision_function(features_scaled)[0])
+
+    # Promote near-boundary normal predictions to anomaly so the LLM can
+    # deliver the final verdict (safety net against boundary drift on real pcaps).
+    prediction, boundary_recall = apply_boundary_recall(prediction, decision_value)
+
     confidence = get_confidence(decision_value)
 
     end = time.perf_counter()
     latency_ms = (end - start) * 1000
 
-    logger.debug(f"Classification: prediction={prediction}, confidence={confidence:.3f}, latency={latency_ms:.3f}ms")
+    logger.debug(f"Classification: prediction={prediction}, confidence={confidence:.3f}, boundary_recall={boundary_recall}, latency={latency_ms:.3f}ms")
 
     return ClassifyResponse(
         prediction=prediction,
         label="anomaly" if prediction == 1 else "normal",
         confidence=confidence,
-        latency_ms=latency_ms
+        latency_ms=latency_ms,
+        boundary_recall=boundary_recall,
     )
 
 
@@ -448,11 +484,14 @@ async def batch_classify_traffic(requests: list[ClassifyRequest]):
 
     results = []
     for i, (pred, dv) in enumerate(zip(predictions, decision_values)):
+        pred_int = int(pred)
+        pred_int, boundary = apply_boundary_recall(pred_int, float(dv))
         results.append({
             "index": i,
-            "prediction": int(pred),
-            "label": "anomaly" if pred == 1 else "normal",
-            "confidence": get_confidence(dv)
+            "prediction": pred_int,
+            "label": "anomaly" if pred_int == 1 else "normal",
+            "confidence": get_confidence(float(dv)),
+            "boundary_recall": boundary,
         })
 
     return {

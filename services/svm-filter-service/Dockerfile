@@ -25,6 +25,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 
 COPY app/ ./app/
 COPY models/ ./models/
+COPY feature_extractor.py ./feature_extractor.py
 
 RUN mkdir -p /app/models/saved
 
