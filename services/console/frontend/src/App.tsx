@@ -35,6 +35,7 @@ import { OverviewPage } from './pages/OverviewPage'
 import { TheaterPage } from './pages/TheaterPage'
 import { WorkspacePage } from './pages/WorkspacePage'
 import { clearTaskSession, loadTaskSession, saveTaskSession } from './lib/taskSession'
+import { buildNetworkPosture } from './lib/network-posture'
 import { buildConsoleViewModel, buildOverviewViewModel, type AppState } from './lib/view-models'
 import type {
   ActiveTaskSummary,
@@ -364,6 +365,9 @@ export default function App() {
   const [edgeReportsError, setEdgeReportsError] = useState<string | null>(null)
   const [edgeAnalyzeBusy, setEdgeAnalyzeBusy] = useState(false)
   const [broadcastEnabled, setBroadcastEnabled] = useState(false)
+  const [networkPostureReports, setNetworkPostureReports] = useState<Record<string, EdgeLatestReport | null>>({})
+  const [networkPostureLoading, setNetworkPostureLoading] = useState(false)
+  const [networkPostureError, setNetworkPostureError] = useState<string | null>(null)
   const [networkAnalysis, setNetworkAnalysis] = useState<NetworkAnalysisResult | null>(null)
   const [networkAnalyzeBusy, setNetworkAnalyzeBusy] = useState(false)
   const [networkAnalysisError, setNetworkAnalysisError] = useState<string | null>(null)
@@ -1147,6 +1151,68 @@ export default function App() {
     }
   }, [selectedEdgeId])
 
+  // 全网态势：任务完成后（或 edge 清单变化时）并发拉取每个 edge 的最新报告，
+  // 聚合成全网态势总览。单 edge 失败不阻断其它展示（allSettled 容错）。
+  useEffect(() => {
+    if (edges.length === 0) {
+      setNetworkPostureReports({})
+      return
+    }
+    let cancelled = false
+    const requestVersion = requestVersionRef.current
+    setNetworkPostureLoading(true)
+    setNetworkPostureError(null)
+
+    void Promise.allSettled(
+      edges.map((edge) => {
+        const controller = createRequestController()
+        try {
+          return getLatestEdgeReport(edge.edge_id).then(
+            (report) => {
+              releaseRequestController(controller)
+              return { edgeId: edge.edge_id, report }
+            },
+            (loadError: unknown) => {
+              releaseRequestController(controller)
+              return {
+                edgeId: edge.edge_id,
+                report: null,
+                error: loadError instanceof Error ? loadError.message : 'edge 报告加载失败',
+              }
+            },
+          )
+        } catch (err) {
+          releaseRequestController(controller)
+          return Promise.resolve({ edgeId: edge.edge_id, report: null, error: String(err) })
+        }
+      }),
+    ).then((results) => {
+      if (cancelled || requestVersionRef.current !== requestVersion) return
+      const next: Record<string, EdgeLatestReport | null> = {}
+      let firstError: string | null = null
+      for (const settled of results) {
+        if (settled.status === 'fulfilled') {
+          const value = settled.value as {
+            edgeId: string
+            report: EdgeLatestReport | null
+            error?: string
+          }
+          next[value.edgeId] = value.report
+          if (!value.report && value.error && !firstError) {
+            firstError = value.error
+          }
+        }
+      }
+      setNetworkPostureReports(next)
+      setNetworkPostureError(firstError)
+      setNetworkPostureLoading(false)
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [appState, edges, createRequestController, releaseRequestController])
+
   useEffect(() => {
     if (!selectedCaseId) {
       setSelectedCase(null)
@@ -1656,6 +1722,11 @@ export default function App() {
     workflowProgress,
     resultSnapshot: {
       result,
+    },
+    networkPosture: {
+      rows: buildNetworkPosture(edges, networkPostureReports),
+      loading: networkPostureLoading,
+      error: networkPostureError,
     },
   }
   const hasFailedCurrentTask = appState === 'failed' && !!taskId && !result

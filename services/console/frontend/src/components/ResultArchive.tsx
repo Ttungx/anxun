@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { DetectionResult, EdgeReportHistoryItem } from '../types/api'
-import { buildIncidentCards, formatBytes } from '../lib/view-models'
+import { formatBytes } from '../lib/view-models'
+import { DetectionDetails } from './DetectionDetails'
 import styles from './ResultArchive.module.css'
 
 type ResultArchiveProps = {
@@ -84,10 +85,9 @@ export function ResultArchive({
     hour12: false,
   })
   const threatCount = result.statistics.anomaly_flows_detected
-  const hasThreatDetails = result.threats.length > 0
   const archiveStatus = threatCount === 0 ? '已归档' : '待复核'
   const centralReporting = result.meta.central_reporting ?? null
-  const incidents = buildIncidentCards(result.incidents)
+  const incidents = result.incidents ?? []
 
   return (
     <section className={styles.card}>
@@ -139,37 +139,11 @@ export function ResultArchive({
 
       {incidents.length > 0 && (
         <ArchiveDisclosure title="事件结论" sectionLabel="事件结论" taskId={result.meta.task_id}>
-          <div className={styles.summarySection}>
-            <div className={styles.threatList}>
-              {incidents.map((incident) => (
-                <article key={incident.incidentId} className={styles.threatCard}>
-                  <div className={styles.threatHeader}>
-                    <div>
-                      <strong>{incident.headline}</strong>
-                      <span>{incident.finalLabel}</span>
-                    </div>
-                    <span>{incident.riskLevel}</span>
-                  </div>
-                  <div className={styles.tupleGrid}>
-                    <div>
-                      <span>影响流数</span>
-                      <strong>{incident.supportingThreatCount}</strong>
-                    </div>
-                    <div>
-                      <span>关键证据</span>
-                      <strong>{incident.topEvidenceSignals.join(', ') || '无'}</strong>
-                    </div>
-                    {incident.rationale && (
-                      <div>
-                        <span>判断理由</span>
-                        <strong>{incident.rationale}</strong>
-                      </div>
-                    )}
-                  </div>
-                </article>
-              ))}
-            </div>
-          </div>
+          <DetectionDetails
+            threats={[]}
+            incidents={incidents}
+            showThreats={false}
+          />
         </ArchiveDisclosure>
       )}
 
@@ -253,68 +227,11 @@ export function ResultArchive({
       </ArchiveDisclosure>
 
       <ArchiveDisclosure title="威胁证据" sectionLabel="威胁证据" taskId={result.meta.task_id}>
-        <div className={styles.threatSection}>
-          <div className={styles.threatList}>
-            {threatCount === 0 ? (
-              <div className={styles.emptyThreats}>
-                <strong>零威胁归档</strong>
-                <p>本次样本未检测到异常候选，结果已按正常档案归档。</p>
-              </div>
-            ) : !hasThreatDetails ? (
-              <div className={styles.emptyThreats}>
-                <strong>威胁明细待补充</strong>
-                <p>已检出异常，但当前结果未返回详细威胁记录。</p>
-              </div>
-            ) : (
-              result.threats.map((threat) => (
-                <article key={threat.id} className={styles.threatCard}>
-                  <div className={styles.threatHeader}>
-                    <div>
-                      <strong>{threat.classification.primary_label}</strong>
-                      <span>{threat.classification.secondary_label}</span>
-                    </div>
-                    <span>{(threat.classification.confidence * 100).toFixed(0)}%</span>
-                  </div>
-
-                  <div className={styles.tupleGrid}>
-                    <div>
-                      <span>源 IP</span>
-                      <strong>{threat.five_tuple.src_ip}</strong>
-                    </div>
-                    <div>
-                      <span>源端口</span>
-                      <strong>{threat.five_tuple.src_port}</strong>
-                    </div>
-                    <div>
-                      <span>目标 IP</span>
-                      <strong>{threat.five_tuple.dst_ip}</strong>
-                    </div>
-                    <div>
-                      <span>目标端口</span>
-                      <strong>{threat.five_tuple.dst_port}</strong>
-                    </div>
-                    <div>
-                      <span>协议</span>
-                      <strong>{threat.five_tuple.protocol}</strong>
-                    </div>
-                    <div>
-                      <span>Token</span>
-                      <strong>{threat.token_info.token_count}</strong>
-                    </div>
-                    <div>
-                      <span>包数量</span>
-                      <strong>{threat.flow_metadata.packet_count}</strong>
-                    </div>
-                    <div>
-                      <span>流量字节</span>
-                      <strong>{formatBytes(threat.flow_metadata.byte_count)}</strong>
-                    </div>
-                  </div>
-                </article>
-              ))
-            )}
-          </div>
-        </div>
+        <DetectionDetails
+          threats={result.threats}
+          threatCount={threatCount}
+          showIncidents={false}
+        />
       </ArchiveDisclosure>
     </section>
   )

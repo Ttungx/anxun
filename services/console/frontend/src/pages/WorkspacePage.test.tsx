@@ -67,6 +67,7 @@ function renderWorkspace(overrides: Partial<Parameters<typeof WorkspacePage>[0]>
     workspaceRuntime: { activeTasks: [], activeTaskId: null, onSelectTask: vi.fn() },
     workflowProgress: { summaryCards: [], stageCards: [], nodeCards: [] },
     resultSnapshot: { result: null },
+    networkPosture: { rows: [], loading: false, error: null },
   }
 
   render(
@@ -79,6 +80,7 @@ function renderWorkspace(overrides: Partial<Parameters<typeof WorkspacePage>[0]>
       workspaceRuntime={{ ...defaultProps.workspaceRuntime, ...overrides.workspaceRuntime }}
       workflowProgress={{ ...defaultProps.workflowProgress, ...overrides.workflowProgress }}
       resultSnapshot={{ ...defaultProps.resultSnapshot, ...overrides.resultSnapshot }}
+      networkPosture={{ ...defaultProps.networkPosture, ...overrides.networkPosture }}
     />,
   )
 

@@ -2,7 +2,9 @@ import { ActiveTaskRail } from '../components/ActiveTaskRail'
 import { DemoSampleLibrary } from '../components/DemoSampleLibrary'
 import { UploadWorkspace } from '../components/UploadWorkspace'
 import { WorkflowProgressPanel, type WorkflowProgressPanelProps } from '../components/workflow-progress/WorkflowProgressPanel'
+import { NetworkPostureSection } from '../sections/NetworkPostureSection'
 import { WorkspaceSnapshotSection } from '../sections/WorkspaceSnapshotSection'
+import type { NetworkPostureRow } from '../lib/network-posture'
 import type {
   ActiveTaskSummary,
   DemoSample,
@@ -59,6 +61,11 @@ type WorkspacePageProps = {
   resultSnapshot: {
     result: DetectionResult | null
   }
+  networkPosture: {
+    rows: NetworkPostureRow[]
+    loading: boolean
+    error: string | null
+  }
 }
 
 export function WorkspacePage({
@@ -72,6 +79,7 @@ export function WorkspacePage({
   workspaceRuntime,
   workflowProgress,
   resultSnapshot,
+  networkPosture,
 }: WorkspacePageProps) {
   const hasMultipleBroadcastTargets = broadcast.edgeIds.length > 1
   const singleEdgeId = broadcast.selectedEdgeId ?? broadcast.edgeIds[0] ?? null
@@ -280,6 +288,12 @@ export function WorkspacePage({
       </section>
 
       <WorkspaceSnapshotSection result={resultSnapshot.result} />
+
+      <NetworkPostureSection
+        rows={networkPosture.rows}
+        loading={networkPosture.loading}
+        error={networkPosture.error}
+      />
     </div>
   )
 }

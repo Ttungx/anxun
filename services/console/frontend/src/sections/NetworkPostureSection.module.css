@@ -1,0 +1,204 @@
+.section {
+  display: grid;
+  gap: 20px;
+  padding: 30px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 28px;
+  background: var(--surface-panel);
+  box-shadow: 0 10px 30px rgb(70 50 20 / 0.05);
+}
+
+.sectionHeader {
+  display: grid;
+  gap: 8px;
+}
+
+.sectionTitleRow {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.eyebrow {
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.sectionTitle {
+  color: var(--ink-strong);
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.sectionLead {
+  color: var(--ink-soft);
+  line-height: 1.6;
+  max-width: 74ch;
+}
+
+.emptyState {
+  display: grid;
+  gap: 6px;
+  padding: 24px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+}
+
+/* ---- 汇总条 ---- */
+.summaryBand {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.summaryTile {
+  display: grid;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+}
+
+.summaryTile span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.summaryTile strong {
+  color: var(--ink-strong);
+  font-size: 24px;
+}
+
+/* ---- edge 卡片网格 ---- */
+.edgeGrid {
+  display: grid;
+  gap: 16px;
+}
+
+.edgeCard {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--border-subtle);
+  border-left-width: 4px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+}
+
+.toneHigh {
+  border-left-color: #e5484d;
+}
+
+.toneMedium {
+  border-left-color: #f5a623;
+}
+
+.toneLow {
+  border-left-color: #3b82f6;
+}
+
+.toneCalm {
+  border-left-color: var(--border-subtle);
+}
+
+.edgeHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.edgeIdentity {
+  display: grid;
+  gap: 2px;
+}
+
+.edgeName {
+  color: var(--ink-strong);
+  font-size: 16px;
+}
+
+.edgeMeta {
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+
+.riskBadge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--ink-muted) 14%, transparent);
+  color: var(--ink-soft);
+}
+
+.edgeMetrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 12px;
+}
+
+.metricCell {
+  display: grid;
+  gap: 4px;
+}
+
+.metricCell span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.metricCell strong {
+  color: var(--ink-strong);
+  font-size: 18px;
+}
+
+/* ---- 感染主机 chips ---- */
+.hostRow {
+  display: grid;
+  gap: 8px;
+}
+
+.hostLabel {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.hostChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hostChip {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: color-mix(in srgb, #e5484d 12%, transparent);
+  color: #b3222b;
+  border: 1px solid color-mix(in srgb, #e5484d 24%, transparent);
+}
+
+.noReport {
+  padding: 12px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .section {
+    padding: 20px;
+    border-radius: 22px;
+  }
+}
