@@ -6,7 +6,7 @@ title: "本模块为安全运营中心提供**结构化态势研判**与**自然
 
 ## 核心接口架构与数据流
 该模块基于 FastAPI 构建，包含 3 个核心端点，所有分析能力均依赖外部 LLM 服务与本地报告归档存储：
-```text
+```mermaid
 flowchart LR
     A[外部LLM服务] --> B[central-agent]
     C[边缘节点上报报告] --> D[(SQLite归档存储)]
@@ -33,7 +33,7 @@ flowchart LR
 > 📎 参考：[main.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/main.py#L580-L662), [models.py](https://github.com/Ttungx/tanwei/blob/main/central-agent/app/models.py#L226-L266)
 
 ### 单边缘分析流程
-```text
+```mermaid
 sequenceDiagram
     participant C as 调用方
     participant API as central-agent

@@ -123,7 +123,7 @@ class ChatRequest(BaseModel):
 
 ## 接口交互流程示例
 以下是案件从创建到动作确认的完整交互流程，用 Mermaid 状态图表示：
-```text
+```mermaid
 stateDiagram-v2
     [*] --> 事件上报: 边缘节点上报事件包
     事件上报 --> 案件创建: 中心侧自动创建关联案件

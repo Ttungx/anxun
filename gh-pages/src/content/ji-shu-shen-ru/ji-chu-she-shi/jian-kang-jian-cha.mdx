@@ -8,7 +8,7 @@ title: "本文档定义 Tanwei 五容器架构中可观测性（Observability）
 
 系统的可观测性设计遵循"分层探活、中心聚合"原则。Docker Compose 在容器层配置 `healthcheck`，用于容器编排与重启策略；应用层暴露 `/health` 与 `/metrics` HTTP 端点，用于负载均衡与监控面板；日志层通过 loguru 提供结构化输出，供链路追踪与审计归档使用。
 
-```text
+```mermaid
 graph TB
     subgraph "容器编排层"
         DC[Docker Compose<br/>healthcheck]

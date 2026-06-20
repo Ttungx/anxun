@@ -8,7 +8,7 @@ title: "本文档面向初学者，系统性地介绍 anxun 项目的本地开�
 
 anxun 项目提供了四种开发模式，通过 `scripts/dev-up.sh` 的不同参数组合进行切换。这些模式的设计原则是：**保持稳定基础设施服务运行，仅重建或重启开发中频繁修改的服务**，从而减少启动时间。
 
-```text
+```mermaid
 flowchart TD
     A["dev-up.sh"] --> B{模式选择}
     B -->|默认| C["全量开发模式"]
@@ -69,7 +69,7 @@ Uvicorn 的 `--reload` 参数会监控应用目录下的 Python 文件变更。�
 
 前端热更新通过独立的 `console-frontend-dev` 服务实现，该服务基于 `node:20-alpine` 镜像，启动 Vite 开发服务器：
 
-```text
+```mermaid
 flowchart LR
     A[本地文件<br/>./console/frontend] -->|volume| B[容器 /workspace]
     B --> C[Vite dev server<br/>--host 0.0.0.0:5173]

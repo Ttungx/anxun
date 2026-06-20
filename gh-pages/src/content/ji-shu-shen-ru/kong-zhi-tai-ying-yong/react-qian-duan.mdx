@@ -10,7 +10,7 @@ title: "本文档详细说明`console/frontend`目录下React前端应用的架�
 
 ## 应用整体架构
 前端采用分层架构设计，从入口到渲染分为7个明确层级，各层职责解耦，通过单向数据流串联：
-```text
+```mermaid
 graph TD
     A[main.tsx 入口] --> B[App.tsx 根组件]
     B --> C[页面层 Pages]

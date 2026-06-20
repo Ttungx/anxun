@@ -26,7 +26,7 @@ docker compose up -d
 
 ## 架构概览
 
-```text
+```mermaid
 graph TB
     console[Console<br/>前端控制台<br/>:3000] --> edge[Edge-Agent<br/>边缘智能体<br/>:8002]
     console --> central[Central-Agent<br/>中心研判引擎<br/>:8003]

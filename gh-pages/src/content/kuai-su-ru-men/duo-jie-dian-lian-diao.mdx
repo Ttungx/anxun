@@ -7,7 +7,7 @@ title: "本文档聚焦于多边缘节点（Multi-Edge）的本地联调环境�
 ## 服务编排架构
 多边缘节点联调基于 Docker Compose 的 **profiles** 机制实现可选部署。基础层（central-edge-model-service、svm-filter-service）始终启动；边缘实例根据 `--profile multi-edge` 动态扩展。以下架构图展示了三节点联调时的服务依赖与网络拓扑：
 
-```text
+```mermaid
 graph TB
     subgraph "主机端口映射"
         P1[localhost:8002<br/>edge1]

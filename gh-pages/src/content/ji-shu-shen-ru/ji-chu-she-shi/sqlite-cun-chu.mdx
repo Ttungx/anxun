@@ -7,7 +7,7 @@ title: "在中心侧服务架构中，SQLite 作为轻量级持久化层承担�
 ## 存储架构与组件定位
 `ReportStore` 位于 `central-agent/app/storage.py`，作为中心 Agent 的持久化依赖被初始化并贯穿整个服务生命周期。它采用**单线程锁 + 连接工厂**的模式：所有写操作通过 `self._lock` 进行串行化，读操作同样在锁保护下通过 `_connect()` 获取连接，从而在 SQLite 本身无共享缓存连接限制的前提下实现线程安全。存储层与上层业务通过字典记录（record）交互，内部负责 JSON 序列化与时间戳规范化，对调用方透明。
 
-```text
+```mermaid
 graph TB
     subgraph "Central Agent 服务层"
         API[FastAPI 接口层]

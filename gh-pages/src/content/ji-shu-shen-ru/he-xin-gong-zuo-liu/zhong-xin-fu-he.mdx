@@ -8,7 +8,7 @@ title: "中心侧复核与调查闭环是整个安宣（AnXun）系统的核心�
 
 中心侧复核模块采用**分层工作流架构**，由三个核心层组成：接入层（Edge Client & Collaboration）、编排层（Review Loop & Runtime）与执行层（LLM Client & Storage）。边缘节点通过长连接或上报接口将检测结果推送到中心侧，经初步校验后进入复核图（Review Graph）状态机，由 LangGraph 或 Legacy Runtime 驱动多节点流转，最终通过案件存储与操作接口形成闭环。
 
-```text
+```mermaid
 graph TB
     subgraph "接入层"
         Edge[Edge Client<br/>central-agent/app/edge_client.py]
@@ -47,7 +47,7 @@ graph TB
 
 复核闭环的核心状态流转由 `review_graph.py` 中的 LangGraph 状态机定义，覆盖以下关键阶段：**初始接收（Intake）→ 自动分析（Auto Analysis）→ 置信度评估（Confidence Gate）→ 人工复核（Human Review）→ 行动执行（Action Execution）→ 归档关闭（Archive）**。每一阶段对应 `review_nodes.py` 中的独立节点实现，通过条件分支实现自动流转与人工卡控的混合模式。
 
-```text
+```mermaid
 stateDiagram-v2
     [*] --> Intake: 边缘告警上报
     Intake --> AutoAnalysis: 数据校验通过
@@ -71,7 +71,7 @@ stateDiagram-v2
 
 中心侧支持两种复核执行模式：**Legacy Loop**（`review_loop.py`）与 **LangGraph Runtime**（`review_runtime.py`）。Legacy Loop 以函数式编排为主，适合简单线性流程；LangGraph Runtime 基于图状态机，支持复杂的条件分支、持久化状态与可视化调试。运行时通过统一的 `ReviewRuntimeMetadata` 协议抽象底层差异，使上层工作流无需感知具体实现。
 
-```text
+```mermaid
 graph LR
     Input[复核请求] --> Dispatcher[模式分发器]
     Dispatcher --> Legacy[Legacy Loop<br/>review_loop.py]
@@ -90,7 +90,7 @@ graph LR
 
 `edge_client.py` 负责维持与边缘节点的 gRPC/HTTP 长连接，而 `collaboration.py` 实现中心侧与边缘侧的双向动作协同。当复核流程产生处置动作（如阻断、告警、观察）时，中心侧通过 Collaboration 模块将指令下发至边缘节点，并接收边缘的执行回执（ACK）。该双向通道实现了**调查-决策-执行-反馈**的完整闭环。
 
-```text
+```mermaid
 sequenceDiagram
     participant Edge as 边缘节点
     participant Central as 中心侧 Central Agent

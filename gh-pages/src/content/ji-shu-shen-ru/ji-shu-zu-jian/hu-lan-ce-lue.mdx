@@ -9,7 +9,7 @@ title: "本页深入解析边缘侧分类护栏（Guardrails）与取证缓存�
 
 护栏策略定义了三类冲突规则，按优先级依次触发。第一类为 **SMB 异常模式**：当目标端口为 445、数据包数不少于 3、LLM 输出 Normal 且 SVM 置信度不低于 `smb_conflict_threshold` 时，判定为 `overruled_by_guardrail: smb_exploit_pattern`。第二类为 **端口扫描模式**：当证据信号中包含 "scan" 或 "port_scan" 关键词、LLM 输出 Normal 且 SVM 置信度不低于 `scan_conflict_threshold` 时，修正为 `overruled_by_guardrail: port_scan_pattern`。第三类为 **SVM-LLM 冲突兜底**：当 LLM 输出 Normal 但置信度低于 `low_confidence_normal_threshold`、且 SVM 置信度不低于 `svm_conflict_threshold` 时，修正为 `overruled_by_guardrail: svm_llm_conflict`。
 
-```text
+```mermaid
 flowchart TD
     A[apply_guardrails] --> B{guardrail_candidate?}
     B -->|False| Z[返回原分类]
@@ -41,7 +41,7 @@ flowchart TD
 
 缓存采用线程安全的惰性过期策略。所有写操作与读操作均通过 `threading.Lock` 互斥访问内部字典 `_items`。过期清理并非后台定时任务，而是在 `put` 操作时通过 `_evict_expired_locked` 方法批量移除已过期条目，这种设计简化了并发控制，但依赖写入流量来触发清理；在低流量场景下，已过期条目可能持续驻留内存直至下一次写入。
 
-```text
+```mermaid
 classDiagram
     class EvidenceCache {
         -dict _items

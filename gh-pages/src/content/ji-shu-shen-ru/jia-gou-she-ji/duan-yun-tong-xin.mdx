@@ -8,7 +8,7 @@ title: "本文档定义边缘代理（Edge Agent）与中心代理（Central Age
 
 端云系统采用**双向异步通信模式**：边缘代理主动上报检测结果，中心代理下发调查指令与动作调度。通信基于 HTTP/JSON 协议，通过 FastAPI 暴露 RESTful 端点，使用 `httpx` 异步客户端实现跨服务调用。
 
-```text
+```mermaid
 graph TB
     subgraph 边缘侧 (Edge Agent)
         EA[Edge Agent<br/>edge-agent]
@@ -165,7 +165,7 @@ LLM 必须返回符合以下模式的 JSON 对象：
 
 ### 解析状态机
 
-```text
+```mermaid
 stateDiagram-v2
     [*] --> 解析中
     解析中 --> ok : JSON有效 + 标签合法

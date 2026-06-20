@@ -6,7 +6,7 @@ title: "本文档阐述系统中 **SVM 流量过滤服务** 与 **LLM 推理服�
 
 ## 系统架构总览
 
-```
+```mermaid
 graph LR
     subgraph Edge Layer ["边缘层 (Edge Agent)"]
         A[流量采集] --> B[特征提取<br/>32维向量]
@@ -149,7 +149,7 @@ SVM 模型训练脚本 `train_svm.py` 采用多数据集联合训练策略：
 
 边缘侧流量处理流水线中，SVM 过滤与 LLM 推理形成 **两级过滤漏斗**：
 
-```
+```mermaid
 graph TD
     A[原始流量] --> B[边缘 Agent]
     B --> C[32维特征提取]

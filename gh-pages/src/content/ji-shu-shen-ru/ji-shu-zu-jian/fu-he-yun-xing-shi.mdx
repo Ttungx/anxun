@@ -8,7 +8,7 @@ title: "本页面深入解析 central-agent 的复核运行时双轨架构：同
 
 复核运行时的核心抽象定义于 `CaseReviewRuntime` 协议，其唯一接口 `review_case(case_id: str) -> dict[str, Any]` 为上层提供了统一契约。运行时工厂通过 `CENTRAL_AGENT_REVIEW_RUNTIME` 环境变量在 `"legacy"` 与 `"langgraph"` 之间选择，默认值为 `"legacy"`。该设计遵循策略模式，使业务调用方完全解耦于具体实现。
 
-```text
+```mermaid
 graph TB
     subgraph "运行时选择层"
         A[resolve_review_runtime_name] --> B{validate_review_runtime_name}
@@ -67,7 +67,7 @@ Legacy 运行时的上下文请求存在幂等保护：`_context_request_is_pend
 
 LangGraph 运行时将复核流程重构为有向图，通过 `StateGraph` 定义节点与边，利用 `AsyncSqliteSaver` 实现持久化检查点。每个节点为纯函数，接收并返回 `ReviewGraphState`（`TypedDict`），状态字段包括 `case_id`、`case_snapshot`、`events`、`correlation`、`primary_event`、`edge_label`、`retrieval_ready`、`context_pending`、`retrieved_context`、`llm_result`、`final_review`、`pending_edge_action`。
 
-```text
+```mermaid
 graph LR
     START --> load_case_snapshot
     load_case_snapshot --> evaluate_context_need

@@ -8,7 +8,7 @@ title: "本文档详细阐述系统中 **edge-agent（边缘执行型 Agent）**
 
 双层 Agent 循环架构由两个独立但协同的闭环组成：边缘侧执行闭环与中心侧复核开环。两者通过严格的 Event Package 契约进行通信，禁止原始流量数据上云。
 
-```text
+```mermaid
 flowchart TD
     subgraph "edge-agent 闭环: sense → assess → cache → act"
         direction LR
@@ -49,7 +49,7 @@ flowchart TD
 
 Sense 阶段内部采用严格的五阶段流水线，每阶段均受时间窗口、包数量、Token 长度的双重截断约束：
 
-```text
+```mermaid
 flowchart LR
     S1["流重组<br/>FlowProcessor"] --> S2["双重截断<br/>60s/10packets/690tokens"]
     S2 --> S3["SVM 初筛<br/>svm-filter-service"]
@@ -91,7 +91,7 @@ observation_policy = ObservationPolicy(default_ttl_seconds=EVIDENCE_CACHE_TTL_SE
 
 `ReviewLoop.review_case` 方法是中心复核的核心入口，其决策树如下：
 
-```text
+```mermaid
 flowchart TD
     Start["开始 review_case"] --> Fetch["获取 case 与 events"]
     Fetch --> CheckRetrieval["检查 retrieval_handle"]

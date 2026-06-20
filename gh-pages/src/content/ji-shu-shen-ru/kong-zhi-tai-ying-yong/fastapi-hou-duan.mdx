@@ -10,7 +10,7 @@ Console 后端采用单服务多职责模式，通过 FastAPI 的 lifespan 机�
 
 Central Edge Model Service 则是一个轻量级反向代理，专为 vLLM 推理服务设计。它拦截 `/v1/chat/completions` 请求，在转发前根据配置注入 Adapter 标识，并通过 `/health` 端点向上游健康状态暴露自身就绪情况，供服务发现与负载均衡使用。
 
-```text
+```mermaid
 graph TB
     subgraph "Console Frontend"
         A[React 前端]
@@ -99,7 +99,7 @@ central_agent_client = CentralAgentClient(CENTRAL_AGENT_URL, logger)
 
 该服务位于模型推理链路的前端，对外提供 OpenAI 兼容的 `/v1/chat/completions` 接口，对内转发至 vLLM 实例。其核心价值在于 **Adapter 自动注入** 与 **健康状态聚合**。
 
-```text
+```mermaid
 sequenceDiagram
     participant C as Client
     participant P as Proxy Service

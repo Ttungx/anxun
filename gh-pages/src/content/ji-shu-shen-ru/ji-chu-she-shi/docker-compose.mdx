@@ -27,7 +27,7 @@ Docker Compose 通过 `depends_on` 与健康检查（`healthcheck`）双重机�
 
 **启动序列时序图**：
 
-```text
+```mermaid
 graph TD
     A[svm-filter-service] -->|健康检查| B[central-edge-model-service]
     B -->|健康检查| C[central-agent]
@@ -57,7 +57,7 @@ graph TD
 
 **网络拓扑图**：
 
-```text
+```mermaid
 graph LR
     subgraph "anxun-network [自定义桥接]"
         A[svm-filter-service:8003]

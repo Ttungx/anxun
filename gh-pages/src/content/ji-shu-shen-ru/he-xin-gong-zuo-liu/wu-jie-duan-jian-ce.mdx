@@ -8,7 +8,7 @@ title: "本文档详细阐述边缘侧（Edge Agent）的五阶段检测流水�
 
 边缘五阶段检测流水线采用线性串联与反馈回路相结合的处理模式，五个核心阶段依次为：**流量窗口化 → 特征分词 → SVM 粗过滤 → LLM 深度分析 → 报告聚合上报**。该设计在保证低延迟的同时，通过分层过滤机制最大化边缘侧的计算效率。
 
-```text
+```mermaid
 flowchart LR
     A[原始流量 PCAP] --> B[阶段一<br/>窗口化 Windowing]
     B --> C[阶段二<br/>分词 Tokenizer]
@@ -35,7 +35,7 @@ flowchart LR
 
 窗口化模块将连续的网络流量切分为固定时间窗口或固定数据包数量的切片，为后续处理提供离散化输入。该阶段的核心职责包括时间对齐、流重组（Flow Reassembly）以及元数据提取。
 
-```text
+```mermaid
 flowchart LR
     A[PCAP 文件/实时接口] --> B[时间切片器]
     B --> C[流跟踪器<br/>Flow Tracker]
@@ -57,7 +57,7 @@ flowchart LR
 
 分词阶段将窗口化后的原始流量转换为模型可读的 token 序列。该阶段是连接底层网络数据与上层 AI 模型的语义桥梁，直接影响分类准确率。
 
-```text
+```mermaid
 flowchart LR
     A[FlowSketch<br/>原始特征] --> B[协议解析器]
     B --> C[特征编码器]
@@ -98,7 +98,7 @@ SVM 服务部署在 `svm-filter-service` 中，边缘侧通过 `edge-agent/app/s
 
 LLM 深度分析阶段是流水线的**智能核心**，负责对 SVM 过滤后的可疑流量进行细粒度威胁分类、攻击手法识别与合规性判断。
 
-```text
+```mermaid
 flowchart TD
     A[SVM 可疑样本] --> B[提示词工程<br/>Prompt Engineering]
     B --> C[LLM 推理<br/>Qwen/Llama 等]
@@ -129,7 +129,7 @@ flowchart TD
 
 报告阶段将 LLM 的分析结果与取证证据打包为结构化报告，并通过边缘-中心通信通道异步上报至 Central Agent。该阶段强调**可靠性**与**可追溯性**。
 
-```text
+```mermaid
 flowchart LR
     A[LLM 分析结果] --> B[报告映射器<br/>Report Mapper]
     B --> C[证据包组装<br/>JSON/PDF]

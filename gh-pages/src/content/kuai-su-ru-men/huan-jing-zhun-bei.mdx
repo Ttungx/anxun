@@ -23,7 +23,7 @@ title: "本指南面向初学者，系统介绍探微（Tanwei）平台的本地
 
 在启动前，理解核心目录结构有助于后续配置排查。探微采用五容器微服务架构，各容器通过 `tanwei-internal` 桥接网络互通，宿主机仅暴露必要端口。
 
-```text
+```mermaid
 graph TB
     subgraph "宿主机 (Host)"
         ConsoleUI["Console 前端<br/>localhost:3000"]
