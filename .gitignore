@@ -1,88 +1,67 @@
 # ============================================================
-# Project-specific ignores
+# 探微 Tanwei - gh-page 分支 (文档部署专用)
+# 本分支仅包含 Nextra 文档站点源码，项目代码在 main 分支
 # ============================================================
 
-# docs
-docs/superpowers
-
-# tracked project design and plan docs
-
-# Claude Code workspace
-.claude/*
-!.claude/agents/
-!.claude/agents/**
-.claude/settings.local.json
-.claude/agent-memory/
-.codex
-
-# LLM model files (large binary files)
-qwen3.5-0.8b/
-*.gguf
-*.bin
-
-# TrafficLLM source (external dependency)
-TrafficLLM-master/
-data/tran_data
-
-# Uploaded files and test data
-agent-loop/uploads/
-data/test_traffic/
-
-# ============================================================
-# Python
-# ============================================================
-
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-build/
-dist/
-*.egg-info/
-*.egg
-.venv/
-venv/
-.env
-
-# Testing
-.pytest_cache/
-.coverage
-htmlcov/
-
-# ============================================================
-# Node.js / Frontend
-# ============================================================
-
+# Node.js
 node_modules/
+.next/
+out/
 dist/
-.vite/
 *.tsbuildinfo
 *.local
 npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
 
-# ============================================================
-# IDE / Editor
-# ============================================================
+# Build artifacts
+*.tmp
+*.bak
+*.swp
 
-.idea/
-.vscode/
-
-# ============================================================
-# OS generated files
-# ============================================================
-
+# OS
 .DS_Store
 Thumbs.db
 *~
 
+# IDE
+.idea/
+.vscode/
+
+# Environment
+.env
+.env.*
+
 # ============================================================
-# Misc
+# 以下目录属于 main 分支的项目代码，在本分支不需要
 # ============================================================
 
-*.tmp
-*.bak
-*.swp
+# 项目源码
+/agent-loop/
+/edge-test-console/
+/llm-service/
+/svm-filter-service/
+/services/
+/scripts/
+/tests/
+/data/
+/training/
+/archive/
+
+# 旧版文档
+/docs/
+
+# 工具 & AI 工作区
+/.claude/
+/.codex/
+/.codegraph/
+/.superpowers/
+/.zread/
+/.worktrees/
+/.vite/
+/.venv/
+/.pytest_cache/
+
+# 项目根文件（非文档相关）
+/CLAUDE.md
+/TODO.md
+/docker-compose.yml
+/gh-page-handoff.md
