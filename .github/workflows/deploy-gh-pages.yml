@@ -3,7 +3,7 @@ name: Deploy Docs to GitHub Pages
 on:
   push:
     branches: [gh-page]
-    paths: ['gh-pages/**']
+    paths: ['gh-pages/**', '.github/workflows/deploy-gh-pages.yml']
   workflow_dispatch:
 
 permissions:
