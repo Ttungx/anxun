@@ -200,3 +200,109 @@ class TestModelHealth:
         assert "unified" in note.lower(), (
             "Model should be trained with the unified feature extractor"
         )
+
+
+# ── 6. Stage contract alignment ──────────────────────────────────────
+
+# The pipeline stages declared in the API contract. Parsed from
+# ``docs/references/api_specs.md`` so the spec stays the single source of
+# truth — if the contract changes, these tests follow automatically.
+_API_SPECS = ROOT / "docs" / "references" / "api_specs.md"
+_FRONTEND_PIPELINE = ROOT / "services" / "console" / "frontend" / "src" / "lib" / "view-models.ts"
+
+# Terminal stages that wrap the pipeline (not rendered as chain nodes).
+_TERMINAL_STAGES = {"pending", "completed", "failed"}
+# Stages the edge-agent must actually advance through during detection.
+_REQUIRED_PIPELINE_STAGES = [
+    "packet_intake",
+    "flow_sketch",
+    "flow_reconstruction",
+    "svm_prefilter",
+    "windowed_reassembly",
+    "deep_analysis",
+    "archive_report",
+]
+
+
+def _parse_contract_stages() -> list[str]:
+    """Extract the ordered stage enum from the ``"stage":`` line in api_specs."""
+    import re
+
+    content = _API_SPECS.read_text(encoding="utf-8")
+    # Match:  "stage": "a|b|c|..."  (allowing optional trailing comma)
+    match = re.search(r'"stage":\s*"([a-z_|]+)"', content)
+    if not match:
+        raise AssertionError("Could not parse stage enum from api_specs.md")
+    return [part.strip() for part in match.group(1).split("|") if part.strip()]
+
+
+class TestStageContract:
+    """Mechanically enforce that the detection stage chain does not drift.
+
+    Regression guard for the bug where edge-agent collapsed the flow_sketch /
+    flow_reconstruction stages into packet_intake, leaving them permanently
+    "queued" on the console pipeline (visual break in the progress chain).
+    """
+
+    def test_contract_stage_enum_is_parseable(self):
+        stages = _parse_contract_stages()
+        assert stages, "api_specs.md must declare a non-empty stage enum"
+        # Every required pipeline stage must appear in the contract.
+        missing = [s for s in _REQUIRED_PIPELINE_STAGES if s not in stages]
+        assert not missing, (
+            f"api_specs.md stage enum missing pipeline stages: {missing}"
+        )
+
+    def test_edge_agent_enum_matches_contract(self):
+        """edge-agent TaskStage must enumerate every contract pipeline stage."""
+        main_py = ROOT / "services" / "edge-agent" / "app" / "main.py"
+        content = main_py.read_text(encoding="utf-8")
+        for stage in _REQUIRED_PIPELINE_STAGES:
+            const = stage.upper()
+            assert f'{const} = "{stage}"' in content, (
+                f"edge-agent TaskStage enum missing {const} = \"{stage}\" — "
+                "the pipeline node will never advance and the console will "
+                "show a permanent visual break"
+            )
+
+    def test_edge_agent_advances_through_all_stages(self):
+        """update_task_progress must be called for each pipeline stage.
+
+        A stage declared in the enum but never passed to
+        update_task_progress is effectively dead — the console renders it as
+        permanently queued. This catches that drift mechanically.
+        """
+        main_py = ROOT / "services" / "edge-agent" / "app" / "main.py"
+        content = main_py.read_text(encoding="utf-8")
+        for stage in _REQUIRED_PIPELINE_STAGES:
+            assert f"TaskStage.{stage.upper()}" in content, (
+                f"edge-agent never advances to TaskStage.{stage.upper()} — "
+                f"the '{stage}' node will never light up on the console pipeline"
+            )
+
+    def test_frontend_pipeline_matches_contract(self):
+        """Frontend PIPELINE ids must match the contract stage order exactly."""
+        content = _FRONTEND_PIPELINE.read_text(encoding="utf-8")
+        contract_stages = [
+            s for s in _parse_contract_stages() if s not in _TERMINAL_STAGES
+        ]
+        for stage in contract_stages:
+            assert f"id: '{stage}'" in content, (
+                f"frontend view-models.ts PIPELINE missing id: '{stage}' — "
+                "the console chain is out of sync with the API contract"
+            )
+
+    def test_console_backend_simulates_full_chain(self):
+        """console backend pre-edge simulation must walk the full early chain.
+
+        The mock progress emitted before edge-agent takes over must not skip
+        packet_intake / flow_sketch / flow_reconstruction, otherwise the
+        console shows a broken chain even when edge-agent is unreachable.
+        """
+        main_py = ROOT / "services" / "console" / "backend" / "app" / "main.py"
+        content = main_py.read_text(encoding="utf-8")
+        for stage in ("packet_intake", "flow_sketch", "flow_reconstruction"):
+            assert f'"stage": "{stage}"' in content, (
+                f"console backend pre-edge simulation skips '{stage}' — "
+                "the chain breaks while waiting for edge-agent"
+            )

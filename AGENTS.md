@@ -29,10 +29,14 @@ edge-agent ⇄ central-agent（仅结构化情报，禁止原始 pcap/payload �
 4. 端云只传结构化情报，带宽压降 > 70%。
 5. 禁止 torch/transformers/pandas 进运行时。
 
+## 开发约束
+
+1. git信息采用中文，必要的词语可采用英文
+
 ## 开发流程
 
 - **小 bug**：复现 → 定位根因 → 最小修改 → 验证。
-- **新功能**：先 brainstorming 确认需求，再写代码。
+- **新功能**：先 superpowers/brainstorming 确认需求，再写代码。
 - **复杂改动**：先列影响范围、服务边界、API 变化、验证命令。
 - 完成前必须跑 `./scripts/test.sh`，不允许只凭代码阅读宣称完成。
 
@@ -41,3 +45,14 @@ edge-agent ⇄ central-agent（仅结构化情报，禁止原始 pcap/payload �
 ```bash
 ./scripts/test.sh   # 全量回归（pytest + npm test + build）
 ```
+
+## MCP 工具约定
+
+工作流中已集成 4 组 MCP 工具（Zread×3、Codegraph×4、Playwright×23、GitHub×26），按场景约定如下：
+
+| 工具域 | 使用场景 | 约定 |
+|--------|----------|------|
+| **Zread** | 查 GitHub 上游文档/源码 | 优先于 WebFetch：直接走 GitHub API 读 repo，不回退 HTTP |
+| **Codegraph** | 本地代码符号搜索、调用链、依赖追踪 | 优先于 Grep：符号定位用 `codegraph_search`，调用链用 `codegraph_callers`，文件全貌用 `codegraph_node`（传 `symbolsOnly:true`），跨域探索用 `codegraph_explore` |
+| **Playwright** | UI 验证、截图、网络调试 | 定位用 `browser_snapshot`，交互用 `browser_click`/`browser_type`/`browser_fill_form`，网络抓包用 `browser_network_requests`，运行 JS 用 `browser_evaluate`，截图用 `browser_take_screenshot` |
+| **GitHub** | PR/Issue/远程文件/搜索 | 文件批操用 `push_files`，搜索用 `search_code`，创建 PR 前必须全量测试绿；合并用 squash，大结果分页 |
