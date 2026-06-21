@@ -79,5 +79,97 @@ class TestIntentRouter(unittest.TestCase):
             del os.environ["CENTRAL_AGENT_MAX_ITERATIONS"]
 
 
+from app.agent.result import (
+    AgentResult,
+    to_review_response,
+    to_chat_response,
+    to_analysis_response,
+)
+
+
+class TestAgentResultMapping(unittest.TestCase):
+    def _result(self, **kw):
+        base = dict(
+            intent="adjudicate", decision="confirm", final_label="Tinba",
+            confidence=0.9, reason="ok", reasoning_trace=[], analysis={},
+            context_budget_used=0, iterations=1, degraded=False,
+        )
+        base.update(kw)
+        return AgentResult(**base)
+
+    def test_to_review_response_keeps_contract(self):
+        r = self._result()
+        out = to_review_response(r, case_id="c1", context={"review_scope": "single_edge"})
+        self.assertEqual(out["case_id"], "c1")
+        self.assertEqual(out["decision"], "confirm")
+        self.assertEqual(out["final_label"], "Tinba")
+        self.assertEqual(out["final_confidence"], 0.9)
+        self.assertEqual(out["reason"], "ok")
+        self.assertEqual(out["context"], {"review_scope": "single_edge"})
+
+    def test_to_chat_response_contract(self):
+        r = self._result(intent="advise", decision=None, final_label=None,
+                         confidence=None, reason="reply text")
+        out = to_chat_response(r)
+        self.assertIn("message_id", out)
+        self.assertEqual(out["reply"], "reply text")
+        self.assertEqual(out["analysis"], None)
+        self.assertIn("timestamp", out)
+        self.assertIsInstance(out["message_id"], str)
+        self.assertIsInstance(out["timestamp"], str)
+
+    def test_to_chat_response_includes_analysis_when_present(self):
+        r = self._result(intent="advise", decision=None, final_label=None,
+                         confidence=None, reason="see analysis",
+                         analysis={"summary": "s"})
+        out = to_chat_response(r)
+        self.assertEqual(out["analysis"], {"summary": "s"})
+
+    def test_to_analysis_response_contract(self):
+        r = self._result(
+            intent="investigate", decision=None, final_label=None, confidence=None,
+            reason="",
+            analysis={"summary": "s", "findings": ["f"], "recommended_actions": ["a"],
+                      "confidence_notes": "n", "model": "gpt-4o-mini"},
+        )
+        out = to_analysis_response(r, edge_ids=["e1"], analyzed_report_count=3)
+        self.assertIn("analysis_id", out)
+        self.assertEqual(out["scope"], "network")
+        self.assertEqual(out["edge_ids"], ["e1"])
+        self.assertEqual(out["analyzed_report_count"], 3)
+        self.assertIsNone(out["provider_response_id"])
+        self.assertEqual(out["model"], "gpt-4o-mini")
+        self.assertEqual(out["analysis"]["summary"], "s")
+        self.assertEqual(out["analysis"]["findings"], ["f"])
+        self.assertEqual(out["analysis"]["recommended_actions"], ["a"])
+        self.assertEqual(out["analysis"]["confidence_notes"], "n")
+        self.assertEqual(out["source_reports"], [])
+
+    def test_to_analysis_response_defaults_missing_analysis_keys(self):
+        r = self._result(intent="investigate", decision=None, final_label=None,
+                         confidence=None, reason="", analysis={})
+        out = to_analysis_response(r, edge_ids=["e1"], analyzed_report_count=0)
+        self.assertEqual(out["analysis"]["summary"], "")
+        self.assertEqual(out["analysis"]["findings"], [])
+        self.assertEqual(out["analysis"]["recommended_actions"], [])
+        self.assertEqual(out["analysis"]["confidence_notes"], "")
+        self.assertIsNone(out["model"])
+
+    def test_to_analysis_response_single_edge_scope(self):
+        r = self._result(intent="investigate", decision=None, final_label=None,
+                         confidence=None, reason="", analysis={})
+        out = to_analysis_response(r, edge_ids=["e1"], analyzed_report_count=1, scope="edge")
+        self.assertEqual(out["scope"], "edge")
+
+    def test_agent_result_defaults(self):
+        r = AgentResult(intent="advise", decision=None, final_label=None,
+                        confidence=None, reason="x")
+        self.assertEqual(r.reasoning_trace, [])
+        self.assertEqual(r.analysis, {})
+        self.assertEqual(r.context_budget_used, 0)
+        self.assertEqual(r.iterations, 0)
+        self.assertFalse(r.degraded)
+
+
 if __name__ == "__main__":
     unittest.main()
