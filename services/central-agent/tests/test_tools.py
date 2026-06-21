@@ -9,6 +9,9 @@ from app.agent.tools.read_correlation import GetCorrelation
 from app.agent.tools.fetch_edge_context import FetchEdgeContext
 from app.agent.tools.get_edge_posture import GetEdgePosture
 from app.agent.tools.search_threat_history import SearchThreatHistory
+from app.agent.tools.dispatch_edge_action import DispatchEdgeAction
+from app.agent.tools.resolve_case import ResolveCase
+from app.agent.tools.record_correction import RecordCorrection
 
 
 class AddParams(BaseModel):
@@ -444,6 +447,258 @@ class TestSearchThreatHistory(unittest.TestCase):
         self.assertEqual(schema["type"], "function")
         self.assertEqual(schema["function"]["name"], "search_threat_history")
         self.assertIn("query_type", schema["function"]["parameters"]["properties"])
+
+
+class TestDispatchEdgeAction(unittest.TestCase):
+    def test_dispatch_increase_observation_calls_client(self):
+        import asyncio
+        deps = AsyncMock()
+        deps.dispatch_action.return_value = {"status": "sent"}
+        tool = DispatchEdgeAction(deps=deps)
+        result = asyncio.run(tool.execute({
+            "edge_id": "edge1", "case_id": "case1",
+            "action_type": "increase_observation", "event_id": "ev1",
+            "payload": {"entity": "8.8.8.8"},
+        }))
+        deps.dispatch_action.assert_awaited_once_with(
+            edge_id="edge1", case_id="case1",
+            action_type="increase_observation", event_id="ev1",
+            payload={"entity": "8.8.8.8"},
+        )
+        self.assertEqual(result, {"status": "sent"})
+
+    def test_dispatch_track_entity_calls_client(self):
+        import asyncio
+        deps = AsyncMock()
+        deps.dispatch_action.return_value = {"status": "sent"}
+        tool = DispatchEdgeAction(deps=deps)
+        asyncio.run(tool.execute({
+            "edge_id": "edge1", "case_id": "case1",
+            "action_type": "track_entity", "event_id": "ev1", "payload": {},
+        }))
+        deps.dispatch_action.assert_awaited_once_with(
+            edge_id="edge1", case_id="case1",
+            action_type="track_entity", event_id="ev1", payload={},
+        )
+
+    def test_rejects_invalid_action_type(self):
+        import asyncio
+        deps = AsyncMock()
+        tool = DispatchEdgeAction(deps=deps)
+        with self.assertRaises(ToolError):
+            asyncio.run(tool.execute({
+                "edge_id": "edge1", "case_id": "case1",
+                "action_type": "quarantine", "event_id": "ev1", "payload": {},
+            }))
+        deps.dispatch_action.assert_not_awaited()
+
+    def test_rejects_blank_identifiers(self):
+        import asyncio
+        deps = AsyncMock()
+        tool = DispatchEdgeAction(deps=deps)
+        base = {"edge_id": "edge1", "case_id": "case1",
+                "action_type": "track_entity", "event_id": "ev1", "payload": {}}
+        for field in ("edge_id", "case_id", "action_type", "event_id"):
+            for blank in ("", "   "):
+                args = dict(base)
+                args[field] = blank
+                with self.subTest(field=field, value=blank):
+                    with self.assertRaises(ToolError):
+                        asyncio.run(tool.execute(args))
+        deps.dispatch_action.assert_not_awaited()
+
+    def test_default_payload_is_empty_dict(self):
+        import asyncio
+        deps = AsyncMock()
+        deps.dispatch_action.return_value = {"status": "sent"}
+        tool = DispatchEdgeAction(deps=deps)
+        asyncio.run(tool.execute({
+            "edge_id": "edge1", "case_id": "case1",
+            "action_type": "track_entity", "event_id": "ev1",
+        }))
+        deps.dispatch_action.assert_awaited_once_with(
+            edge_id="edge1", case_id="case1",
+            action_type="track_entity", event_id="ev1", payload={},
+        )
+
+
+class ResolveFakeStore:
+    def __init__(self):
+        self.calls = []
+
+    def resolve_case(self, case_id, *, final_label, final_confidence, resolution_reason, status="resolved"):
+        self.calls.append({
+            "case_id": case_id, "final_label": final_label,
+            "final_confidence": final_confidence, "resolution_reason": resolution_reason,
+            "status": status,
+        })
+        return None
+
+
+class TestResolveCase(unittest.TestCase):
+    def test_resolve_case_calls_store(self):
+        import asyncio
+        store = ResolveFakeStore()
+        tool = ResolveCase(deps=store)
+        result = asyncio.run(tool.execute({
+            "case_id": "c1", "final_label": "Tinba",
+            "confidence": 0.9, "reason": "confirmed",
+        }))
+        self.assertEqual(len(store.calls), 1)
+        self.assertEqual(store.calls[0], {
+            "case_id": "c1", "final_label": "Tinba",
+            "final_confidence": 0.9, "resolution_reason": "confirmed",
+            "status": "resolved",
+        })
+        self.assertEqual(result, {"case_id": "c1", "status": "resolved", "final_label": "Tinba"})
+
+    def test_rejects_blank_case_id_label_reason(self):
+        import asyncio
+        store = ResolveFakeStore()
+        tool = ResolveCase(deps=store)
+        base = {"case_id": "c1", "final_label": "Tinba", "confidence": 0.9, "reason": "ok"}
+        for field in ("case_id", "final_label", "reason"):
+            for blank in ("", "   "):
+                args = dict(base)
+                args[field] = blank
+                with self.subTest(field=field, value=blank):
+                    with self.assertRaises(ToolError):
+                        asyncio.run(tool.execute(args))
+        self.assertEqual(len(store.calls), 0)
+
+    def test_rejects_confidence_out_of_range(self):
+        import asyncio
+        store = ResolveFakeStore()
+        tool = ResolveCase(deps=store)
+        for conf in (-0.1, 1.1, 1.5):
+            with self.subTest(confidence=conf):
+                with self.assertRaises(ToolError):
+                    asyncio.run(tool.execute({
+                        "case_id": "c1", "final_label": "Tinba",
+                        "confidence": conf, "reason": "ok",
+                    }))
+        self.assertEqual(len(store.calls), 0)
+
+
+class CorrectionFakeStore:
+    def __init__(self, events):
+        self._events = events
+        self.inserted = []
+
+    def list_case_events(self, case_id):
+        return list(self._events)
+
+    def insert_correction(self, record):
+        self.inserted.append(record)
+
+
+class TestRecordCorrection(unittest.TestCase):
+    def _events(self, **event_overrides):
+        default_event = {
+            "event_id": "ev1", "edge_id": "edge1", "flow_id": "flow1",
+            "event": {"edge_assessment": {"edge_label": "Unknown", "edge_confidence": 0.4}},
+        }
+        default_event.update(event_overrides)
+        return [default_event]
+
+    def test_records_correction_with_enriched_fields(self):
+        import asyncio
+        store = CorrectionFakeStore(self._events())
+        tool = RecordCorrection(deps=store)
+        result = asyncio.run(tool.execute({
+            "case_id": "c1", "event_id": "ev1",
+            "central_label": "Tinba", "edge_label": "Unknown",
+            "reason": "evidence strong",
+            "reasoning_trace": [{"step": 1, "finding": "beacon"}],
+        }))
+        self.assertEqual(len(store.inserted), 1)
+        rec = store.inserted[0]
+        self.assertEqual(rec["case_id"], "c1")
+        self.assertEqual(rec["event_id"], "ev1")
+        self.assertEqual(rec["edge_id"], "edge1")
+        self.assertEqual(rec["flow_id"], "flow1")
+        self.assertEqual(rec["edge_confidence"], 0.4)
+        self.assertEqual(rec["central_label"], "Tinba")
+        self.assertEqual(rec["edge_label"], "Unknown")
+        self.assertEqual(rec["correction_reason"], "evidence strong")
+        self.assertEqual(rec["initial_evidence_summary"]["reasoning_trace"], [{"step": 1, "finding": "beacon"}])
+        self.assertEqual(rec["review_status"], "confirmed")
+        self.assertIn("record_id", rec)
+        self.assertIn("created_at", rec)
+        self.assertIn("record_id", result)
+
+    def test_returns_record_includes_reasoning_trace(self):
+        import asyncio
+        store = CorrectionFakeStore(self._events())
+        tool = RecordCorrection(deps=store)
+        trace = [{"step": 1, "finding": "beacon"}, {"step": 2, "thought": "history match"}]
+        result = asyncio.run(tool.execute({
+            "case_id": "c1", "event_id": "ev1",
+            "central_label": "Tinba", "edge_label": "Unknown",
+            "reason": "ok", "reasoning_trace": trace,
+        }))
+        self.assertEqual(result["initial_evidence_summary"]["reasoning_trace"], trace)
+
+    def test_rejects_missing_event(self):
+        import asyncio
+        store = CorrectionFakeStore(self._events())
+        tool = RecordCorrection(deps=store)
+        with self.assertRaises(ToolError):
+            asyncio.run(tool.execute({
+                "case_id": "c1", "event_id": "nope",
+                "central_label": "Tinba", "edge_label": "Unknown", "reason": "ok",
+            }))
+        self.assertEqual(store.inserted, [])
+
+    def test_rejects_blank_required_strings(self):
+        import asyncio
+        store = CorrectionFakeStore(self._events())
+        tool = RecordCorrection(deps=store)
+        base = {
+            "case_id": "c1", "event_id": "ev1",
+            "central_label": "Tinba", "edge_label": "Unknown", "reason": "ok",
+        }
+        for field in ("case_id", "event_id", "central_label", "edge_label", "reason"):
+            for blank in ("", "   "):
+                args = dict(base)
+                args[field] = blank
+                with self.subTest(field=field, value=blank):
+                    with self.assertRaises(ToolError):
+                        asyncio.run(tool.execute(args))
+        self.assertEqual(store.inserted, [])
+
+    def test_default_reasoning_trace_is_empty_list(self):
+        import asyncio
+        store = CorrectionFakeStore(self._events())
+        tool = RecordCorrection(deps=store)
+        asyncio.run(tool.execute({
+            "case_id": "c1", "event_id": "ev1",
+            "central_label": "Tinba", "edge_label": "Unknown", "reason": "ok",
+        }))
+        self.assertEqual(store.inserted[0]["initial_evidence_summary"]["reasoning_trace"], [])
+
+    def test_handles_missing_flow_id_in_event(self):
+        import asyncio
+        events = [{"event_id": "ev1", "edge_id": "edge1",
+                   "event": {"edge_assessment": {"edge_label": "Unknown"}}}]
+        store = CorrectionFakeStore(events)
+        tool = RecordCorrection(deps=store)
+        asyncio.run(tool.execute({
+            "case_id": "c1", "event_id": "ev1",
+            "central_label": "Tinba", "edge_label": "Unknown", "reason": "ok",
+        }))
+        self.assertEqual(store.inserted[0]["flow_id"], "unknown-flow")
+
+    def test_handles_malformed_event_payload(self):
+        import asyncio
+        events = [{"event_id": "ev1", "edge_id": "edge1", "flow_id": "flow1", "event": "not-a-dict"}]
+        store = CorrectionFakeStore(events)
+        tool = RecordCorrection(deps=store)
+        asyncio.run(tool.execute({
+            "case_id": "c1", "event_id": "ev1",
+            "central_label": "Tinba", "edge_label": "Unknown", "reason": "ok",
+        }))
+        self.assertIsNone(store.inserted[0]["edge_confidence"])
 
 
 if __name__ == "__main__":
