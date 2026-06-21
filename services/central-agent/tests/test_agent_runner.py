@@ -1,3 +1,4 @@
+import asyncio
 import os
 import unittest
 
@@ -169,6 +170,191 @@ class TestAgentResultMapping(unittest.TestCase):
         self.assertEqual(r.context_budget_used, 0)
         self.assertEqual(r.iterations, 0)
         self.assertFalse(r.degraded)
+
+
+import json
+from unittest.mock import AsyncMock, MagicMock
+from pydantic import BaseModel as _BaseModel
+
+from app.agent.runner import CentralAgentRunner
+from app.agent.tools.base import BaseTool
+from app.llm_client import ChatResult, ToolCall, ToolCallFunction
+
+
+class _NoopParams(_BaseModel):
+    pass
+
+
+class NoopTool(BaseTool):
+    name = "noop"
+    description = "noop"
+    params_model = _NoopParams
+
+    async def execute_validated(self, **kwargs):
+        return {"ok": True}
+
+
+def _tool_call(name, args=None):
+    return ToolCall(
+        id="c1", type="function",
+        function=ToolCallFunction(name=name, arguments=json.dumps(args or {})),
+    )
+
+
+class TestCentralAgentRunner(unittest.TestCase):
+    def _make_runner(self, llm_responses, store=None, deps=None):
+        llm = MagicMock()
+        llm.chat = AsyncMock(side_effect=llm_responses)
+        llm.configured = True
+        registry = MagicMock()
+        registry.schemas_for = MagicMock(return_value=[])
+        registry.get = MagicMock(return_value=None)
+        store_mock = store or MagicMock()
+        store_mock.append_timeline_entry = MagicMock()
+        return CentralAgentRunner(
+            llm_client=llm, tool_registry=registry,
+            intent_router=None, store=store_mock, deps=deps,
+        )
+
+    def test_loop_ends_when_no_tool_calls(self):
+        runner = self._make_runner([
+            ChatResult(content="done", tool_calls=None, model="m",
+                       provider_response_id="r", raw_message={}),
+        ])
+        result = asyncio.run(runner.run("advise", {"message": "hi"}, case_id=None))
+        self.assertEqual(result.reason, "done")
+        self.assertEqual(result.iterations, 1)
+        self.assertFalse(result.degraded)
+
+    def test_loop_executes_tool_then_ends(self):
+        # Use a whitelisted read-only tool name so the tool is actually executed.
+        runner = self._make_runner([
+            ChatResult(content=None, tool_calls=[_tool_call("get_flow_intel")], model="m",
+                       provider_response_id="r",
+                       raw_message={"role": "assistant", "tool_calls": []}),
+            ChatResult(content="finished", tool_calls=None, model="m",
+                       provider_response_id="r", raw_message={}),
+        ])
+        runner.tool_registry.get = MagicMock(return_value=NoopTool(deps=None))
+        result = asyncio.run(runner.run("advise", {"message": "hi"}, case_id="c1"))
+        self.assertEqual(result.reason, "finished")
+        self.assertEqual(result.iterations, 2)
+        # trace recorded the tool execution step
+        self.assertTrue(
+            any(entry.get("tool") == "get_flow_intel" for entry in result.reasoning_trace)
+        )
+
+    def test_max_iter_timeout_finalize(self):
+        looping = ChatResult(content=None, tool_calls=[_tool_call("noop")], model="m",
+                             provider_response_id="r", raw_message={"role": "assistant"})
+        runner = self._make_runner([looping] * 20)
+        runner.tool_registry.get = MagicMock(return_value=NoopTool(deps=None))
+        runner._intent_router = MagicMock()
+        runner._intent_router.route = MagicMock(return_value=MagicMock(
+            max_iter=3, context_budget=3,
+            allowed_tools={"noop"}, system_prompt="x",
+        ))
+        result = asyncio.run(runner.run("advise", {"message": "hi"}, case_id="c1"))
+        self.assertTrue(result.degraded)
+        self.assertEqual(result.iterations, 3)
+
+    def test_tool_not_in_whitelist_returns_error_not_executed(self):
+        runner = self._make_runner([
+            ChatResult(content=None, tool_calls=[_tool_call("resolve_case")], model="m",
+                       provider_response_id="r",
+                       raw_message={"role": "assistant", "tool_calls": []}),
+            ChatResult(content="ok", tool_calls=None, model="m",
+                       provider_response_id="r", raw_message={}),
+        ])
+        # registry.get should NOT be called for a non-whitelisted tool
+        runner.tool_registry.get = MagicMock(return_value=NoopTool(deps=None))
+        result = asyncio.run(runner.run("advise", {"message": "hi"}, case_id=None))
+        # advise has no write tools -> resolve_case rejected
+        self.assertEqual(result.reason, "ok")
+        runner.tool_registry.get.assert_not_called()
+        rejected = [e for e in result.reasoning_trace if e.get("tool") == "resolve_case"]
+        self.assertTrue(rejected)
+        self.assertIn("tool_not_allowed", str(rejected[0]["finding"]))
+
+    def test_tool_execution_failure_is_captured_not_raised(self):
+        # Use a whitelisted read-only tool name so we reach the execution path.
+        class BoomTool(BaseTool):
+            name = "get_flow_intel"
+            description = "boom"
+            params_model = _NoopParams
+
+            async def execute_validated(self, **kwargs):
+                raise RuntimeError("kaboom")
+
+        runner = self._make_runner([
+            ChatResult(content=None, tool_calls=[_tool_call("get_flow_intel")], model="m",
+                       provider_response_id="r",
+                       raw_message={"role": "assistant", "tool_calls": []}),
+            ChatResult(content="recovered", tool_calls=None, model="m",
+                       provider_response_id="r", raw_message={}),
+        ])
+        runner.tool_registry.get = MagicMock(return_value=BoomTool(deps=None))
+        result = asyncio.run(runner.run("advise", {"message": "hi"}, case_id=None))
+        self.assertEqual(result.reason, "recovered")
+        boom_entry = next(
+            e for e in result.reasoning_trace if e.get("tool") == "get_flow_intel"
+        )
+        self.assertIn("tool_execution_failed", str(boom_entry["finding"]))
+
+    def test_fetch_edge_context_decrements_budget(self):
+        # Track budget via the returned _budget_after in trace.
+        runner = self._make_runner([
+            ChatResult(content=None, tool_calls=[_tool_call("fetch_edge_context")], model="m",
+                       provider_response_id="r",
+                       raw_message={"role": "assistant", "tool_calls": []}),
+            ChatResult(content="done", tool_calls=None, model="m",
+                       provider_response_id="r", raw_message={}),
+        ])
+        runner.tool_registry.get = MagicMock(return_value=NoopTool(deps=None))
+        result = asyncio.run(runner.run("adjudicate", {"x": 1}, case_id=None))
+        self.assertEqual(result.reason, "done")
+        self.assertEqual(result.context_budget_used, 1)
+
+    def test_fetch_edge_context_exhausts_budget_returns_error(self):
+        # Force context_budget=0 so the first fetch is rejected and not executed.
+        runner = self._make_runner([
+            ChatResult(content=None, tool_calls=[_tool_call("fetch_edge_context")], model="m",
+                       provider_response_id="r",
+                       raw_message={"role": "assistant", "tool_calls": []}),
+            ChatResult(content="done", tool_calls=None, model="m",
+                       provider_response_id="r", raw_message={}),
+        ])
+        runner.tool_registry.get = MagicMock(return_value=NoopTool(deps=None))
+        runner._intent_router = MagicMock()
+        runner._intent_router.route = MagicMock(return_value=MagicMock(
+            max_iter=5, context_budget=0,
+            allowed_tools={"fetch_edge_context"}, system_prompt="x",
+        ))
+        result = asyncio.run(runner.run("adjudicate", {"x": 1}, case_id=None))
+        self.assertEqual(result.reason, "done")
+        self.assertEqual(result.context_budget_used, 0)
+        runner.tool_registry.get.assert_not_called()
+        fetch_entry = next(
+            e for e in result.reasoning_trace if e.get("tool") == "fetch_edge_context"
+        )
+        self.assertIn("context_budget_exhausted", str(fetch_entry["finding"]))
+
+    def test_audit_writes_timeline_when_case_id_present(self):
+        store = MagicMock()
+        store.append_timeline_entry = MagicMock()
+        runner = self._make_runner([
+            ChatResult(content=None, tool_calls=[_tool_call("noop")], model="m",
+                       provider_response_id="r",
+                       raw_message={"role": "assistant", "tool_calls": []}),
+            ChatResult(content="done", tool_calls=None, model="m",
+                       provider_response_id="r", raw_message={}),
+        ], store=store)
+        runner.tool_registry.get = MagicMock(return_value=NoopTool(deps=None))
+        asyncio.run(runner.run("advise", {"message": "hi"}, case_id="c1"))
+        store.append_timeline_entry.assert_called()
+        # entry_type passed positionally as 2nd arg
+        args, _ = store.append_timeline_entry.call_args
+        self.assertEqual(args[1], "tool_executed")
 
 
 if __name__ == "__main__":

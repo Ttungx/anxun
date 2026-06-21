@@ -1,0 +1,157 @@
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+
+from ..llm_client import ChatResult  # noqa: F401  (re-exported for callers/tests)
+from .intent_router import IntentConfig, IntentRouter
+from .result import AgentResult
+from .tool_registry import ToolRegistry
+
+logger = logging.getLogger("central-agent.runner")
+
+
+class CentralAgentRunner:
+    """The agent loop: LLM ↔ tool cycling with budget, max_iter, degradation.
+
+    Single entry point `run(intent, payload, case_id=...)`. The LLM is driven by
+    native function calling (see ExternalLLMClient.chat). Each turn either ends
+    (no tool_calls -> finalize), executes the requested tools (subject to the
+    intent whitelist and the fetch_edge_context budget), or hits max_iter and
+    finalizes in degraded mode.
+    """
+
+    def __init__(
+        self,
+        *,
+        llm_client: Any,
+        tool_registry: ToolRegistry,
+        intent_router: IntentRouter | None = None,
+        store: Any,
+        deps: Any = None,
+    ) -> None:
+        self.llm_client = llm_client
+        self.tool_registry = tool_registry
+        self._intent_router = intent_router or IntentRouter()
+        self.store = store
+        # Aggregated tool dependencies (store + edge_client). Tools get this via
+        # _tool_deps; falls back to the store when no aggregate is wired.
+        self._deps = deps
+
+    async def run(
+        self, intent: str, payload: dict[str, Any], *, case_id: str | None = None
+    ) -> AgentResult:
+        config = self._intent_router.route(intent)
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": config.system_prompt},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+        ]
+
+        trace: list[dict[str, Any]] = []
+        budget = config.context_budget
+        iterations = 0
+        last_content = ""
+        schemas = self.tool_registry.schemas_for(config.allowed_tools)
+
+        for iteration in range(config.max_iter):
+            iterations = iteration + 1
+            resp = await self.llm_client.chat(messages=messages, tools=schemas)
+
+            if not resp.tool_calls:
+                last_content = resp.content or ""
+                trace.append({"step": iterations, "thought": last_content})
+                return self._finalize(
+                    intent, last_content, config, trace, budget, iterations, degraded=False
+                )
+
+            messages.append(
+                resp.raw_message
+                if resp.raw_message
+                else {"role": "assistant", "content": resp.content}
+            )
+            for call in resp.tool_calls:
+                tool_result = await self._execute_tool(
+                    call, config, budget, case_id, intent, iteration, trace
+                )
+                if call.function.name == "fetch_edge_context":
+                    budget = tool_result.get("_budget_after", budget)
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": call.id,
+                    "content": json.dumps(tool_result, ensure_ascii=False),
+                })
+
+        # max_iter exhausted: finalize with whatever content we have, degraded.
+        return self._finalize(
+            intent, last_content, config, trace, budget, iterations, degraded=True
+        )
+
+    async def _execute_tool(
+        self, call, config: IntentConfig, budget: int, case_id, intent, iteration, trace
+    ) -> dict[str, Any]:
+        tool_name = call.function.name
+        if tool_name not in config.allowed_tools:
+            result: dict[str, Any] = {"error": "tool_not_allowed", "intent": intent}
+        elif tool_name == "fetch_edge_context":
+            if budget <= 0:
+                result = {"error": "context_budget_exhausted", "limit": config.context_budget}
+            else:
+                tool = self.tool_registry.get(tool_name, deps=self._tool_deps(intent))
+                result = await tool.execute(json.loads(call.function.arguments or "{}"))
+                budget -= 1
+                result["_budget_after"] = budget
+        else:
+            tool = self.tool_registry.get(tool_name, deps=self._tool_deps(intent))
+            try:
+                result = await tool.execute(json.loads(call.function.arguments or "{}"))
+            except Exception as exc:  # noqa: BLE001 — surface to the LLM, don't crash the loop
+                result = {
+                    "error": "tool_execution_failed",
+                    "tool": tool_name,
+                    "message": str(exc),
+                }
+
+        trace.append({"step": iteration + 1, "tool": tool_name, "finding": result})
+        self._audit(case_id, intent, iteration, tool_name, call.function.arguments, result, budget)
+        return result
+
+    def _tool_deps(self, intent: str) -> Any:
+        # adjudicate needs write capability; the deps aggregate exposes both
+        # store and edge_client to whichever tool asks. Falls back to the store.
+        return self._deps if self._deps is not None else self.store
+
+    def _finalize(
+        self, intent, content, config, trace, budget_remaining, iterations, *, degraded
+    ) -> AgentResult:
+        return AgentResult(
+            intent=intent,
+            decision=None,
+            final_label=None,
+            confidence=None,
+            reason=content,
+            reasoning_trace=trace,
+            analysis={},
+            context_budget_used=config.context_budget - budget_remaining,
+            iterations=iterations,
+            degraded=degraded,
+        )
+
+    def _audit(self, case_id, intent, iteration, tool_name, arguments, result, budget) -> None:
+        if not case_id:
+            return
+        try:
+            self.store.append_timeline_entry(
+                case_id,
+                "tool_executed",
+                {
+                    "tool_name": tool_name,
+                    "arguments": arguments,
+                    "result_summary": str(result)[:500],
+                    "intent": intent,
+                    "iteration": iteration,
+                    "budget_remaining": budget,
+                },
+            )
+        except Exception:
+            logger.debug("timeline audit failed for tool %s", tool_name, exc_info=True)
