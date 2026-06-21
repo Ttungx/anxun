@@ -4,6 +4,7 @@ from pydantic import BaseModel
 
 from app.agent.tool_registry import ToolRegistry
 from app.agent.tools.base import BaseTool, ToolError
+from app.agent.tools.read_flow_intel import GetFlowIntel
 
 
 class AddParams(BaseModel):
@@ -62,6 +63,69 @@ class TestToolRegistry(unittest.TestCase):
         registry.register(AddTool)
         schemas = registry.schemas_for([])
         self.assertEqual(schemas, [])
+
+
+class FlowIntelFakeStore:
+    def __init__(self, event_payload: dict):
+        self._events = [{"event_id": "event-001", "edge_id": "edge-a", "event": event_payload}]
+
+    def list_case_events(self, case_id: str):
+        return list(self._events)
+
+
+class TestGetFlowIntel(unittest.TestCase):
+    def _make_event(self, **overrides):
+        base = {
+            "identity": {"flow_id": "flow-001"},
+            "flow_summary": {"src_ip": "10.0.0.1", "dst_ip": "8.8.8.8", "dst_port": 58000, "protocol": "TCP"},
+            "edge_assessment": {"edge_label": "Tinba", "edge_confidence": 0.88},
+            "lightweight_evidence": {"key_tokens": ["dns", "beacon"], "features": {
+                "avg_inter_arrival": 0.2, "high_port_ratio": 1.0, "packet_rate": 50.0, "tcp_ratio": 1.0
+            }},
+            "retrieval_handle": {"evidence_id": "ev-001", "available_levels": ["summary_plus"]},
+        }
+        base.update(overrides)
+        return base
+
+    def test_returns_edge_label_and_five_tuple(self):
+        import asyncio
+        store = FlowIntelFakeStore(self._make_event())
+        tool = GetFlowIntel(deps=store)
+        result = asyncio.run(tool.execute({"case_id": "case-001", "event_id": "event-001"}))
+        self.assertEqual(result["edge_label"], "Tinba")
+        self.assertEqual(result["edge_confidence"], 0.88)
+        self.assertEqual(result["five_tuple"]["dst_port"], 58000)
+
+    def test_feature_interpretation_flags_c2_beacon(self):
+        import asyncio
+        store = FlowIntelFakeStore(self._make_event())
+        tool = GetFlowIntel(deps=store)
+        result = asyncio.run(tool.execute({"case_id": "case-001", "event_id": "event-001"}))
+        interp = result["feature_interpretation"]
+        self.assertIsInstance(interp, list)
+        self.assertTrue(any("beacon" in s.lower() or "c2" in s.lower() for s in interp))
+
+    def test_feature_interpretation_empty_when_no_features(self):
+        import asyncio
+        store = FlowIntelFakeStore(self._make_event(lightweight_evidence={"key_tokens": []}))
+        tool = GetFlowIntel(deps=store)
+        result = asyncio.run(tool.execute({"case_id": "case-001", "event_id": "event-001"}))
+        self.assertEqual(result["feature_interpretation"], [])
+
+    def test_returns_evidence_levels_available(self):
+        import asyncio
+        store = FlowIntelFakeStore(self._make_event())
+        tool = GetFlowIntel(deps=store)
+        result = asyncio.run(tool.execute({"case_id": "case-001", "event_id": "event-001"}))
+        self.assertEqual(result["evidence_levels_available"], ["summary_plus"])
+
+    def test_raises_on_missing_event(self):
+        import asyncio
+        from app.agent.tools.base import ToolError
+        store = FlowIntelFakeStore(self._make_event())
+        tool = GetFlowIntel(deps=store)
+        with self.assertRaises(ToolError):
+            asyncio.run(tool.execute({"case_id": "case-001", "event_id": "nope"}))
 
 
 if __name__ == "__main__":
