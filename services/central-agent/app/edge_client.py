@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -11,17 +12,60 @@ from fastapi import HTTPException
 
 SAFE_EDGE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
+# Transient failures that justify a retry. 4xx (other than below) are NOT
+# retried — they represent client-side mistakes the caller must fix.
+_RETRYABLE_NETWORK_EXC: tuple[type[Exception], ...] = (
+    httpx.ConnectError,
+    httpx.ReadTimeout,
+    httpx.ConnectTimeout,
+    httpx.RemoteProtocolError,
+)
+
+
+def _is_retryable_status(status_code: int) -> bool:
+    # 5xx server errors are transient; 429 (Too Many Requests) too.
+    return status_code >= 500 or status_code == 429
+
 
 class EdgeClient:
     def __init__(
         self,
         timeout_seconds: float | None = None,
         edge_url_map: dict[str, str] | None = None,
+        *,
+        context_timeout: float | None = None,
+        action_timeout: float | None = None,
+        max_retries: int | None = None,
+        backoff_seconds: float | None = None,
+        transport: httpx.BaseTransport | None = None,
     ) -> None:
-        configured_timeout = timeout_seconds
-        if configured_timeout is None:
-            configured_timeout = float(os.getenv("EDGE_CLIENT_TIMEOUT_SECONDS", "10"))
-        self.timeout_seconds = configured_timeout
+        # Backwards-compatible single timeout. When callers still pass
+        # timeout_seconds (or EDGE_CLIENT_TIMEOUT_SECONDS), it seeds both tiers.
+        legacy = timeout_seconds
+        if legacy is None:
+            legacy = float(os.getenv("EDGE_CLIENT_TIMEOUT_SECONDS", "10"))
+        self.timeout_seconds = legacy
+        self.context_timeout = (
+            context_timeout
+            if context_timeout is not None
+            else float(os.getenv("EDGE_CONTEXT_TIMEOUT_SECONDS", str(legacy)))
+        )
+        self.action_timeout = (
+            action_timeout
+            if action_timeout is not None
+            else float(os.getenv("EDGE_ACTION_TIMEOUT_SECONDS", str(legacy)))
+        )
+        self.max_retries = (
+            max_retries
+            if max_retries is not None
+            else int(os.getenv("EDGE_MAX_RETRIES", "2"))
+        )
+        self.backoff_seconds = (
+            backoff_seconds if backoff_seconds is not None else 0.5
+        )
+        # Optional transport injection (used by tests via httpx.MockTransport).
+        # In production this stays None and httpx creates real connections.
+        self._transport = transport
         self.edge_url_map = self._load_edge_url_map(edge_url_map)
 
     async def request_context(
@@ -118,19 +162,19 @@ class EdgeClient:
         edge_id: str,
     ) -> Any:
         try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                response = await client.get(url, params=params)
-                response.raise_for_status()
-                return response.json()
-        except httpx.HTTPStatusError as exc:
-            raise HTTPException(
-                status_code=503,
-                detail={
-                    "error_code": "EDGE_CONTEXT_FETCH_FAILED",
-                    "message": f"Edge context endpoint returned HTTP {exc.response.status_code}.",
-                },
-            ) from exc
-        except httpx.HTTPError as exc:
+            return await self._request_with_retry(
+                lambda client: client.get(url, params=params),
+                timeout=self.context_timeout,
+                edge_id=edge_id,
+                error_code="EDGE_CONTEXT_FETCH_FAILED",
+                error_label="Edge context endpoint",
+            )
+        except ValueError as exc:
+            # Non-JSON body — surface as ValueError for the caller to map.
+            raise exc
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001 — final fallback after retries
             raise HTTPException(
                 status_code=503,
                 detail={
@@ -147,19 +191,18 @@ class EdgeClient:
         edge_id: str,
     ) -> Any:
         try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                response = await client.post(url, json=json_body)
-                response.raise_for_status()
-                return response.json()
-        except httpx.HTTPStatusError as exc:
-            raise HTTPException(
-                status_code=503,
-                detail={
-                    "error_code": "EDGE_ACTION_FAILED",
-                    "message": f"Edge action endpoint returned HTTP {exc.response.status_code}.",
-                },
-            ) from exc
-        except httpx.HTTPError as exc:
+            return await self._request_with_retry(
+                lambda client: client.post(url, json=json_body),
+                timeout=self.action_timeout,
+                edge_id=edge_id,
+                error_code="EDGE_ACTION_FAILED",
+                error_label="Edge action endpoint",
+            )
+        except ValueError as exc:
+            raise exc
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001 — final fallback after retries
             raise HTTPException(
                 status_code=503,
                 detail={
@@ -167,6 +210,84 @@ class EdgeClient:
                     "message": f"Failed to dispatch action to edge `{edge_id}`: {exc}",
                 },
             ) from exc
+
+    async def _request_with_retry(
+        self,
+        send,
+        *,
+        timeout: float,
+        edge_id: str,
+        error_code: str,
+        error_label: str,
+    ) -> Any:
+        """Execute an httpx request with transient-error retry + exponential
+        backoff. 4xx responses raise immediately (caller mistake); ConnectError
+        / ReadTimeout / 5xx / 429 are retried up to `max_retries` times.
+
+        On final failure raises HTTPException(503) with `error_code`. A non-JSON
+        2xx body raises ValueError for the caller to map to a per-call error.
+        """
+        client_kwargs: dict[str, Any] = {"timeout": timeout}
+        if self._transport is not None:
+            client_kwargs["transport"] = self._transport
+
+        last_status: int | None = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                async with httpx.AsyncClient(**client_kwargs) as client:
+                    response = await send(client)
+            except _RETRYABLE_NETWORK_EXC as exc:
+                if attempt >= self.max_retries:
+                    raise HTTPException(
+                        status_code=503,
+                        detail={
+                            "error_code": error_code,
+                            "message": f"{error_label} unreachable after {attempt + 1} attempts: {exc}",
+                        },
+                    ) from exc
+                await self._backoff(attempt)
+                continue
+            except httpx.HTTPError as exc:
+                # Other transport errors are not retried.
+                raise HTTPException(
+                    status_code=503,
+                    detail={
+                        "error_code": error_code,
+                        "message": f"Failed to reach edge `{edge_id}`: {exc}",
+                    },
+                ) from exc
+
+            status = response.status_code
+            if _is_retryable_status(status):
+                last_status = status
+                if attempt >= self.max_retries:
+                    raise HTTPException(
+                        status_code=503,
+                        detail={
+                            "error_code": error_code,
+                            "message": f"{error_label} returned HTTP {status} after {attempt + 1} attempts.",
+                        },
+                    )
+                await self._backoff(attempt)
+                continue
+            # Non-retryable: raise on 4xx, otherwise parse the 2xx body.
+            response.raise_for_status()
+            return response.json()
+
+        # Should be unreachable, but keep a deterministic error if the loop exits.
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error_code": error_code,
+                "message": f"{error_label} request exhausted retries (last status {last_status}).",
+            },
+        )
+
+    async def _backoff(self, attempt: int) -> None:
+        if self.backoff_seconds <= 0:
+            return
+        # Exponential backoff: 0.5s, 1s, 2s, ...
+        await asyncio.sleep(self.backoff_seconds * (2 ** attempt))
 
     def _load_edge_url_map(self, edge_url_map: dict[str, str] | None) -> dict[str, str]:
         raw_map: Any = edge_url_map

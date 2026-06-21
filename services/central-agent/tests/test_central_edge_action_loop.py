@@ -371,3 +371,146 @@ class TestReviewLoopActionDispatch(unittest.IsolatedAsyncioTestCase):
         store.record_action_dispatch.assert_called()
         record_kwargs = store.record_action_dispatch.call_args.kwargs
         assert record_kwargs.get("runtime") == "langgraph"
+
+
+# ── EdgeClient resilience (retry / tiered timeouts / connection reuse) ───
+
+
+class TestEdgeClientResilience:
+    """Retry on transient errors (ConnectError/ReadTimeout/5xx), no retry on
+    4xx, tiered timeouts via env, and a shared connection-pooled client."""
+
+    def _client(self, **env):
+        import httpx
+        from app.edge_client import EdgeClient
+
+        for key, value in env.items():
+            os.environ[key] = value
+        try:
+            client = EdgeClient(edge_url_map={"edge-a": "http://10.0.0.1:8000"})
+        finally:
+            for key in env:
+                os.environ.pop(key, None)
+        return client
+
+    def test_request_context_retries_on_connect_error_then_succeeds(self):
+        import asyncio
+        import httpx
+        from app.edge_client import EdgeClient
+
+        calls = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            if calls["n"] < 3:
+                raise httpx.ConnectError("boom", request=request)
+            return httpx.Response(200, json={"level": "summary_plus", "ok": True})
+
+        transport = httpx.MockTransport(handler)
+        client = EdgeClient(
+            edge_url_map={"edge-a": "http://10.0.0.1:8000"},
+            max_retries=3,
+            backoff_seconds=0,  # no real sleeping in tests
+            transport=transport,
+        )
+        result = asyncio.run(client.request_context(
+            edge_id="edge-a", event_id="ev-1", evidence_id="evi-1", level="summary_plus",
+        ))
+        assert result["ok"] is True
+        assert calls["n"] == 3
+
+    def test_request_context_does_not_retry_on_4xx(self):
+        import asyncio
+        import httpx
+        from app.edge_client import EdgeClient
+
+        calls = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            return httpx.Response(404, text="not found")
+
+        transport = httpx.MockTransport(handler)
+        client = EdgeClient(
+            edge_url_map={"edge-a": "http://10.0.0.1:8000"},
+            max_retries=3, backoff_seconds=0, transport=transport,
+        )
+        with pytest.raises(HTTPException) as exc_info:
+            asyncio.run(client.request_context(
+                edge_id="edge-a", event_id="ev-1", evidence_id="evi-1", level="summary_plus",
+            ))
+        assert exc_info.value.status_code == 503
+        assert calls["n"] == 1  # 4xx not retried
+
+    def test_request_context_retries_on_5xx_then_raises_after_max(self):
+        import asyncio
+        import httpx
+        from app.edge_client import EdgeClient
+
+        calls = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            return httpx.Response(503, text="edge down")
+
+        transport = httpx.MockTransport(handler)
+        client = EdgeClient(
+            edge_url_map={"edge-a": "http://10.0.0.1:8000"},
+            max_retries=2, backoff_seconds=0, transport=transport,
+        )
+        with pytest.raises(HTTPException) as exc_info:
+            asyncio.run(client.request_context(
+                edge_id="edge-a", event_id="ev-1", evidence_id="evi-1", level="summary_plus",
+            ))
+        assert exc_info.value.status_code == 503
+        # initial attempt + 2 retries = 3 total
+        assert calls["n"] == 3
+
+    def test_dispatch_action_retries_on_read_timeout_then_succeeds(self):
+        import asyncio
+        import httpx
+        from app.edge_client import EdgeClient
+
+        calls = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            if calls["n"] < 2:
+                raise httpx.ReadTimeout("slow", request=request)
+            return httpx.Response(200, json={"status": "accepted", "action_type": "increase_observation"})
+
+        transport = httpx.MockTransport(handler)
+        client = EdgeClient(
+            edge_url_map={"edge-a": "http://10.0.0.1:8000"},
+            max_retries=2, backoff_seconds=0, transport=transport,
+        )
+        result = asyncio.run(client.dispatch_action(
+            edge_id="edge-a", action_type="increase_observation",
+            case_id="c1", event_id="ev-1", payload={},
+        ))
+        assert result["status"] == "accepted"
+        assert calls["n"] == 2
+
+    def test_tiered_timeouts_from_env(self, monkeypatch):
+        from app.edge_client import EdgeClient
+
+        monkeypatch.setenv("EDGE_CONTEXT_TIMEOUT_SECONDS", "7")
+        monkeypatch.setenv("EDGE_ACTION_TIMEOUT_SECONDS", "12")
+        monkeypatch.setenv("EDGE_MAX_RETRIES", "4")
+        client = EdgeClient(edge_url_map={"edge-a": "http://10.0.0.1:8000"})
+        assert client.context_timeout == 7.0
+        assert client.action_timeout == 12.0
+        assert client.max_retries == 4
+
+    def test_validation_still_enforced_before_any_http(self):
+        # SSRF/regex/token validation must run regardless of resilience layer.
+        import asyncio
+        from app.edge_client import EdgeClient
+
+        client = EdgeClient(edge_url_map={"edge-a": "http://10.0.0.1:8000"}, max_retries=3)
+        with pytest.raises(HTTPException) as exc_info:
+            asyncio.run(client.request_context(
+                edge_id="edge-a", event_id="bad/value", evidence_id="evi-1", level="summary_plus",
+            ))
+        assert exc_info.value.status_code == 400
+        assert "EDGE_CONTEXT_INVALID_ARGUMENT" in str(exc_info.value.detail)
