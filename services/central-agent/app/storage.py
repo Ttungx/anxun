@@ -3,7 +3,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from datetime import datetime, timezone
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -313,6 +314,139 @@ class ReportStore:
                 (case_id, limit),
             ).fetchall()
         return [self._decode_case_event_row(row) for row in rows]
+
+    def search_threat_history(
+        self,
+        *,
+        query_type: str,
+        value: str,
+        time_window_hours: int | None = None,
+        edge_ids: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Cross-case global history search for the SearchThreatHistory tool.
+
+        Scans case_events (v1: full-table scan + in-memory aggregation, see
+        spec §11) and returns matches whose decoded event payload matches the
+        query. `query_type ∈ {ioc, entity, label}`.
+        """
+        if query_type not in {"ioc", "entity", "label"}:
+            raise ValueError(
+                f"query_type must be one of ['entity', 'ioc', 'label']; got {query_type!r}"
+            )
+        needle = (value or "").strip().lower()
+        edge_filter = set(edge_ids) if edge_ids else None
+        cutoff_dt = self._cutoff_datetime(time_window_hours)
+
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT case_id, edge_id, event_id, reported_at, event_json FROM case_events"
+            ).fetchall()
+
+        results: list[dict[str, Any]] = []
+        for row in rows:
+            edge_id = row["edge_id"]
+            if edge_filter is not None and edge_id not in edge_filter:
+                continue
+            reported_at = row["reported_at"]
+            if cutoff_dt is not None:
+                try:
+                    if self._parse_iso_datetime(reported_at) < cutoff_dt:
+                        continue
+                except ValueError:
+                    continue
+            event = json.loads(row["event_json"]) if isinstance(row["event_json"], str) else {}
+            if self._match_threat_query(event, query_type, needle):
+                results.append({
+                    "case_id": row["case_id"],
+                    "edge_id": edge_id,
+                    "event_id": row["event_id"],
+                    "matched_signal": query_type,
+                    "reported_at": reported_at,
+                })
+        return results
+
+    @staticmethod
+    def _match_threat_query(event: Any, query_type: str, needle: str) -> bool:
+        """Deterministic match rule mirroring the SearchThreatHistory contract.
+
+        - label: substring match against edge_assessment.edge_label
+        - ioc / entity: substring match against flow_summary IPs/hosts and
+          lightweight_evidence.iocs
+        """
+        if not needle:
+            return False
+        if not isinstance(event, dict):
+            return False
+        if query_type == "label":
+            assessment = event.get("edge_assessment")
+            label = str(assessment.get("edge_label", "")).lower() if isinstance(assessment, dict) else ""
+            return needle in label
+
+        candidates: list[str] = []
+        flow_summary = event.get("flow_summary")
+        if isinstance(flow_summary, dict):
+            for key in ("src_ip", "dst_ip", "src_host", "dst_host"):
+                candidate = flow_summary.get(key)
+                if isinstance(candidate, str):
+                    candidates.append(candidate.lower())
+        lightweight = event.get("lightweight_evidence")
+        if isinstance(lightweight, dict):
+            iocs = lightweight.get("iocs")
+            if isinstance(iocs, list):
+                candidates.extend(str(item).lower() for item in iocs if isinstance(item, (str, int, float)))
+        return any(needle in candidate for candidate in candidates)
+
+    def _cutoff_datetime(self, time_window_hours: int | None) -> datetime | None:
+        if time_window_hours is None:
+            return None
+        if time_window_hours <= 0:
+            raise ValueError("time_window_hours must be a positive integer.")
+        return datetime.now(timezone.utc) - timedelta(hours=time_window_hours)
+
+    def get_edge_posture(self, edge_id: str, *, window_hours: int = 1) -> dict[str, Any]:
+        """Recent observation posture for an edge, for the GetEdgePosture tool.
+
+        Returns report_count, label_distribution, latest_reported_at, and
+        anomaly_rate (fraction of non-benign labels) within the time window.
+        """
+        if window_hours <= 0:
+            raise ValueError("window_hours must be a positive integer.")
+        cutoff_dt = datetime.now(timezone.utc) - timedelta(hours=window_hours)
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT reported_at, event_json FROM case_events WHERE edge_id = ?",
+                (edge_id,),
+            ).fetchall()
+
+        label_distribution: dict[str, int] = {}
+        latest_dt: datetime | None = None
+        latest_reported_at: str | None = None
+        total = 0
+        for row in rows:
+            try:
+                reported_dt = self._parse_iso_datetime(row["reported_at"])
+            except ValueError:
+                continue
+            if reported_dt < cutoff_dt:
+                continue
+            total += 1
+            if latest_dt is None or reported_dt > latest_dt:
+                latest_dt = reported_dt
+                latest_reported_at = row["reported_at"]
+            event = json.loads(row["event_json"]) if isinstance(row["event_json"], str) else {}
+            assessment = event.get("edge_assessment") if isinstance(event, dict) else None
+            label = str(assessment.get("edge_label", "Unknown")) if isinstance(assessment, dict) else "Unknown"
+            label_distribution[label] = label_distribution.get(label, 0) + 1
+
+        benign_labels = {"normal", "benign", "unknown"}
+        anomaly = sum(count for label, count in label_distribution.items() if label.lower() not in benign_labels)
+        return {
+            "edge_id": edge_id,
+            "report_count": total,
+            "label_distribution": label_distribution,
+            "latest_reported_at": latest_reported_at,
+            "anomaly_rate": (anomaly / total) if total else 0.0,
+        }
 
     def build_correlation_summary(self, case_id: str) -> dict[str, Any]:
         events = self.list_case_events(case_id)
@@ -1021,10 +1155,14 @@ class ReportStore:
                 report_map[edge_id] = reports
         return report_map
 
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self):
+        # `closing` ensures the connection is closed when the `with` block exits.
+        # sqlite3's own context manager only manages the transaction, not the
+        # connection lifetime — leaving it open caused Windows file-lock errors
+        # (WinError 32) when the temp DB was cleaned up in tests.
         connection = sqlite3.connect(self.db_path)
         connection.row_factory = sqlite3.Row
-        return connection
+        return closing(connection)
 
     def _decode_row(self, row: sqlite3.Row) -> dict[str, Any]:
         payload = json.loads(row["report_json"])
