@@ -2,14 +2,22 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 from .base import BaseTool, ToolError
 
 
 class GetFlowIntelParams(BaseModel):
-    case_id: str
-    event_id: str
+    case_id: str = Field(..., min_length=1)
+    event_id: str = Field(..., min_length=1)
+
+    @field_validator("case_id", "event_id")
+    @classmethod
+    def strip_text_fields(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Field must not be empty.")
+        return value
 
 
 # Deterministic interpretation rules: feature thresholds -> behavior labels.
@@ -27,6 +35,10 @@ def _interpret_features(features: dict[str, float]) -> list[str]:
     return signals
 
 
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
 class GetFlowIntel(BaseTool):
     name = "get_flow_intel"
     description = (
@@ -42,13 +54,15 @@ class GetFlowIntel(BaseTool):
         if not target:
             raise ToolError(f"event {event_id} not found in case {case_id}")
 
-        payload = target.get("event", {})
-        assessment = payload.get("edge_assessment", {})
-        flow_summary = payload.get("flow_summary", {})
-        lightweight = payload.get("lightweight_evidence", {})
-        retrieval = payload.get("retrieval_handle", {})
+        payload = _as_dict(target.get("event", {}))
+        assessment = _as_dict(payload.get("edge_assessment", {}))
+        flow_summary = _as_dict(payload.get("flow_summary", {}))
+        lightweight = _as_dict(payload.get("lightweight_evidence", {}))
+        retrieval = _as_dict(payload.get("retrieval_handle", {}))
 
-        features = lightweight.get("features") if isinstance(lightweight, dict) else None
+        features = lightweight.get("statistical_features")
+        if not isinstance(features, dict):
+            features = lightweight.get("features")
         feature_interp = _interpret_features(features) if isinstance(features, dict) else []
 
         five_tuple = {
@@ -65,6 +79,6 @@ class GetFlowIntel(BaseTool):
             "five_tuple": five_tuple,
             "flow_summary": flow_summary,
             "feature_interpretation": feature_interp,
-            "token_excerpt": lightweight.get("key_tokens", []) if isinstance(lightweight, dict) else [],
-            "evidence_levels_available": retrieval.get("available_levels", []) if isinstance(retrieval, dict) else [],
+            "token_excerpt": lightweight.get("key_tokens", []),
+            "evidence_levels_available": retrieval.get("available_levels", []),
         }

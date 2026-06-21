@@ -66,7 +66,7 @@ class TestToolRegistry(unittest.TestCase):
 
 
 class FlowIntelFakeStore:
-    def __init__(self, event_payload: dict):
+    def __init__(self, event_payload):
         self._events = [{"event_id": "event-001", "edge_id": "edge-a", "event": event_payload}]
 
     def list_case_events(self, case_id: str):
@@ -79,7 +79,7 @@ class TestGetFlowIntel(unittest.TestCase):
             "identity": {"flow_id": "flow-001"},
             "flow_summary": {"src_ip": "10.0.0.1", "dst_ip": "8.8.8.8", "dst_port": 58000, "protocol": "TCP"},
             "edge_assessment": {"edge_label": "Tinba", "edge_confidence": 0.88},
-            "lightweight_evidence": {"key_tokens": ["dns", "beacon"], "features": {
+            "lightweight_evidence": {"key_tokens": ["dns", "beacon"], "statistical_features": {
                 "avg_inter_arrival": 0.2, "high_port_ratio": 1.0, "packet_rate": 50.0, "tcp_ratio": 1.0
             }},
             "retrieval_handle": {"evidence_id": "ev-001", "available_levels": ["summary_plus"]},
@@ -96,7 +96,7 @@ class TestGetFlowIntel(unittest.TestCase):
         self.assertEqual(result["edge_confidence"], 0.88)
         self.assertEqual(result["five_tuple"]["dst_port"], 58000)
 
-    def test_feature_interpretation_flags_c2_beacon(self):
+    def test_feature_interpretation_uses_statistical_features_and_flags_behavior(self):
         import asyncio
         store = FlowIntelFakeStore(self._make_event())
         tool = GetFlowIntel(deps=store)
@@ -104,6 +104,17 @@ class TestGetFlowIntel(unittest.TestCase):
         interp = result["feature_interpretation"]
         self.assertIsInstance(interp, list)
         self.assertTrue(any("beacon" in s.lower() or "c2" in s.lower() for s in interp))
+        self.assertTrue(any("packet rate" in s.lower() and "tcp" in s.lower() for s in interp))
+
+    def test_feature_interpretation_falls_back_to_features(self):
+        import asyncio
+        event = self._make_event(lightweight_evidence={"key_tokens": ["dns"], "features": {
+            "avg_inter_arrival": 0.2, "high_port_ratio": 1.0, "packet_rate": 5.0, "tcp_ratio": 0.1
+        }})
+        store = FlowIntelFakeStore(event)
+        tool = GetFlowIntel(deps=store)
+        result = asyncio.run(tool.execute({"case_id": "case-001", "event_id": "event-001"}))
+        self.assertTrue(any("beacon" in s.lower() or "c2" in s.lower() for s in result["feature_interpretation"]))
 
     def test_feature_interpretation_empty_when_no_features(self):
         import asyncio
@@ -126,6 +137,51 @@ class TestGetFlowIntel(unittest.TestCase):
         tool = GetFlowIntel(deps=store)
         with self.assertRaises(ToolError):
             asyncio.run(tool.execute({"case_id": "case-001", "event_id": "nope"}))
+
+    def test_rejects_empty_case_id_and_event_id(self):
+        import asyncio
+        store = FlowIntelFakeStore(self._make_event())
+        tool = GetFlowIntel(deps=store)
+        for args in (
+            {"case_id": "", "event_id": "event-001"},
+            {"case_id": "   ", "event_id": "event-001"},
+            {"case_id": "case-001", "event_id": ""},
+            {"case_id": "case-001", "event_id": "   "},
+        ):
+            with self.subTest(args=args):
+                with self.assertRaises(ToolError):
+                    asyncio.run(tool.execute(args))
+
+    def test_malformed_nested_blocks_are_treated_as_empty(self):
+        import asyncio
+        store = FlowIntelFakeStore({
+            "edge_assessment": "not-a-dict",
+            "flow_summary": "not-a-dict",
+            "lightweight_evidence": "not-a-dict",
+            "retrieval_handle": "not-a-dict",
+        })
+        tool = GetFlowIntel(deps=store)
+        result = asyncio.run(tool.execute({"case_id": "case-001", "event_id": "event-001"}))
+        self.assertEqual(result["edge_label"], "Unknown")
+        self.assertEqual(result["five_tuple"]["dst_port"], None)
+        self.assertEqual(result["feature_interpretation"], [])
+        self.assertEqual(result["token_excerpt"], [])
+        self.assertEqual(result["evidence_levels_available"], [])
+
+    def test_malformed_event_payload_is_treated_as_empty(self):
+        import asyncio
+        store = FlowIntelFakeStore("not-a-dict")
+        tool = GetFlowIntel(deps=store)
+        result = asyncio.run(tool.execute({"case_id": "case-001", "event_id": "event-001"}))
+        self.assertEqual(result["edge_label"], "Unknown")
+        self.assertEqual(result["five_tuple"], {
+            "src_ip": None,
+            "dst_ip": None,
+            "src_port": None,
+            "dst_port": None,
+            "protocol": None,
+        })
+        self.assertEqual(result["feature_interpretation"], [])
 
 
 if __name__ == "__main__":
