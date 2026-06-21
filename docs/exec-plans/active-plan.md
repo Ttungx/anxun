@@ -25,13 +25,13 @@ updated_at: 2026-06-18
 | Workstream | 目标 |
 |-----------|------|
 | edge-agent 架构拆分 | main.py 1670 行 → 按职责拆分为 detection_pipeline / task_manager / svm_client / api_routes |
-| central-agent/console 瘦身 | storage.py 1326 行 / main.py 1035 行拆分；修复剩余 2 个失败测试 |
+| central-agent 工具调用型重构 | 从「带单次 LLM 的 CRUD」重构为「工具调用型 agent」：`CentralAgentRunner`（agent loop）+ 8 工具 + IntentRouter。`/chat`、`/network/analyze`、`/edges/{id}/analyze` 已委托 Runner；`/review` 仍走 legacy review_loop，待删除 legacy 后迁移。详见 `docs/superpowers/plans/2026-06-21-central-agent-rebuild.md` |
 | Harness 机制化落地 | 把架构边界、禁止依赖、文档同步从文档变为可执行契约测试 |
 
 ### Deferred（暂不动）
 
 - LLM adapter 训练（纳入计划但不实际更改）
-- langgraph 运行时去留（当前形同虚设，待评估）
+- ~~langgraph 运行时去留~~ → 已决定删除（Task 17，含 legacy `review_loop`/`review_runtime`/`workflows/`，并迁移 `/review` 到 Runner adjudicate intent）
 
 ### 维护期守则
 

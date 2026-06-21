@@ -289,15 +289,20 @@ class ContractGovernanceTests(unittest.TestCase):
 
         self.assertIn("event package", lowered)
         self.assertIn("retrieval handle", lowered)
+        # central-agent agent-loop stages (post tool-calling refactor)
         self.assertIn("ingest", lowered)
-        self.assertIn("triage", lowered)
-        self.assertIn("investigation", lowered)
-        self.assertIn("resolution", lowered)
+        self.assertIn("investigate", lowered)
+        self.assertIn("adjudicate", lowered)
+        self.assertIn("resolve", lowered)
+        self.assertIn("advise", lowered)
+        self.assertIn("centralagentrunner", lowered)
+        # edge-agent detection loop stages
         self.assertIn("sense", lowered)
         self.assertIn("assess", lowered)
         self.assertIn("cache", lowered)
         self.assertIn("act", lowered)
         self.assertIn("edge_action_dispatched", lowered)
+        self.assertIn("tool_executed", lowered)
 
     def test_api_spec_mentions_case_collaboration_and_training_rule(self):
         text = (DOCS_DIR / "references" / "api_specs.md").read_text(encoding="utf-8")

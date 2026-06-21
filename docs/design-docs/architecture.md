@@ -46,12 +46,19 @@ central-agent ──► edge-agent   (按需回拉 context，下发 investigatio
 - **cache**：写入 `(event_id, evidence_id)` 级别的短期证据缓存
 - **act**：响应 central 的取证和观察动作，不阻塞主检测链
 
-### central-agent: `ingest → triage → investigation → resolution`
+### central-agent: `ingest → investigate → adjudicate → resolve`
 
-- **ingest**：接收 event package、去重、挂入案件
-- **triage**：review loop 决定 `confirm / correct / request_more_context`
-- **investigation**：调 edge retrieval、查历史案件、构建 correlation summary，按需下发 `increase_observation` / `track_entity`
-- **resolution**：产出最终标签、置信度、理由，写入 correction record
+central-agent 由 `CentralAgentRunner`（agent loop）驱动：LLM 经原生 function calling 编排只读取证工具与（仅 adjudicate）写入工具，按 intent 划分工具白名单与循环上限。三个 intent 对应 central 在检测链路中的角色：
+
+- **ingest**：接收 event package、去重、挂入案件（建案即写 `event_ingested` timeline）
+- **investigate**（`/network/analyze`、`/edges/{id}/analyze`，只读工具）：跨 edge / 跨时间关联推理——`get_correlation`、`search_threat_history`、`get_edge_posture`、受 `context_budget` 约束的 `fetch_edge_context`
+- **adjudicate**（`/cases/{id}/review`，全部工具含写入）：对 edge 结论做 `confirm / correct / request_more_context`，可 `resolve_case`、`record_correction`、`dispatch_edge_action`
+- **advise**（`/chat`，只读工具）：管理员态势顾问，基于当前态势回答自由提问
+- **resolve**：产出最终标签、置信度、理由，写入 correction record；每次 tool call 写 `tool_executed` timeline（可审计、可回放）
+
+> 过渡状态：`/review` 当前仍走 legacy `review_loop`（确定性编排），`/chat`、`/network/analyze`、`/edges/{id}/analyze` 已切到 Runner。legacy runtime 删除后 `/review` 迁移到 Runner 的 adjudicate intent。
+
+机制约束：`max_iter`（默认 8）兜底防 LLM 死循环；`context_budget`（默认 3）限制端云回拉次数；工具参数双重校验（Pydantic + edge_client SSRF/正则）；LLM 只在确定性情报解读（`get_flow_intel` 的特征阈值规则）之上推理，不接触原始 pcap/payload。
 
 ## 5. 通信 Allowlist / Denylist
 
@@ -95,7 +102,7 @@ central-agent ──► edge-agent   (按需回拉 context，下发 investigatio
 
 ### central-agent case state
 
-`new | resolved`，通过 `case_timeline` 补充 `event_ingested`、`context_requested`、`edge_action_dispatched`、`case_reviewed` 语义。
+`new | resolved`，通过 `case_timeline` 补充 `event_ingested`、`context_requested`、`edge_action_dispatched`、`case_reviewed`、`tool_executed`（agent loop 工具调用审计）语义。
 
 ## 9. 失败隔离
 
