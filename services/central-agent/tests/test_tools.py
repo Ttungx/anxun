@@ -8,6 +8,7 @@ from app.agent.tools.read_flow_intel import GetFlowIntel
 from app.agent.tools.read_correlation import GetCorrelation
 from app.agent.tools.fetch_edge_context import FetchEdgeContext
 from app.agent.tools.get_edge_posture import GetEdgePosture
+from app.agent.tools.search_threat_history import SearchThreatHistory
 
 
 class AddParams(BaseModel):
@@ -335,6 +336,114 @@ class TestGetEdgePosture(unittest.TestCase):
                 with self.assertRaises(ToolError):
                     asyncio.run(tool.execute({"edge_id": "edge1", "window_hours": wh}))
         self.assertEqual(store.call_count, 0)
+
+
+class HistoryFakeStore:
+    def __init__(self):
+        self.calls = []
+
+    def search_threat_history(self, **kwargs):
+        self.calls.append(kwargs)
+        return [{
+            "case_id": "case-old",
+            "edge_id": "edge3",
+            "event_id": "ev-old",
+            "matched_signal": "ioc",
+            "reported_at": "2026-06-18T00:00:00Z",
+        }]
+
+
+class TestSearchThreatHistory(unittest.TestCase):
+    def test_search_by_ioc(self):
+        import asyncio
+        store = HistoryFakeStore()
+        tool = SearchThreatHistory(deps=store)
+        result = asyncio.run(tool.execute({"query_type": "ioc", "value": "8.8.8.8"}))
+        self.assertEqual(len(result["matches"]), 1)
+        self.assertEqual(result["matches"][0]["edge_id"], "edge3")
+        self.assertEqual(len(store.calls), 1)
+        self.assertEqual(store.calls[-1], {
+            "query_type": "ioc",
+            "value": "8.8.8.8",
+            "time_window_hours": None,
+            "edge_ids": None,
+        })
+
+    def test_returns_query_echo(self):
+        import asyncio
+        store = HistoryFakeStore()
+        tool = SearchThreatHistory(deps=store)
+        result = asyncio.run(tool.execute({"query_type": "ioc", "value": "8.8.8.8"}))
+        self.assertEqual(result["query_type"], "ioc")
+        self.assertEqual(result["value"], "8.8.8.8")
+
+    def test_rejects_bad_query_type(self):
+        import asyncio
+        store = HistoryFakeStore()
+        tool = SearchThreatHistory(deps=store)
+        with self.assertRaises(ToolError):
+            asyncio.run(tool.execute({"query_type": "invalid", "value": "x"}))
+        self.assertEqual(len(store.calls), 0)
+
+    def test_rejects_blank_query_type(self):
+        import asyncio
+        store = HistoryFakeStore()
+        tool = SearchThreatHistory(deps=store)
+        for raw in ("", "   "):
+            with self.subTest(query_type=raw):
+                with self.assertRaises(ToolError):
+                    asyncio.run(tool.execute({"query_type": raw, "value": "x"}))
+        self.assertEqual(len(store.calls), 0)
+
+    def test_rejects_blank_value(self):
+        import asyncio
+        store = HistoryFakeStore()
+        tool = SearchThreatHistory(deps=store)
+        for raw in ("", "   "):
+            with self.subTest(value=raw):
+                with self.assertRaises(ToolError):
+                    asyncio.run(tool.execute({"query_type": "ioc", "value": raw}))
+        self.assertEqual(len(store.calls), 0)
+
+    def test_forwards_optional_filters(self):
+        import asyncio
+        store = HistoryFakeStore()
+        tool = SearchThreatHistory(deps=store)
+        result = asyncio.run(tool.execute({
+            "query_type": "label",
+            "value": "Tinba",
+            "time_window_hours": 24,
+            "edge_ids": ["edge3"],
+        }))
+        self.assertEqual(len(store.calls), 1)
+        self.assertEqual(store.calls[-1], {
+            "query_type": "label",
+            "value": "Tinba",
+            "time_window_hours": 24,
+            "edge_ids": ["edge3"],
+        })
+        self.assertEqual(result["matches"], [{
+            "case_id": "case-old", "edge_id": "edge3", "event_id": "ev-old",
+            "matched_signal": "ioc", "reported_at": "2026-06-18T00:00:00Z",
+        }])
+
+    def test_rejects_non_positive_time_window(self):
+        import asyncio
+        store = HistoryFakeStore()
+        tool = SearchThreatHistory(deps=store)
+        for wh in (0, -1):
+            with self.subTest(time_window_hours=wh):
+                with self.assertRaises(ToolError):
+                    asyncio.run(tool.execute({
+                        "query_type": "ioc", "value": "8.8.8.8", "time_window_hours": wh,
+                    }))
+        self.assertEqual(len(store.calls), 0)
+
+    def test_to_openai_schema(self):
+        schema = SearchThreatHistory(deps=None).to_openai_schema()
+        self.assertEqual(schema["type"], "function")
+        self.assertEqual(schema["function"]["name"], "search_threat_history")
+        self.assertIn("query_type", schema["function"]["parameters"]["properties"])
 
 
 if __name__ == "__main__":
