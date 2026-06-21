@@ -24,7 +24,7 @@ def validate_review_runtime_name(runtime_name: str) -> str:
     if normalized not in SUPPORTED_REVIEW_RUNTIMES:
         supported = ", ".join(sorted(SUPPORTED_REVIEW_RUNTIMES))
         raise ValueError(
-            f"Unsupported CENTRAL_AGENT_REVIEW_RUNTIME: {normalized!r}. "
+            f"Unsupported review runtime override: {normalized!r}. "
             f"Supported values: {supported}."
         )
     return normalized

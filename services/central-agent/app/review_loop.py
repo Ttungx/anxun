@@ -13,12 +13,6 @@ from .storage import ReportStore
 LOW_SIGNAL_LABELS = {"unknown", "other", "uncertain", "unclassified"}
 TRACK_ENTITY_CONFIDENCE_THRESHOLD = 0.9
 
-# Imports deferred to avoid a circular import (runner -> ... -> review_loop is
-# not a cycle, but agent.runner imports from agent.* only; keeping this lazy
-# lets ReviewLoop accept a runner without importing it at module load).
-_AGENT_RESULT_TYPE = "AgentResult"
-
-
 def build_correction_record(
     case: dict[str, Any],
     primary_event: dict[str, Any],

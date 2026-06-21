@@ -699,6 +699,21 @@ class CentralAgentApiTests(unittest.TestCase):
 
         asyncio.run(run_test())
 
+    def test_review_case_rejects_removed_runtime_override_without_env_wording(self):
+        async def run_test():
+            with self.assertRaises(self.main.HTTPException) as ctx:
+                await self.main.review_case("case-001", runtime="langgraph")
+
+            self.assertEqual(ctx.exception.status_code, 400)
+            self.assertEqual(ctx.exception.detail.get("error_code"), "REVIEW_RUNTIME_UNSUPPORTED")
+            message = ctx.exception.detail.get("message", "")
+            self.assertIn("review runtime override", message)
+            self.assertNotIn("CENTRAL_AGENT_REVIEW_RUNTIME", message)
+
+        import asyncio
+
+        asyncio.run(run_test())
+
     def test_review_case_request_more_context_preserves_edge_action_timeline_contract(self):
         async def run_test():
             def request_more_context_payload(event_id: str) -> dict:
