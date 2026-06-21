@@ -329,13 +329,14 @@ class ContractGovernanceTests(unittest.TestCase):
 
     def test_docs_only_claim_action_dispatch_when_runtime_supports_it(self):
         edge_client_text = (CENTRAL_APP_DIR / "edge_client.py").read_text(encoding="utf-8")
-        review_loop_text = (CENTRAL_APP_DIR / "review_loop.py").read_text(encoding="utf-8")
+        main_text = (CENTRAL_APP_DIR / "main.py").read_text(encoding="utf-8")
         api_text = (DOCS_DIR / "references" / "api_specs.md").read_text(encoding="utf-8")
 
         self.assertIn("dispatch_action", edge_client_text)
-        self.assertIn("edge_action_dispatched", review_loop_text)
-        self.assertIn("increase_observation", review_loop_text)
-        self.assertIn("track_entity", review_loop_text)
+        self.assertIn("review_case_with_runner", main_text)
+        self.assertIn("edge_action_dispatched", main_text)
+        self.assertIn("increase_observation", main_text)
+        self.assertIn("track_entity", main_text)
         self.assertIn("POST /api/v1/actions", api_text)
         self.assertIn("由 review / investigation loop 按需触发", api_text)
 

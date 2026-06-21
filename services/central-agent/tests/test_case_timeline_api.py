@@ -3,7 +3,7 @@
 Covers:
 * ``GET /api/v1/cases/{case_id}/timeline`` with role / since / limit filters.
 * ``CaseDetailResponse`` now surfaces ``runtime`` and ``decision_trace``.
-* Existing ``timeline`` shape still carries the legacy payload fields so that
+* Existing ``timeline`` shape still carries the review payload fields so that
   the cockpit and the review contract keep working together.
 """
 
@@ -128,21 +128,21 @@ class CaseTimelineApiTests(unittest.IsolatedAsyncioTestCase):
         by_type = {entry["entry_type"]: entry for entry in detail.timeline}
         self.assertEqual(by_type["event_ingested"]["agent_role"], "edge")
         self.assertEqual(by_type["case_reviewed"]["agent_role"], "review")
-        self.assertEqual(by_type["case_reviewed"]["runtime"], "legacy")
+        self.assertEqual(by_type["case_reviewed"]["runtime"], "runner")
         # event_ingested happens before the review pipeline runs, so runtime is None.
         self.assertIsNone(by_type["event_ingested"]["runtime"])
 
     async def test_case_detail_exposes_runtime_and_decision_trace(self) -> None:
         case_id = await self._create_and_review_case()
         detail = await self.main.get_case(case_id)
-        self.assertEqual(detail.runtime, "legacy")
+        self.assertEqual(detail.runtime, "runner")
         self.assertTrue(detail.decision_trace, "decision_trace must not be empty")
         trace_types = [entry["entry_type"] for entry in detail.decision_trace]
         self.assertIn("event_ingested", trace_types)
         self.assertIn("case_reviewed", trace_types)
         review_trace = next(e for e in detail.decision_trace if e["entry_type"] == "case_reviewed")
         self.assertEqual(review_trace["agent_role"], "review")
-        self.assertEqual(review_trace["runtime"], "legacy")
+        self.assertEqual(review_trace["runtime"], "runner")
 
     async def test_get_case_timeline_endpoint_returns_all_entries_by_default(self) -> None:
         case_id = await self._create_and_review_case()

@@ -79,8 +79,8 @@ def build_event_payload(edge_id: str, event_id: str, *, edge_label: str = "Botne
 
 def _adjudication_result(final_label, confidence, reason, *, model="mock-case-model", extra_trace=None):
     """Build an AgentResult that looks like the Runner produced a resolve_case
-    tool call with the given verdict. The ReviewLoop's _extract_adjudication
-    reads final_label/confidence/reason from that trace entry."""
+    tool call with the given verdict. The review adapter reads
+    final_label/confidence/reason from that trace entry."""
     from app.llm_client import ChatResult  # noqa: F401  (kept for parity with chat-mock tests)
     from app.agent.result import AgentResult
 
@@ -398,8 +398,6 @@ class CentralAgentApiTests(unittest.TestCase):
             runner_mock = MagicMock()
 
             async def runner_side_effect(intent, payload, *, case_id):
-                from app.review_loop import build_correction_record
-
                 case = payload["case"]
                 primary_event = self.main.store.list_case_events(case_id, limit=1)[0]
                 analysis = {
@@ -408,7 +406,7 @@ class CentralAgentApiTests(unittest.TestCase):
                     "reason": "Runner already recorded the correction.",
                     "model": "mock-case-model",
                 }
-                record = build_correction_record(case, primary_event, analysis)
+                record = self.main._build_correction_record(case, primary_event, analysis)
                 self.main.store.insert_correction(record)
                 return _adjudication_result(
                     "C2",

@@ -4,7 +4,7 @@ Locks three things:
 
 1. The Python source of truth at ``services/central-agent/app/collaboration.py``
    stays consistent with the strings the live code already writes into
-   ``case_timeline``, ``ReviewLoop`` actions, and review decisions.
+   ``case_timeline``, Runner-backed review actions, and review decisions.
 2. The TypeScript mirror at ``services/console/frontend/src/lib/collaboration.ts``
    declares the exact same value sets, so the frontend cockpit cannot drift.
 3. Reserved entry types / action types added for upcoming stages stay
@@ -24,7 +24,6 @@ PY_MODULE_PATH = ROOT / "services" / "central-agent" / "app" / "collaboration.py
 TS_MODULE_PATH = ROOT / "services" / "console" / "frontend" / "src" / "lib" / "collaboration.ts"
 
 CENTRAL_AGENT_SOURCES = [
-    ROOT / "services" / "central-agent" / "app" / "review_loop.py",
     ROOT / "services" / "central-agent" / "app" / "storage.py",
     ROOT / "services" / "central-agent" / "app" / "workflows" / "review_nodes.py",
     ROOT / "services" / "central-agent" / "app" / "main.py",
@@ -102,25 +101,25 @@ def test_live_timeline_entry_types_match_emitted_literals():
 
 def test_live_action_types_match_emitted_literals():
     module = _load_collaboration_module()
-    review_loop = _read_text(ROOT / "services" / "central-agent" / "app" / "review_loop.py")
+    sources = "\n".join(_read_text(p) for p in CENTRAL_AGENT_SOURCES if p.exists())
     missing = [
         value
         for value in module.LIVE_ACTION_TYPES
-        if f'"{value}"' not in review_loop and f"'{value}'" not in review_loop
+        if f'"{value}"' not in sources and f"'{value}'" not in sources
     ]
     assert not missing, (
-        "These declared LIVE_ACTION_TYPES are not dispatched by review_loop.py: "
+        "These declared LIVE_ACTION_TYPES are not dispatched by central-agent code: "
         f"{sorted(missing)}"
     )
 
 
-def test_live_review_decisions_match_review_loop():
+def test_live_review_decisions_match_review_adapter():
     module = _load_collaboration_module()
-    review_loop = _read_text(ROOT / "services" / "central-agent" / "app" / "review_loop.py")
+    sources = "\n".join(_read_text(p) for p in CENTRAL_AGENT_SOURCES if p.exists())
     for value in module.LIVE_REVIEW_DECISIONS:
         assert (
-            f'"{value}"' in review_loop or f"'{value}'" in review_loop
-        ), f"Review decision {value!r} not referenced in review_loop.py"
+            f'"{value}"' in sources or f"'{value}'" in sources
+        ), f"Review decision {value!r} not referenced in central-agent code"
 
 
 def test_reserved_entry_types_are_declared_for_upcoming_stages():

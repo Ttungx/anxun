@@ -114,7 +114,7 @@ class CaseActionsApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(action.action_type, "increase_observation")
         self.assertEqual(action.status, "sent")
         self.assertEqual(action.edge_id, "edge1")
-        self.assertEqual(action.runtime, "legacy")
+        self.assertEqual(action.runtime, "runner")
         self.assertEqual(action.event_id, "event-action-001")
         self.assertIsNotNone(action.response)
 

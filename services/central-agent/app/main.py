@@ -52,11 +52,6 @@ from .models import (
     ReportStoredResponse,
     utc_now_iso,
 )
-from .review_runtime import (
-    build_legacy_runtime,
-    resolve_review_runtime_name,
-    validate_review_runtime_name,
-)
 from .storage import ReportStore
 
 
@@ -136,6 +131,9 @@ store = ReportStore(os.getenv("CENTRAL_AGENT_DB_PATH", "/app/data/central-agent.
 llm_client = ExternalLLMClient()
 edge_client = EdgeClient()
 _chat_history: list[dict[str, str]] = []
+LOW_SIGNAL_LABELS = {"unknown", "other", "uncertain", "unclassified"}
+TRACK_ENTITY_CONFIDENCE_THRESHOLD = 0.9
+REVIEW_RUNTIME_NAME = "runner"
 
 
 def _build_tool_registry() -> ToolRegistry:
@@ -209,23 +207,15 @@ def get_runner() -> CentralAgentRunner:
         deps=agent_deps,
     )
 
-def get_review_runtime(runtime_override: str | None = None):
-    # The runtime-switch layer is now legacy-only (LangGraph removed in Task 17).
-    # The injected CentralAgentRunner drives Branch C adjudication; the ReviewLoop
-    # retains the deterministic Branch A short-circuit and the resolve/correction/
-    # timeline bookkeeping.
+def validate_review_runtime_override(runtime_override: str | None) -> None:
     if isinstance(runtime_override, str) and runtime_override.strip():
-        validate_review_runtime_name(runtime_override)
-    return build_legacy_runtime(
-        store=store,
-        llm_client=llm_client,
-        edge_client=edge_client,
-        runner=get_runner(),
-    )
+        raise ValueError(
+            "Unsupported review runtime override: "
+            f"{runtime_override.strip().lower()!r}. /review now uses CentralAgentRunner only."
+        )
 
 
 async def startup_event() -> None:
-    validate_review_runtime_name(resolve_review_runtime_name())
     store.initialize()
     logger.info("central-agent store initialized")
 
@@ -501,7 +491,7 @@ async def review_case(
 ) -> CaseReviewResponse:
     runtime_override = runtime if isinstance(runtime, str) and runtime.strip() else None
     try:
-        runtime_impl = get_review_runtime(runtime_override=runtime_override)
+        validate_review_runtime_override(runtime_override)
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
@@ -510,8 +500,158 @@ async def review_case(
                 "message": str(exc),
             },
         ) from exc
-    result = await runtime_impl.review_case(case_id)
+    result = await review_case_with_runner(case_id)
     return CaseReviewResponse(**result)
+
+
+async def review_case_with_runner(case_id: str) -> dict[str, Any]:
+    case = store.get_case(case_id)
+    if not case:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error_code": "CASE_NOT_FOUND",
+                "message": f"Case `{case_id}` does not exist.",
+            },
+        )
+
+    events = store.list_case_events(case_id)
+    if not events:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error_code": "CASE_EVENTS_NOT_FOUND",
+                "message": f"Case `{case_id}` has no events to review.",
+            },
+        )
+
+    correlation = store.build_correlation_summary(case_id)
+    primary_event = events[0]
+    event_payload = primary_event.get("event", {})
+    edge_assessment = event_payload.get("edge_assessment", {})
+    retrieval_handle = event_payload.get("retrieval_handle", {})
+
+    edge_label = str(edge_assessment.get("edge_label", "Unknown"))
+    available_levels = _normalize_levels(retrieval_handle.get("available_levels", []))
+    evidence_id = retrieval_handle.get("evidence_id")
+    retrieval_ready = (
+        isinstance(evidence_id, str)
+        and bool(evidence_id.strip())
+        and bool(available_levels)
+    )
+    context_already_pending = False
+    if retrieval_ready:
+        context_already_pending = _context_request_is_pending(
+            case_id=case_id,
+            event_id=primary_event["event_id"],
+            evidence_id=evidence_id.strip(),
+        )
+
+    if (
+        retrieval_ready
+        and not context_already_pending
+        and _should_request_context(edge_label=edge_label, event_payload=event_payload)
+    ):
+        context = await _request_more_context(
+            case_id=case_id,
+            primary_event=primary_event,
+            evidence_id=evidence_id.strip(),
+            available_levels=available_levels,
+            reason="edge_signal_low",
+        )
+        await _dispatch_edge_action(
+            case_id=case_id,
+            primary_event=primary_event,
+            action_type="increase_observation",
+            payload={},
+        )
+        return {
+            "case_id": case_id,
+            "decision": "request_more_context",
+            "context": context,
+        }
+
+    analysis = await _adjudicate_with_runner(
+        case_id=case_id,
+        case=case,
+        events=events,
+        correlation=correlation,
+        edge_label=edge_label,
+        edge_confidence=edge_assessment.get("edge_confidence"),
+    )
+
+    store.resolve_case(
+        case_id,
+        final_label=analysis["final_label"],
+        final_confidence=analysis["confidence"],
+        resolution_reason=analysis["reason"],
+    )
+    decision = "confirm" if analysis["final_label"] == edge_label else "correct"
+    review_context = _build_review_context(correlation)
+    _append_review_timeline(
+        case_id=case_id,
+        entry_type="case_reviewed",
+        payload={
+            "decision": decision,
+            "final_label": analysis["final_label"],
+            "final_confidence": analysis["confidence"],
+            "resolution_reason": analysis["reason"],
+            **review_context,
+        },
+        agent_role="review",
+    )
+
+    if decision == "correct" and not _runner_recorded_correction(analysis):
+        store.insert_correction(_build_correction_record(case, primary_event, analysis))
+
+    tracking_entity = _tracking_entity(primary_event)
+    if (
+        analysis["confidence"] >= TRACK_ENTITY_CONFIDENCE_THRESHOLD
+        and tracking_entity
+        and bool(retrieval_handle.get("supports_followup_tracking"))
+    ):
+        await _dispatch_edge_action(
+            case_id=case_id,
+            primary_event=primary_event,
+            action_type="track_entity",
+            payload={"entity": tracking_entity},
+        )
+
+    return {
+        "case_id": case_id,
+        "decision": decision,
+        "final_label": analysis["final_label"],
+        "final_confidence": analysis["confidence"],
+        "reason": analysis["reason"],
+        "context": review_context,
+    }
+
+
+def _build_correction_record(
+    case: dict[str, Any],
+    primary_event: dict[str, Any],
+    analysis: dict[str, Any],
+) -> dict[str, Any]:
+    event_payload = primary_event.get("event", {})
+    edge_assessment = event_payload.get("edge_assessment", {})
+    identity = event_payload.get("identity", {})
+    return {
+        "record_id": str(uuid4()),
+        "case_id": case["case_id"],
+        "event_id": primary_event["event_id"],
+        "edge_id": primary_event["edge_id"],
+        "flow_id": primary_event.get("flow_id") or identity.get("flow_id") or "unknown-flow",
+        "edge_label": edge_assessment.get("edge_label", "Unknown"),
+        "edge_confidence": edge_assessment.get("edge_confidence"),
+        "central_label": analysis["final_label"],
+        "central_confidence": analysis["confidence"],
+        "correction_reason": analysis["reason"],
+        "initial_evidence_summary": event_payload.get("lightweight_evidence", {}),
+        "retrieved_context_summary": analysis.get("retrieved_context_summary", {}),
+        "model_versions": analysis.get("model_versions", {}),
+        "review_status": "confirmed",
+        "created_at": utc_now_iso(),
+    }
 
 
 @app.get("/api/v1/corrections", response_model=CorrectionListResponse)
@@ -920,6 +1060,393 @@ def _latest_review_entry(timeline: list[dict[str, Any]]) -> dict[str, Any]:
         if entry_type == "context_requested" and isinstance(payload, dict):
             return {"decision": "request_more_context", **payload}
     return {}
+
+
+async def _adjudicate_with_runner(
+    *,
+    case_id: str,
+    case: dict[str, Any],
+    events: list[dict[str, Any]],
+    correlation: dict[str, Any],
+    edge_label: str,
+    edge_confidence: Any,
+) -> dict[str, Any]:
+    payload = {
+        "case_id": case_id,
+        "case": case,
+        "events": [event.get("event", {}) for event in events],
+        "correlation": correlation,
+    }
+    result = await get_runner().run("adjudicate", payload, case_id=case_id)
+    return _extract_adjudication(
+        result=result,
+        edge_label=edge_label,
+        edge_confidence=edge_confidence,
+        correlation=correlation,
+    )
+
+
+def _extract_adjudication(
+    *,
+    result: Any,
+    edge_label: str,
+    edge_confidence: Any,
+    correlation: dict[str, Any],
+) -> dict[str, Any]:
+    raw_label: Any = None
+    raw_confidence: Any = None
+    raw_reason: Any = None
+    trace = getattr(result, "reasoning_trace", []) or []
+    for entry in trace:
+        if not isinstance(entry, dict) or entry.get("tool") != "resolve_case":
+            continue
+        arguments = entry.get("arguments")
+        if not isinstance(arguments, dict):
+            continue
+        raw_label = arguments.get("final_label", raw_label)
+        raw_confidence = arguments.get("confidence", raw_confidence)
+        raw_reason = arguments.get("reason", raw_reason)
+
+    if raw_label is None or raw_reason is None:
+        parsed = _parse_adjudication_content(getattr(result, "reason", "") or "")
+        if isinstance(parsed, dict):
+            raw_label = raw_label or parsed.get("final_label")
+            raw_confidence = (
+                raw_confidence if raw_confidence is not None else parsed.get("confidence")
+            )
+            raw_reason = raw_reason or parsed.get("reason")
+
+    llm_result = {
+        "analysis": {
+            "final_label": raw_label if isinstance(raw_label, str) else "",
+            "confidence": (
+                raw_confidence if isinstance(raw_confidence, (int, float)) else edge_confidence
+            ),
+            "reason": raw_reason if isinstance(raw_reason, str) else "",
+        },
+        "model": getattr(result, "model", None),
+    }
+    analysis = _normalize_case_analysis(
+        llm_result=llm_result,
+        edge_label=edge_label,
+        edge_confidence=edge_confidence,
+        correlation=correlation,
+    )
+    analysis["reasoning_trace"] = trace
+    return analysis
+
+
+def _parse_adjudication_content(content: str) -> dict[str, Any] | None:
+    import json
+
+    stripped = ExternalLLMClient._strip_json_fence(content)
+    try:
+        parsed = json.loads(stripped)
+    except (json.JSONDecodeError, ValueError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _runner_recorded_correction(analysis: dict[str, Any]) -> bool:
+    trace = analysis.get("reasoning_trace")
+    if not isinstance(trace, list):
+        return False
+    for entry in trace:
+        if not isinstance(entry, dict) or entry.get("tool") != "record_correction":
+            continue
+        finding = entry.get("finding")
+        if isinstance(finding, dict) and "error" not in finding:
+            return True
+    return False
+
+
+def _build_review_context(correlation: dict[str, Any]) -> dict[str, Any]:
+    edge_ids = sorted(
+        str(edge_id) for edge_id in correlation.get("edge_ids", []) if str(edge_id).strip()
+    )
+    signal_rows = correlation.get("cross_edge_signals", []) or []
+    highlights = [
+        {
+            "signal_type": item["signal_type"],
+            "signal_value": item["signal_value"],
+            "edge_ids": item["edge_ids"],
+        }
+        for item in signal_rows[:3]
+        if isinstance(item, dict)
+    ]
+    review_scope = "cross_edge" if len(edge_ids) >= 2 or bool(highlights) else "single_edge"
+    return {
+        "review_scope": review_scope,
+        "correlated_edge_ids": edge_ids,
+        "signal_count": int(correlation.get("cross_edge_signal_count", 0)),
+        "top_signals": highlights,
+    }
+
+
+async def _request_more_context(
+    *,
+    case_id: str,
+    primary_event: dict[str, Any],
+    evidence_id: str,
+    available_levels: list[str],
+    reason: str,
+) -> dict[str, Any]:
+    level = available_levels[0]
+    context = await edge_client.request_context(
+        edge_id=primary_event["edge_id"],
+        event_id=primary_event["event_id"],
+        evidence_id=evidence_id,
+        level=level,
+    )
+    _append_review_timeline(
+        case_id=case_id,
+        entry_type="context_requested",
+        payload={
+            "reason": reason,
+            "edge_id": primary_event["edge_id"],
+            "event_id": primary_event["event_id"],
+            "evidence_id": evidence_id,
+            "level": level,
+            "response": context,
+        },
+        agent_role="review",
+    )
+    return context
+
+
+async def _dispatch_edge_action(
+    *,
+    case_id: str,
+    primary_event: dict[str, Any],
+    action_type: str,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    response = await edge_client.dispatch_action(
+        edge_id=primary_event["edge_id"],
+        action_type=action_type,
+        case_id=case_id,
+        event_id=primary_event["event_id"],
+        payload=payload,
+    )
+    _append_review_timeline(
+        case_id=case_id,
+        entry_type="edge_action_dispatched",
+        payload={
+            "action_type": action_type,
+            "edge_id": primary_event["edge_id"],
+            "event_id": primary_event["event_id"],
+            "response": response,
+        },
+        agent_role="action",
+    )
+    _record_action_dispatch(
+        case_id=case_id,
+        primary_event=primary_event,
+        action_type=action_type,
+        payload=payload,
+        response=response,
+    )
+    return response
+
+
+def _append_review_timeline(
+    *,
+    case_id: str,
+    entry_type: str,
+    payload: dict[str, Any],
+    agent_role: str,
+) -> None:
+    append = store.append_timeline_entry
+    try:
+        append(
+            case_id,
+            entry_type,
+            payload,
+            agent_role=agent_role,
+            runtime=REVIEW_RUNTIME_NAME,
+        )
+    except TypeError:
+        append(case_id, entry_type, payload)
+
+
+def _record_action_dispatch(
+    *,
+    case_id: str,
+    primary_event: dict[str, Any],
+    action_type: str,
+    payload: dict[str, Any],
+    response: dict[str, Any],
+) -> None:
+    recorder = getattr(store, "record_action_dispatch", None)
+    if not callable(recorder):
+        return
+    try:
+        recorder(
+            case_id=case_id,
+            edge_id=primary_event.get("edge_id", ""),
+            event_id=primary_event.get("event_id"),
+            action_type=action_type,
+            payload=payload or {},
+            response=response,
+            runtime=REVIEW_RUNTIME_NAME,
+        )
+    except Exception:
+        logger.debug("case action dispatch recording failed", exc_info=True)
+
+
+def _should_request_context(
+    *,
+    edge_label: str,
+    event_payload: dict[str, Any],
+) -> bool:
+    if edge_label.strip().lower() in LOW_SIGNAL_LABELS:
+        return True
+    lightweight = event_payload.get("lightweight_evidence", {})
+    return _is_evidence_thin(lightweight)
+
+
+def _context_request_is_pending(
+    *,
+    case_id: str,
+    event_id: str,
+    evidence_id: str,
+) -> bool:
+    store_check = getattr(store, "has_pending_context_request", None)
+    if callable(store_check):
+        try:
+            return bool(
+                store_check(
+                    case_id,
+                    event_id=event_id,
+                    evidence_id=evidence_id,
+                )
+            )
+        except Exception:
+            return False
+
+    timeline_provider = getattr(store, "list_case_timeline", None)
+    if not callable(timeline_provider):
+        return False
+
+    try:
+        timeline = timeline_provider(case_id, limit=200)
+    except TypeError:
+        timeline = timeline_provider(case_id)
+    except Exception:
+        return False
+    if not isinstance(timeline, list):
+        return False
+
+    latest_matching_request_index: int | None = None
+    for index, entry in enumerate(timeline):
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("entry_type") != "context_requested":
+            continue
+        payload = entry.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        if payload.get("event_id") == event_id and payload.get("evidence_id") == evidence_id:
+            latest_matching_request_index = index
+
+    if latest_matching_request_index is None:
+        return False
+
+    for entry in timeline[latest_matching_request_index + 1 :]:
+        if not isinstance(entry, dict):
+            continue
+        entry_type = entry.get("entry_type")
+        if entry_type in {"event_ingested", "context_received", "context_attached"}:
+            return False
+    return True
+
+
+def _is_evidence_thin(lightweight_evidence: Any) -> bool:
+    if not isinstance(lightweight_evidence, dict):
+        return True
+    if not lightweight_evidence:
+        return True
+    signal_count = 0
+    for value in lightweight_evidence.values():
+        if isinstance(value, (list, tuple, set)):
+            signal_count += len(value)
+        elif isinstance(value, dict):
+            signal_count += len(value)
+        elif value not in (None, "", False):
+            signal_count += 1
+    return signal_count < 2
+
+
+def _tracking_entity(primary_event: dict[str, Any]) -> str | None:
+    flow_summary = primary_event.get("event", {}).get("flow_summary", {})
+    if not isinstance(flow_summary, dict):
+        return None
+    for key in ("dst_ip", "src_ip", "dst_host", "src_host"):
+        value = flow_summary.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
+def _normalize_levels(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    levels: list[str] = []
+    for item in value:
+        if isinstance(item, str) and item.strip():
+            levels.append(item.strip())
+    return levels
+
+
+def _normalize_case_analysis(
+    *,
+    llm_result: dict[str, Any],
+    edge_label: str,
+    edge_confidence: Any,
+    correlation: dict[str, Any],
+) -> dict[str, Any]:
+    analysis = llm_result.get("analysis", {})
+    if not isinstance(analysis, dict):
+        analysis = {}
+
+    confidence = analysis.get("confidence", edge_confidence)
+    if isinstance(confidence, int):
+        confidence = float(confidence)
+    if not isinstance(confidence, float):
+        confidence = 0.0
+    confidence = max(0.0, min(1.0, confidence))
+
+    final_label = analysis.get("final_label")
+    if not isinstance(final_label, str) or not final_label.strip():
+        final_label = edge_label
+    else:
+        final_label = final_label.strip()
+
+    reason = analysis.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        reason = str(analysis.get("summary", "")).strip() or "Case reviewed with available evidence."
+
+    normalized = {
+        "final_label": final_label,
+        "confidence": confidence,
+        "reason": reason,
+        "retrieved_context_summary": analysis.get("retrieved_context_summary", {}),
+        "model_versions": analysis.get("model_versions", {}),
+        "requires_more_context": bool(analysis.get("requires_more_context", False)),
+    }
+    if not isinstance(normalized["retrieved_context_summary"], dict):
+        normalized["retrieved_context_summary"] = {}
+    if not normalized["retrieved_context_summary"] and correlation:
+        normalized["retrieved_context_summary"] = correlation
+    if not isinstance(normalized["model_versions"], dict):
+        normalized["model_versions"] = {}
+    model = llm_result.get("model")
+    if isinstance(model, str) and model.strip():
+        normalized["model_versions"] = {
+            **normalized["model_versions"],
+            "central": model.strip(),
+        }
+    return normalized
 
 
 def _latest_context_summary(timeline: list[dict[str, Any]], *, event_id: str) -> dict[str, Any]:

@@ -74,7 +74,7 @@ class ObservabilityApiTests(unittest.IsolatedAsyncioTestCase):
             },
             created_at="2026-05-01T08:00:03Z",
             agent_role="review",
-            runtime="legacy",
+            runtime="runner",
         )
         self.main.store.resolve_case(
             created.case_id,
@@ -88,7 +88,7 @@ class ObservabilityApiTests(unittest.IsolatedAsyncioTestCase):
             event_id="event-observe-001",
             action_type="track_entity",
             payload={"entity": {"host_id": "asset-17"}},
-            runtime="legacy",
+            runtime="runner",
         )
         return created.case_id
 
@@ -144,7 +144,7 @@ class ObservabilityApiTests(unittest.IsolatedAsyncioTestCase):
             },
             created_at="2026-05-01T08:00:07Z",
             agent_role="review",
-            runtime="legacy",
+            runtime="runner",
         )
 
         with TestClient(self.main.app) as client:

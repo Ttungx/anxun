@@ -5,8 +5,8 @@ Covers:
 * ``EdgeClient.dispatch_action`` validation and error paths.
 * ``EdgeClient._validate_edge_id`` safe-identifier enforcement.
 * ``EdgeClient._normalize_base_url`` edge URL map parsing.
-* ``ReviewLoop`` action dispatch records timeline and storage entries.
-* ``ReviewLoop`` context request flow when evidence is thin.
+* Runner-backed review action dispatch records timeline and storage entries.
+* Runner-backed review context request flow when evidence is thin.
 """
 
 from __future__ import annotations
@@ -144,7 +144,7 @@ class TestEdgeClientEdgeUrlMap:
         assert result is None
 
 
-# ── ReviewLoop action dispatch tests ───────────────────────────────────
+# ── Runner-backed review action dispatch tests ─────────────────────────
 
 
 def _store_for_case(case_id="case-loop-001", edge_id="edge-a"):
@@ -213,38 +213,67 @@ def _store_for_case(case_id="case-loop-001", edge_id="edge-a"):
     return store
 
 
-class TestReviewLoopActionDispatch(unittest.IsolatedAsyncioTestCase):
+class TestReviewActionDispatch(unittest.IsolatedAsyncioTestCase):
+    def _agent_result(self, *, final_label: str, confidence: float, reason: str):
+        from app.agent.result import AgentResult
+
+        return AgentResult(
+            intent="adjudicate",
+            decision=None,
+            final_label=None,
+            confidence=None,
+            reason=reason,
+            reasoning_trace=[
+                {
+                    "tool": "resolve_case",
+                    "arguments": {
+                        "final_label": final_label,
+                        "confidence": confidence,
+                        "reason": reason,
+                    },
+                    "finding": {},
+                }
+            ],
+            model="mock-model",
+        )
+
+    async def _run_review(self, *, store, edge_client, runner):
+        import app.main as main
+
+        original_store, original_edge_client, original_get_runner = (
+            main.store,
+            main.edge_client,
+            main.get_runner,
+        )
+        main.store = store
+        main.edge_client = edge_client
+        main.get_runner = lambda: runner
+        try:
+            return await main.review_case_with_runner("case-loop-001")
+        finally:
+            main.store = original_store
+            main.edge_client = original_edge_client
+            main.get_runner = original_get_runner
+
     async def test_high_confidence_review_dispatches_track_entity_action(self):
-        from app.review_loop import ReviewLoop
         from app.edge_client import EdgeClient
 
         store = _store_for_case()
-        llm_client = MagicMock()
         edge_client = MagicMock(spec=EdgeClient)
-        llm_client.analyze = AsyncMock(
-            return_value={
-                "provider_response_id": "resp-loop",
-                "model": "mock-model",
-                "analysis": {
-                    "final_label": "C2",
-                    "confidence": 0.95,
-                    "reason": "high confidence beaconing",
-                },
-            }
-        )
         edge_client.request_context = AsyncMock(return_value={"status": "ok"})
         edge_client.dispatch_action = AsyncMock(
             return_value={"status": "accepted", "action_type": "track_entity"}
         )
-
-        loop = ReviewLoop(
-            store=store,
-            llm_client=llm_client,
-            edge_client=edge_client,
-            runtime_name="legacy",
+        runner = MagicMock()
+        runner.run = AsyncMock(
+            return_value=self._agent_result(
+                final_label="C2",
+                confidence=0.95,
+                reason="high confidence beaconing",
+            )
         )
 
-        result = await loop.review_case("case-loop-001")
+        result = await self._run_review(store=store, edge_client=edge_client, runner=runner)
 
         assert result["decision"] == "confirm"
         assert result["final_label"] == "C2"
@@ -259,32 +288,26 @@ class TestReviewLoopActionDispatch(unittest.IsolatedAsyncioTestCase):
         store.record_action_dispatch.assert_called()
 
     async def test_low_confidence_edge_label_requests_more_context(self):
-        from app.review_loop import ReviewLoop
         from app.edge_client import EdgeClient
 
         store = _store_for_case()
         store.list_case_events.return_value[0]["event"]["edge_assessment"]["edge_label"] = "Unknown"
         store.list_case_events.return_value[0]["event"]["edge_assessment"]["edge_confidence"] = 0.3
 
-        llm_client = MagicMock()
         edge_client = MagicMock(spec=EdgeClient)
         edge_client.request_context = AsyncMock(return_value={"extra": "context"})
         edge_client.dispatch_action = AsyncMock(
             return_value={"status": "accepted", "action_type": "increase_observation"}
         )
+        runner = MagicMock()
+        runner.run = AsyncMock()
 
-        loop = ReviewLoop(
-            store=store,
-            llm_client=llm_client,
-            edge_client=edge_client,
-            runtime_name="legacy",
-        )
-
-        result = await loop.review_case("case-loop-001")
+        result = await self._run_review(store=store, edge_client=edge_client, runner=runner)
 
         assert result["decision"] == "request_more_context"
         edge_client.request_context.assert_called_once()
         edge_client.dispatch_action.assert_called_once()
+        runner.run.assert_not_called()
 
         timeline_calls = [
             call.args[1]
@@ -294,83 +317,55 @@ class TestReviewLoopActionDispatch(unittest.IsolatedAsyncioTestCase):
         assert "edge_action_dispatched" in timeline_calls
 
     async def test_pending_context_request_skips_duplicate_request(self):
-        from app.review_loop import ReviewLoop
         from app.edge_client import EdgeClient
 
         store = _store_for_case()
         store.has_pending_context_request.return_value = True
         store.list_case_events.return_value[0]["event"]["edge_assessment"]["edge_label"] = "Unknown"
 
-        llm_client = MagicMock()
-        llm_client.analyze = AsyncMock(
-            return_value={
-                "provider_response_id": "resp-loop",
-                "model": "mock-model",
-                "analysis": {
-                    "final_label": "Unknown",
-                    "confidence": 0.5,
-                    "reason": "unable to determine",
-                },
-            }
-        )
         edge_client = MagicMock(spec=EdgeClient)
         edge_client.request_context = AsyncMock(return_value={"status": "ok"})
-        edge_client.dispatch_action = AsyncMock(
-            return_value={"status": "accepted"}
+        edge_client.dispatch_action = AsyncMock(return_value={"status": "accepted"})
+        runner = MagicMock()
+        runner.run = AsyncMock(
+            return_value=self._agent_result(
+                final_label="Unknown",
+                confidence=0.5,
+                reason="unable to determine",
+            )
         )
 
-        loop = ReviewLoop(
-            store=store,
-            llm_client=llm_client,
-            edge_client=edge_client,
-            runtime_name="legacy",
-        )
-
-        await loop.review_case("case-loop-001")
+        await self._run_review(store=store, edge_client=edge_client, runner=runner)
 
         edge_client.request_context.assert_not_called()
         store.resolve_case.assert_called_once()
 
-    async def test_runtime_name_propagated_to_timeline_and_storage(self):
-        from app.review_loop import ReviewLoop
+    async def test_runner_runtime_name_propagated_to_timeline_and_storage(self):
         from app.edge_client import EdgeClient
 
         store = _store_for_case()
-        llm_client = MagicMock()
         edge_client = MagicMock(spec=EdgeClient)
-        llm_client.analyze = AsyncMock(
-            return_value={
-                "provider_response_id": "resp-loop",
-                "model": "mock-model",
-                "analysis": {
-                    "final_label": "C2",
-                    "confidence": 0.94,
-                    "reason": "confirmed",
-                },
-            }
-        )
         edge_client.request_context = AsyncMock(return_value={"status": "ok"})
-        edge_client.dispatch_action = AsyncMock(
-            return_value={"status": "accepted"}
+        edge_client.dispatch_action = AsyncMock(return_value={"status": "accepted"})
+        runner = MagicMock()
+        runner.run = AsyncMock(
+            return_value=self._agent_result(
+                final_label="C2",
+                confidence=0.94,
+                reason="confirmed",
+            )
         )
 
-        loop = ReviewLoop(
-            store=store,
-            llm_client=llm_client,
-            edge_client=edge_client,
-            runtime_name="langgraph",
-        )
-
-        await loop.review_case("case-loop-001")
+        await self._run_review(store=store, edge_client=edge_client, runner=runner)
 
         for call in store.append_timeline_entry.call_args_list:
             kwargs = call.kwargs
             if "runtime" in kwargs:
-                assert kwargs["runtime"] == "langgraph"
+                assert kwargs["runtime"] == "runner"
 
         store.record_action_dispatch.assert_called()
         record_kwargs = store.record_action_dispatch.call_args.kwargs
-        assert record_kwargs.get("runtime") == "langgraph"
+        assert record_kwargs.get("runtime") == "runner"
 
 
 # ── EdgeClient resilience (retry / tiered timeouts / connection reuse) ───
