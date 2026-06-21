@@ -69,3 +69,47 @@ edge-agent ⇄ central-agent（仅结构化情报，禁止原始 pcap/payload �
 | **Codegraph** | 本地代码符号搜索、调用链、依赖追踪 | 优先于 Grep：符号定位用 `codegraph_search`，调用链用 `codegraph_callers`，文件全貌用 `codegraph_node`（传 `symbolsOnly:true`），跨域探索用 `codegraph_explore` |
 | **Playwright** | UI 验证、截图、网络调试 | 定位用 `browser_snapshot`，交互用 `browser_click`/`browser_type`/`browser_fill_form`，网络抓包用 `browser_network_requests`，运行 JS 用 `browser_evaluate`，截图用 `browser_take_screenshot` |
 | **GitHub** | PR/Issue/远程文件/搜索 | 文件批操用 `push_files`，搜索用 `search_code`，创建 PR 前必须全量测试绿；合并用 squash，大结果分页 |
+
+
+<!-- headroom:rtk-instructions -->
+# RTK (Rust Token Killer) - Token-Optimized Commands
+
+When running shell commands, **always prefix with `rtk`**. This reduces context
+usage by 60-90% with zero behavior change. If rtk has no filter for a command,
+it passes through unchanged — so it is always safe to use.
+
+## Key Commands
+```bash
+# Git (59-80% savings)
+rtk git status          rtk git diff            rtk git log
+
+# Files & Search (60-75% savings)
+rtk ls <path>           rtk read <file>         rtk grep <pattern>
+rtk find <pattern>      rtk diff <file>
+
+# Test (90-99% savings) — shows failures only
+rtk pytest tests/       rtk cargo test          rtk test <cmd>
+
+# Build & Lint (80-90% savings) — shows errors only
+rtk tsc                 rtk lint                rtk cargo build
+rtk prettier --check    rtk mypy                rtk ruff check
+
+# Analysis (70-90% savings)
+rtk err <cmd>           rtk log <file>          rtk json <file>
+rtk summary <cmd>       rtk deps                rtk env
+
+# GitHub (26-87% savings)
+rtk gh pr view <n>      rtk gh run list         rtk gh issue list
+
+# Infrastructure (85% savings)
+rtk docker ps           rtk kubectl get         rtk docker logs <c>
+
+# Package managers (70-90% savings)
+rtk pip list            rtk pnpm install        rtk npm run <script>
+```
+
+## Rules
+- In command chains, prefix each segment: `rtk git add . && rtk git commit -m "msg"`
+- For debugging, use raw command without rtk prefix
+- `rtk proxy <cmd>` runs command without filtering but tracks usage
+<!-- /headroom:rtk-instructions -->

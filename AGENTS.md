@@ -61,7 +61,7 @@ edge-agent ⇄ central-agent（仅结构化情报，禁止原始 pcap/payload �
 
 ## MCP 工具约定
 
-工作流中已集成 4 组 MCP 工具（Zread×3、Codegraph×4、Playwright×23、GitHub×26），按场景约定如下：
+工作流中已集成 5 组 MCP 工具（Zread×3、Codegraph×4、Playwright×23、GitHub×26），按场景约定如下：
 
 | 工具域 | 使用场景 | 约定 |
 |--------|----------|------|
@@ -69,3 +69,53 @@ edge-agent ⇄ central-agent（仅结构化情报，禁止原始 pcap/payload �
 | **Codegraph** | 本地代码符号搜索、调用链、依赖追踪 | 优先于 Grep：符号定位用 `codegraph_search`，调用链用 `codegraph_callers`，文件全貌用 `codegraph_node`（传 `symbolsOnly:true`），跨域探索用 `codegraph_explore` |
 | **Playwright** | UI 验证、截图、网络调试 | 定位用 `browser_snapshot`，交互用 `browser_click`/`browser_type`/`browser_fill_form`，网络抓包用 `browser_network_requests`，运行 JS 用 `browser_evaluate`，截图用 `browser_take_screenshot` |
 | **GitHub** | PR/Issue/远程文件/搜索 | 文件批操用 `push_files`，搜索用 `search_code`，创建 PR 前必须全量测试绿；合并用 squash，大结果分页 |
+
+
+<!-- rtk-instructions -->
+# RTK (Rust Token Killer) — Windows 可用命令
+
+> ⚠ rtk v0.42.4 对 Windows 支持不完整，仅有部分功能可用。详细报告见 `C:\Users\Lenovo\.codex\RTK.md`。
+
+## ✅ 可用命令
+
+```bash
+# Git
+rtk git status          rtk git diff            rtk git log
+
+# 文件
+rtk find <pattern>      rtk diff <file1> <file2>
+
+# 包管理
+rtk pip list            rtk pip install <pkg>
+
+# 分析
+rtk deps                rtk env                 rtk err <cmd>
+rtk summary <cmd>       rtk gain                rtk config
+
+# Docker
+rtk docker ps
+
+# 管道
+rtk run <cmd>           rtk pipe                echo x | rtk read -
+
+# 信息
+rtk --version           rtk --help              rtk <cmd> --help
+rtk --ultra-compact git status
+```
+
+## ❌ 不可用命令（依赖 Unix 命令）
+
+| 命令 | 根因 | 替代方案 |
+|------|------|----------|
+| `rtk ls` | 代理到 Unix `ls` | `Get-ChildItem` / `dir` |
+| `rtk read <file>` | 底层调 `cat` | `Get-Content <file> \| rtk read -` |
+| `rtk grep` | 需要 `rg`/`grep` | `Select-String` |
+| `rtk wc` | 代理到 Unix `wc` | `Measure-Object` |
+| `rtk wget` | 代理到 Unix `wget` | `Invoke-WebRequest` |
+| `rtk proxy` | 用 `sh -c` 起子进程 | 直接用原始命令 |
+
+## Rules
+- In command chains, prefix each segment: `rtk git add . && rtk git commit -m "msg"`
+- For debugging, use raw command without rtk prefix
+- `rtk proxy <cmd>` runs command without filtering but tracks usage
+<!-- /headroom:rtk-instructions -->
