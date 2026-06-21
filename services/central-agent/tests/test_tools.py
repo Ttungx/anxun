@@ -198,6 +198,14 @@ class TestGetCorrelation(unittest.TestCase):
         self.assertEqual(result["case_id"], "case-001")
         self.assertEqual(result["edge_ids"], ["edge-a", "edge-b"])
 
+    def test_rejects_empty_case_id(self):
+        import asyncio
+        tool = GetCorrelation(deps=CorrelationFakeStore())
+        for args in ({"case_id": ""}, {"case_id": "   "}):
+            with self.subTest(args=args):
+                with self.assertRaises(ToolError):
+                    asyncio.run(tool.execute(args))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,13 +2,21 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 from .base import BaseTool
 
 
 class GetCorrelationParams(BaseModel):
-    case_id: str
+    case_id: str = Field(..., min_length=1)
+
+    @field_validator("case_id")
+    @classmethod
+    def strip_text_fields(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Field must not be empty.")
+        return value
 
 
 class GetCorrelation(BaseTool):
