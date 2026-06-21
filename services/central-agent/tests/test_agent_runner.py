@@ -357,5 +357,67 @@ class TestCentralAgentRunner(unittest.TestCase):
         self.assertEqual(args[1], "tool_executed")
 
 
+import os
+import tempfile
+
+from app.agent.conversation_store import ConversationStore
+
+
+class TestConversationStore(unittest.TestCase):
+    def setUp(self):
+        # NamedTemporaryFile(delete=False) + manual unlink in tearDown to avoid
+        # Windows file-lock teardown issues (WinError 32).
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        self.db_path = path
+        self.store = ConversationStore(path)
+        self.store.initialize()
+
+    def tearDown(self):
+        try:
+            os.unlink(self.db_path)
+        except OSError:
+            pass
+
+    def test_append_and_load_history(self):
+        conv_id = "conv-1"
+        self.store.append(conv_id, role="user", content="hi")
+        self.store.append(conv_id, role="assistant", content="hello")
+        history = self.store.load(conv_id, limit=10)
+        self.assertEqual(len(history), 2)
+        self.assertEqual(history[0]["role"], "user")
+        self.assertEqual(history[0]["content"], "hi")
+        self.assertEqual(history[1]["role"], "assistant")
+
+    def test_load_respects_limit(self):
+        for i in range(10):
+            self.store.append("c2", role="user", content=str(i))
+        history = self.store.load("c2", limit=3)
+        self.assertEqual(len(history), 3)
+        # limit returns the LATEST 3 in chronological order: "7","8","9"
+        self.assertEqual([h["content"] for h in history], ["7", "8", "9"])
+
+    def test_load_default_limit(self):
+        for i in range(25):
+            self.store.append("c3", role="user", content=str(i))
+        history = self.store.load("c3")
+        self.assertEqual(len(history), 20)
+
+    def test_new_conversation_empty(self):
+        self.assertEqual(self.store.load("nope"), [])
+
+    def test_conversations_are_isolated(self):
+        self.store.append("a", role="user", content="in-a")
+        self.store.append("b", role="user", content="in-b")
+        self.assertEqual(len(self.store.load("a")), 1)
+        self.assertEqual(self.store.load("a")[0]["content"], "in-a")
+
+    def test_initialize_is_idempotent(self):
+        # Calling initialize twice must not error (CREATE TABLE IF NOT EXISTS).
+        self.store.initialize()
+        self.store.append("c4", role="user", content="ok")
+        self.assertEqual(len(self.store.load("c4")), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
