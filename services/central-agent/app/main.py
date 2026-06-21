@@ -50,7 +50,6 @@ from .models import (
     utc_now_iso,
 )
 from .review_runtime import (
-    build_langgraph_runtime,
     build_legacy_runtime,
     resolve_review_runtime_name,
     validate_review_runtime_name,
@@ -197,24 +196,11 @@ def get_runner() -> CentralAgentRunner:
     )
 
 def get_review_runtime(runtime_override: str | None = None):
-    # When an FastAPI endpoint forwards a missing Query(default=None), `runtime_override`
-    # may arrive as a non-string default sentinel. Only treat real strings as overrides.
+    # The runtime-switch layer is now legacy-only (LangGraph removed in Task 17).
+    # Kept temporarily while /review migrates onto CentralAgentRunner.
     if isinstance(runtime_override, str) and runtime_override.strip():
-        runtime_name = validate_review_runtime_name(runtime_override)
-    else:
-        runtime_name = resolve_review_runtime_name()
-    if runtime_name == "legacy":
-        return build_legacy_runtime(store=store, llm_client=llm_client, edge_client=edge_client)
-    if runtime_name == "langgraph":
-        return build_langgraph_runtime(store=store, llm_client=llm_client, edge_client=edge_client)
-    raise HTTPException(
-        status_code=500,
-        detail={
-            "error_code": "REVIEW_RUNTIME_UNSUPPORTED",
-            "message": f"Unsupported CENTRAL_AGENT_REVIEW_RUNTIME: {runtime_name!r}",
-            "runtime": runtime_name,
-        },
-    )
+        validate_review_runtime_name(runtime_override)
+    return build_legacy_runtime(store=store, llm_client=llm_client, edge_client=edge_client)
 
 
 async def startup_event() -> None:

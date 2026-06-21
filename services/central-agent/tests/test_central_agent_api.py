@@ -108,49 +108,6 @@ class CentralAgentApiTests(unittest.TestCase):
             os.environ["CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH"] = self._saved_checkpoint_db_path
         self.tmpdir.cleanup()
 
-    def test_get_review_runtime_selects_legacy_runtime_by_default(self):
-        with patch("app.main.build_legacy_runtime") as build_legacy, patch(
-            "app.main.build_langgraph_runtime"
-        ) as build_langgraph:
-            sentinel = object()
-            build_legacy.return_value = sentinel
-
-            runtime = self.main.get_review_runtime()
-
-            self.assertIs(runtime, sentinel)
-            build_legacy.assert_called_once_with(
-                store=self.main.store,
-                llm_client=self.main.llm_client,
-                edge_client=self.main.edge_client,
-            )
-            build_langgraph.assert_not_called()
-
-    def test_get_review_runtime_selects_langgraph_runtime_when_enabled(self):
-        os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = "langgraph"
-        with patch("app.main.build_legacy_runtime") as build_legacy, patch(
-            "app.main.build_langgraph_runtime"
-        ) as build_langgraph:
-            sentinel = object()
-            build_langgraph.return_value = sentinel
-
-            runtime = self.main.get_review_runtime()
-
-            self.assertIs(runtime, sentinel)
-            build_langgraph.assert_called_once_with(
-                store=self.main.store,
-                llm_client=self.main.llm_client,
-                edge_client=self.main.edge_client,
-            )
-            build_legacy.assert_not_called()
-
-    def test_get_review_runtime_rejects_unknown_runtime_with_http_exception(self):
-        os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = "not-a-real-runtime"
-        with self.assertRaises(self.main.HTTPException) as ctx:
-            self.main.get_review_runtime()
-
-        self.assertEqual(ctx.exception.status_code, 500)
-        self.assertEqual(ctx.exception.detail.get("error_code"), "REVIEW_RUNTIME_UNSUPPORTED")
-
     def test_create_report_and_query_latest_report(self):
         async def run_test():
             payload = build_report_payload("edge1", "report-001")
@@ -908,33 +865,3 @@ class CentralAgentApiTests(unittest.TestCase):
 
         asyncio.run(run_test())
 
-
-class CentralAgentStartupValidationTests(unittest.TestCase):
-    def setUp(self):
-        self._saved_db_path = os.environ.get("CENTRAL_AGENT_DB_PATH")
-        self._saved_review_runtime = os.environ.get("CENTRAL_AGENT_REVIEW_RUNTIME")
-        os.environ.pop("CENTRAL_AGENT_DB_PATH", None)
-        self.tmpdir = tempfile.TemporaryDirectory()
-        self.db_path = Path(self.tmpdir.name) / "central-agent.db"
-        os.environ["CENTRAL_AGENT_DB_PATH"] = str(self.db_path)
-        sys.modules.pop("app.main", None)
-
-    def tearDown(self):
-        sys.modules.pop("app.main", None)
-        os.environ.pop("CENTRAL_AGENT_DB_PATH", None)
-        os.environ.pop("CENTRAL_AGENT_REVIEW_RUNTIME", None)
-        if self._saved_db_path is not None:
-            os.environ["CENTRAL_AGENT_DB_PATH"] = self._saved_db_path
-        if self._saved_review_runtime is not None:
-            os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = self._saved_review_runtime
-        self.tmpdir.cleanup()
-
-    def test_startup_event_rejects_unsupported_review_runtime(self):
-        os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = "not-a-real-runtime"
-        main = importlib.import_module("app.main")
-        main.store = main.ReportStore(str(self.db_path))
-
-        import asyncio
-
-        with self.assertRaises(ValueError):
-            asyncio.run(main.startup_event())
