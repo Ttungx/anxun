@@ -29,6 +29,10 @@ class AgentResult:
     context_budget_used: int = 0
     iterations: int = 0
     degraded: bool = False
+    # Provider metadata from the final LLM turn; surfaced in the analysis
+    # HTTP contract. Defaults to None when no LLM call completed.
+    model: str | None = None
+    provider_response_id: str | None = None
 
 
 def to_review_response(result: AgentResult, *, case_id: str, context: dict[str, Any]) -> dict[str, Any]:
@@ -67,8 +71,8 @@ def to_analysis_response(
         "scope": scope,
         "edge_ids": edge_ids,
         "analyzed_report_count": analyzed_report_count,
-        "provider_response_id": None,
-        "model": analysis.get("model"),
+        "provider_response_id": result.provider_response_id,
+        "model": result.model or analysis.get("model"),
         "analysis": {
             "summary": analysis.get("summary", ""),
             "findings": analysis.get("findings", []),

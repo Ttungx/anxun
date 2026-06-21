@@ -52,17 +52,25 @@ class CentralAgentRunner:
         budget = config.context_budget
         iterations = 0
         last_content = ""
+        # Track the last completed LLM turn so provider metadata (model /
+        # provider_response_id) can be surfaced through AgentResult.
+        last_model: str | None = None
+        last_provider_response_id: str | None = None
         schemas = self.tool_registry.schemas_for(config.allowed_tools)
 
         for iteration in range(config.max_iter):
             iterations = iteration + 1
             resp = await self.llm_client.chat(messages=messages, tools=schemas)
+            last_model = resp.model
+            last_provider_response_id = resp.provider_response_id
 
             if not resp.tool_calls:
                 last_content = resp.content or ""
                 trace.append({"step": iterations, "thought": last_content})
                 return self._finalize(
-                    intent, last_content, config, trace, budget, iterations, degraded=False
+                    intent, last_content, config, trace, budget, iterations,
+                    degraded=False, model=last_model,
+                    provider_response_id=last_provider_response_id,
                 )
 
             messages.append(
@@ -84,7 +92,9 @@ class CentralAgentRunner:
 
         # max_iter exhausted: finalize with whatever content we have, degraded.
         return self._finalize(
-            intent, last_content, config, trace, budget, iterations, degraded=True
+            intent, last_content, config, trace, budget, iterations,
+            degraded=True, model=last_model,
+            provider_response_id=last_provider_response_id,
         )
 
     async def _execute_tool(
@@ -122,7 +132,8 @@ class CentralAgentRunner:
         return self._deps if self._deps is not None else self.store
 
     def _finalize(
-        self, intent, content, config, trace, budget_remaining, iterations, *, degraded
+        self, intent, content, config, trace, budget_remaining, iterations, *,
+        degraded, model=None, provider_response_id=None,
     ) -> AgentResult:
         return AgentResult(
             intent=intent,
@@ -135,6 +146,8 @@ class CentralAgentRunner:
             context_budget_used=config.context_budget - budget_remaining,
             iterations=iterations,
             degraded=degraded,
+            model=model,
+            provider_response_id=provider_response_id,
         )
 
     def _audit(self, case_id, intent, iteration, tool_name, arguments, result, budget) -> None:

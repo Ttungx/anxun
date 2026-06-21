@@ -185,28 +185,24 @@ class CentralAgentApiTests(unittest.TestCase):
                 self.main.EdgeReportIn(**build_report_payload("edge2", "report-002"))
             )
 
-            self.main.llm_client.analyze = AsyncMock(
+            from app.llm_client import ChatResult
+
+            def _chat_result(resp_id, model, summary):
+                # investigate intent asks the LLM for a JSON answer; the endpoint
+                # parses result.reason via _parse_content, so embed JSON in content.
+                content = (
+                    '{"summary": "%s", "findings": [], "recommended_actions": [], '
+                    '"confidence_notes": ""}' % summary
+                )
+                return ChatResult(
+                    content=content, tool_calls=None, model=model,
+                    provider_response_id=resp_id, raw_message={"role": "assistant"},
+                )
+
+            self.main.llm_client.chat = AsyncMock(
                 side_effect=[
-                    {
-                        "provider_response_id": "resp-edge",
-                        "model": "mock-edge-model",
-                        "analysis": {
-                            "summary": "edge summary",
-                            "findings": ["beaconing"],
-                            "recommended_actions": ["investigate edge1"],
-                            "confidence_notes": "high confidence",
-                        },
-                    },
-                    {
-                        "provider_response_id": "resp-network",
-                        "model": "mock-network-model",
-                        "analysis": {
-                            "summary": "network summary",
-                            "findings": ["cross-edge pattern"],
-                            "recommended_actions": ["contain affected edges"],
-                            "confidence_notes": "moderate confidence",
-                        },
-                    },
+                    _chat_result("resp-edge", "mock-edge-model", "edge summary"),
+                    _chat_result("resp-network", "mock-network-model", "network summary"),
                 ]
             )
 
@@ -221,10 +217,12 @@ class CentralAgentApiTests(unittest.TestCase):
             self.assertEqual(edge_analysis.scope, "edge")
             self.assertEqual(edge_analysis.edge_id, "edge1")
             self.assertEqual(edge_analysis.analyzed_report_count, 1)
+            self.assertEqual(edge_analysis.analysis["summary"], "edge summary")
             self.assertEqual(network_analysis.scope, "network")
             self.assertEqual(sorted(network_analysis.edge_ids), ["edge1", "edge2"])
             self.assertEqual(network_analysis.analyzed_report_count, 2)
-            self.assertEqual(self.main.llm_client.analyze.await_count, 2)
+            self.assertEqual(network_analysis.analysis["summary"], "network summary")
+            self.assertEqual(self.main.llm_client.chat.await_count, 2)
 
         import asyncio
 
@@ -274,17 +272,15 @@ class CentralAgentApiTests(unittest.TestCase):
             )
             self.main.llm_client.base_url = "http://llm.example"
             self.main.llm_client.api_key = "test-key"
-            self.main.llm_client.analyze = AsyncMock(
-                return_value={
-                    "provider_response_id": "resp-chat",
-                    "model": "mock-chat-model",
-                    "analysis": {
-                        "summary": "Edge1 shows beaconing; inspect the outbound callbacks.",
-                        "findings": ["beaconing"],
-                        "recommended_actions": ["inspect edge1"],
-                        "confidence_notes": "based on latest report",
-                    },
-                }
+            from app.llm_client import ChatResult
+            self.main.llm_client.chat = AsyncMock(
+                return_value=ChatResult(
+                    content="Edge1 shows beaconing; inspect the outbound callbacks.",
+                    tool_calls=None,
+                    model="mock-chat-model",
+                    provider_response_id="resp-chat",
+                    raw_message={"role": "assistant"},
+                )
             )
 
             response = await self.main.chat(
@@ -299,18 +295,17 @@ class CentralAgentApiTests(unittest.TestCase):
                 response.reply,
                 "Edge1 shows beaconing; inspect the outbound callbacks.",
             )
-            self.assertEqual(response.analysis["findings"], ["beaconing"])
             self.assertRegex(response.message_id, r"^[0-9a-f-]{36}$")
-            self.main.llm_client.analyze.assert_awaited_once()
-            _, kwargs = self.main.llm_client.analyze.await_args
-            self.assertEqual(kwargs["scope"], "edge")
-            self.assertEqual(kwargs["intel_bundle"]["edge_id"], "edge1")
-            self.assertEqual(kwargs["intel_bundle"]["report_count"], 1)
-            self.assertEqual(
-                kwargs["intel_bundle"]["reports"][0]["report_id"],
-                "report-chat-001",
+            self.main.llm_client.chat.assert_awaited_once()
+            # The endpoint forwards reports to the Runner via the payload, which
+            # becomes the user message; assert the report reached the LLM.
+            _, kwargs = self.main.llm_client.chat.await_args
+            user_message = next(
+                (m["content"] for m in kwargs["messages"] if m.get("role") == "user"),
+                "",
             )
-            self.assertNotIn("context", kwargs["intel_bundle"]["reports"][0])
+            self.assertIn("report-chat-001", user_message)
+            self.assertIn("edge1", user_message)
 
         import asyncio
 
@@ -326,17 +321,15 @@ class CentralAgentApiTests(unittest.TestCase):
             )
             self.main.llm_client.base_url = "http://llm.example"
             self.main.llm_client.api_key = "test-key"
-            self.main.llm_client.analyze = AsyncMock(
-                return_value={
-                    "provider_response_id": "resp-chat-network",
-                    "model": "mock-chat-model",
-                    "analysis": {
-                        "summary": "Network scope includes edge1 and edge2.",
-                        "findings": ["cross-edge visibility"],
-                        "recommended_actions": ["compare edge timelines"],
-                        "confidence_notes": "based on archived reports",
-                    },
-                }
+            from app.llm_client import ChatResult
+            self.main.llm_client.chat = AsyncMock(
+                return_value=ChatResult(
+                    content="Network scope includes edge1 and edge2.",
+                    tool_calls=None,
+                    model="mock-chat-model",
+                    provider_response_id="resp-chat-network",
+                    raw_message={"role": "assistant"},
+                )
             )
 
             response = await self.main.chat(
@@ -347,18 +340,14 @@ class CentralAgentApiTests(unittest.TestCase):
             )
 
             self.assertEqual(response.reply, "Network scope includes edge1 and edge2.")
-            self.main.llm_client.analyze.assert_awaited_once()
-            _, kwargs = self.main.llm_client.analyze.await_args
-            self.assertEqual(kwargs["scope"], "network")
-            self.assertEqual(kwargs["intel_bundle"]["edge_count"], 2)
-            self.assertEqual(
-                sorted(kwargs["intel_bundle"]["edges"].keys()),
-                ["edge1", "edge2"],
+            self.main.llm_client.chat.assert_awaited_once()
+            _, kwargs = self.main.llm_client.chat.await_args
+            user_message = next(
+                (m["content"] for m in kwargs["messages"] if m.get("role") == "user"),
+                "",
             )
-            first_report = kwargs["intel_bundle"]["edges"]["edge1"][0]
-            self.assertEqual(first_report["report_id"], "report-chat-network-001")
-            self.assertIn("summary", first_report)
-            self.assertNotIn("context", first_report)
+            self.assertIn("report-chat-network-001", user_message)
+            self.assertIn("report-chat-network-002", user_message)
 
         import asyncio
 
@@ -511,17 +500,16 @@ class CentralAgentApiTests(unittest.TestCase):
                 self.main.EdgeReportIn(**build_report_payload("edge3", "report-403"))
             )
 
-            self.main.llm_client.analyze = AsyncMock(
-                return_value={
-                    "provider_response_id": "resp-network-scope",
-                    "model": "mock-network-model",
-                    "analysis": {
-                        "summary": "network summary",
-                        "findings": ["cross-edge pattern"],
-                        "recommended_actions": ["focus on edge1 and edge3"],
-                        "confidence_notes": "moderate confidence",
-                    },
-                }
+            from app.llm_client import ChatResult
+            self.main.llm_client.chat = AsyncMock(
+                return_value=ChatResult(
+                    content='{"summary": "network summary", "findings": [], '
+                    '"recommended_actions": [], "confidence_notes": ""}',
+                    tool_calls=None,
+                    model="mock-network-model",
+                    provider_response_id="resp-network-scope",
+                    raw_message={"role": "assistant"},
+                )
             )
 
             analysis = await self.main.analyze_network(
@@ -531,6 +519,7 @@ class CentralAgentApiTests(unittest.TestCase):
             self.assertEqual(analysis.scope, "network")
             self.assertEqual(analysis.edge_ids, ["edge1", "edge3"])
             self.assertEqual(analysis.analyzed_report_count, 2)
+            self.assertEqual(analysis.analysis["summary"], "network summary")
 
         import asyncio
 

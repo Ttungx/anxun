@@ -14,6 +14,15 @@ from pydantic import BaseModel, Field
 
 from .edge_client import EdgeClient
 from .llm_client import ExternalLLMClient
+from .agent.intent_router import IntentRouter
+from .agent.result import to_analysis_response, to_chat_response
+from .agent.runner import CentralAgentRunner
+from .agent.tool_registry import ToolRegistry
+from .agent.tools.fetch_edge_context import FetchEdgeContext
+from .agent.tools.get_edge_posture import GetEdgePosture
+from .agent.tools.read_correlation import GetCorrelation
+from .agent.tools.read_flow_intel import GetFlowIntel
+from .agent.tools.search_threat_history import SearchThreatHistory
 from .models import (
     ActionAckRequest,
     AnalysisResponse,
@@ -125,6 +134,67 @@ store = ReportStore(os.getenv("CENTRAL_AGENT_DB_PATH", "/app/data/central-agent.
 llm_client = ExternalLLMClient()
 edge_client = EdgeClient()
 _chat_history: list[dict[str, str]] = []
+
+
+def _build_tool_registry() -> ToolRegistry:
+    """Register the read-only tools available to the analyze/chat intents.
+
+    Write tools (dispatch/resolve/correction) are NOT registered here — those
+    belong to the adjudicate intent, which still runs through the legacy
+    ReviewLoop until Task 17 migrates /review onto the Runner.
+    """
+    registry = ToolRegistry()
+    for tool_cls in (
+        GetFlowIntel,
+        GetCorrelation,
+        FetchEdgeContext,
+        SearchThreatHistory,
+        GetEdgePosture,
+    ):
+        registry.register(tool_cls)
+    return registry
+
+
+class AgentDeps:
+    """Aggregate store + edge_client, exposing the duck-typed methods the
+    read-only tools call (list_case_events, build_correlation_summary,
+    search_threat_history, get_edge_posture, get_case, request_context)."""
+
+    def __init__(self, store: ReportStore, edge_client: EdgeClient) -> None:
+        self._store = store
+        self._edge_client = edge_client
+
+    def list_case_events(self, case_id: str):
+        return self._store.list_case_events(case_id)
+
+    def build_correlation_summary(self, case_id: str):
+        return self._store.build_correlation_summary(case_id)
+
+    def search_threat_history(self, **kwargs):
+        return self._store.search_threat_history(**kwargs)
+
+    def get_edge_posture(self, edge_id: str, **kwargs):
+        return self._store.get_edge_posture(edge_id, **kwargs)
+
+    def get_case(self, case_id: str):
+        return self._store.get_case(case_id)
+
+    async def request_context(self, **kwargs):
+        return await self._edge_client.request_context(**kwargs)
+
+
+tool_registry = _build_tool_registry()
+agent_deps = AgentDeps(store, edge_client)
+
+
+def get_runner() -> CentralAgentRunner:
+    return CentralAgentRunner(
+        llm_client=llm_client,
+        tool_registry=tool_registry,
+        intent_router=IntentRouter(),
+        store=store,
+        deps=agent_deps,
+    )
 
 def get_review_runtime(runtime_override: str | None = None):
     # When an FastAPI endpoint forwards a missing Query(default=None), `runtime_override`
@@ -605,24 +675,20 @@ async def analyze_edge(edge_id: str, request: EdgeAnalyzeRequest) -> AnalysisRes
             },
         )
 
-    intel_bundle = {
+    payload = {
+        "scope": "edge",
         "edge_id": edge_id,
+        "question": request.question,
         "instructions": request.instructions,
         "report_count": len(reports),
         "reports": [item["report"] for item in reports],
     }
-    llm_result = await llm_client.analyze(scope="edge", question=request.question, intel_bundle=intel_bundle)
-    return AnalysisResponse(
-        analysis_id=str(uuid4()),
-        scope="edge",
-        edge_id=edge_id,
-        edge_ids=[edge_id],
-        analyzed_report_count=len(reports),
-        provider_response_id=llm_result["provider_response_id"],
-        model=llm_result["model"],
-        analysis=llm_result["analysis"],
-        source_reports=_source_refs(reports),
+    response_body = await _run_investigation(
+        payload, edge_ids=[edge_id], analyzed_report_count=len(reports), scope="edge",
     )
+    response_body["edge_id"] = edge_id
+    response_body["source_reports"] = _source_refs(reports)
+    return AnalysisResponse(**response_body)
 
 
 @app.post("/api/v1/network/analyze", response_model=AnalysisResponse)
@@ -641,7 +707,9 @@ async def analyze_network(request: NetworkAnalyzeRequest) -> AnalysisResponse:
         )
 
     flattened_reports = [report for reports in report_map.values() for report in reports]
-    intel_bundle = {
+    payload = {
+        "scope": "network",
+        "question": request.question,
         "instructions": request.instructions,
         "edge_count": len(report_map),
         "edges": {
@@ -649,17 +717,14 @@ async def analyze_network(request: NetworkAnalyzeRequest) -> AnalysisResponse:
             for edge_id, reports in report_map.items()
         },
     }
-    llm_result = await llm_client.analyze(scope="network", question=request.question, intel_bundle=intel_bundle)
-    return AnalysisResponse(
-        analysis_id=str(uuid4()),
-        scope="network",
+    response_body = await _run_investigation(
+        payload,
         edge_ids=list(report_map.keys()),
         analyzed_report_count=len(flattened_reports),
-        provider_response_id=llm_result["provider_response_id"],
-        model=llm_result["model"],
-        analysis=llm_result["analysis"],
-        source_reports=_source_refs(flattened_reports),
+        scope="network",
     )
+    response_body["source_reports"] = _source_refs(flattened_reports)
+    return AnalysisResponse(**response_body)
 
 
 @app.post("/api/v1/chat", response_model=ChatResponse)
@@ -679,6 +744,7 @@ async def chat(request: ChatRequest) -> ChatResponse:
     if request.scope == "edge" and request.edge_id:
         reports = store.list_reports(edge_id=request.edge_id, limit=5)
         intel_bundle = {
+            "scope": "edge",
             "edge_id": request.edge_id,
             "report_count": len(reports),
             "reports": [_chat_report_summary(item) for item in reports],
@@ -686,6 +752,7 @@ async def chat(request: ChatRequest) -> ChatResponse:
     else:
         report_map = store.network_reports(edge_ids=None, max_reports_per_edge=5)
         intel_bundle = {
+            "scope": "network",
             "edge_count": len(report_map),
             "edges": {
                 edge_id: [_chat_report_summary(item) for item in reports]
@@ -693,20 +760,15 @@ async def chat(request: ChatRequest) -> ChatResponse:
             },
         }
 
-    question = (
-        f"Conversation history (recent): {_chat_history[-6:]}\n\n"
-        f"Admin question: {message}"
-    )
-    llm_result = await llm_client.analyze(
-        scope=request.scope,
-        question=question,
-        intel_bundle=intel_bundle,
-    )
+    payload = {
+        "message": message,
+        "scope": request.scope,
+        "conversation_history": _chat_history[-6:],
+        "intel_bundle": intel_bundle,
+    }
+    result = await get_runner().run("advise", payload)
 
-    analysis = llm_result.get("analysis")
-    reply_text = ""
-    if isinstance(analysis, dict):
-        reply_text = str(analysis.get("summary") or "")
+    reply_text = (result.reason or "").strip()
     if not reply_text:
         reply_text = "No summary returned by the external analyst."
 
@@ -714,12 +776,9 @@ async def chat(request: ChatRequest) -> ChatResponse:
     if len(_chat_history) > 50:
         del _chat_history[: len(_chat_history) - 50]
 
-    return ChatResponse(
-        message_id=str(uuid4()),
-        reply=reply_text,
-        analysis=analysis if isinstance(analysis, dict) else None,
-        timestamp=utc_now_iso(),
-    )
+    response_body = to_chat_response(result)
+    response_body["reply"] = reply_text
+    return ChatResponse(**response_body)
 
 
 @app.exception_handler(HTTPException)
@@ -739,6 +798,21 @@ def _source_refs(reports: list[dict[str, object]]) -> list[dict[str, object]]:
         }
         for report in reports
     ]
+
+
+async def _run_investigation(
+    payload: dict[str, Any], *, edge_ids: list[str], analyzed_report_count: int, scope: str
+) -> dict[str, Any]:
+    """Run the investigate intent and parse the LLM's final answer as the
+    structured analysis contract `{summary, findings, recommended_actions,
+    confidence_notes}`. Falls back to a degenerate analysis when the model
+    does not return valid JSON (reuses the existing _parse_content rules).
+    """
+    result = await get_runner().run("investigate", payload)
+    result.analysis = llm_client._parse_content(result.reason or "")
+    return to_analysis_response(
+        result, edge_ids=edge_ids, analyzed_report_count=analyzed_report_count, scope=scope,
+    )
 
 
 def _chat_report_summary(report_record: dict[str, Any]) -> dict[str, Any]:
