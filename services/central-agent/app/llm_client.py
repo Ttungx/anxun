@@ -2,10 +2,35 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
 from fastapi import HTTPException
+
+
+@dataclass
+class ToolCallFunction:
+    name: str
+    arguments: str
+
+
+@dataclass
+class ToolCall:
+    id: str
+    type: str
+    function: ToolCallFunction
+
+
+@dataclass
+class ChatResult:
+    content: str | None
+    tool_calls: list[ToolCall] | None
+    model: str
+    provider_response_id: str | None
+    # Full assistant message dict (incl. role), so the Runner can replay it
+    # verbatim into the next request's message list.
+    raw_message: dict[str, Any]
 
 
 class ExternalLLMClient:
@@ -59,16 +84,99 @@ class ExternalLLMClient:
             ],
         }
 
+        data = await self._post(self._chat_completions_url(), payload)
+
+        content = self._extract_content(data)
+        parsed_content = self._parse_content(content)
+        return {
+            "provider_response_id": data.get("id"),
+            "model": data.get("model", self.model),
+            "analysis": parsed_content,
+        }
+
+    async def chat(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        temperature: float = 0.1,
+    ) -> ChatResult:
+        """Function-calling chat. Drives the agent loop via native tool_calls.
+
+        Unlike `analyze` (single-shot JSON, kept as the degraded fallback), this
+        returns a structured ChatResult carrying either assistant content or
+        tool_calls for the Runner to dispatch.
+        """
+        if not self.configured:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error_code": "EXTERNAL_LLM_NOT_CONFIGURED",
+                    "message": "Set EXTERNAL_LLM_BASE_URL and EXTERNAL_LLM_API_KEY.",
+                },
+            )
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "temperature": temperature,
+            "messages": messages,
+        }
+        if tools:
+            payload["tools"] = tools
+        data = await self._post(self._chat_completions_url(), payload)
+
+        choices = data.get("choices") or []
+        message = choices[0].get("message") if choices else None
+        msg = message if isinstance(message, dict) else {}
+
+        tool_calls = None
+        raw_tcs = msg.get("tool_calls")
+        if isinstance(raw_tcs, list) and raw_tcs:
+            tool_calls = [
+                ToolCall(
+                    id=tc.get("id", "") if isinstance(tc, dict) else "",
+                    type=tc.get("type", "function") if isinstance(tc, dict) else "function",
+                    function=ToolCallFunction(
+                        name=(tc.get("function", {}).get("name", "")
+                              if isinstance(tc, dict) and isinstance(tc.get("function"), dict) else ""),
+                        arguments=(tc.get("function", {}).get("arguments", "{}")
+                                   if isinstance(tc, dict) and isinstance(tc.get("function"), dict) else "{}"),
+                    ),
+                )
+                for tc in raw_tcs
+                if isinstance(tc, dict)
+            ]
+
+        content = msg.get("content")
+        if isinstance(content, list):
+            content = "".join(
+                part.get("text", "") for part in content if isinstance(part, dict)
+            ).strip()
+        elif content is not None:
+            content = str(content)
+
+        return ChatResult(
+            content=content,
+            tool_calls=tool_calls,
+            model=data.get("model", self.model),
+            provider_response_id=data.get("id"),
+            raw_message=msg,
+        )
+
+    async def _post(self, url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """POST a chat-completions payload and return the parsed JSON body.
+
+        Centralizes the HTTP + error-mapping so both `analyze` and `chat` share
+        one path. Raises HTTPException(503) on transport / HTTP-status errors.
+        """
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-
         try:
             async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                response = await client.post(self._chat_completions_url(), json=payload, headers=headers)
+                response = await client.post(url, json=payload, headers=headers)
                 response.raise_for_status()
-                data = response.json()
+                return response.json()
         except httpx.HTTPStatusError as exc:
             raise HTTPException(
                 status_code=503,
@@ -85,14 +193,6 @@ class ExternalLLMClient:
                     "message": f"External LLM request failed: {exc}",
                 },
             ) from exc
-
-        content = self._extract_content(data)
-        parsed_content = self._parse_content(content)
-        return {
-            "provider_response_id": data.get("id"),
-            "model": data.get("model", self.model),
-            "analysis": parsed_content,
-        }
 
     def _chat_completions_url(self) -> str:
         trimmed = self.base_url.rstrip("/")
