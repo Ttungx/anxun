@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from app.agent.tool_registry import ToolRegistry
 from app.agent.tools.base import BaseTool, ToolError
 from app.agent.tools.read_flow_intel import GetFlowIntel
+from app.agent.tools.read_correlation import GetCorrelation
 
 
 class AddParams(BaseModel):
@@ -182,6 +183,20 @@ class TestGetFlowIntel(unittest.TestCase):
             "protocol": None,
         })
         self.assertEqual(result["feature_interpretation"], [])
+
+
+class CorrelationFakeStore:
+    def build_correlation_summary(self, case_id: str):
+        return {"case_id": case_id, "edge_ids": ["edge-a", "edge-b"], "cross_edge_signal_count": 2}
+
+
+class TestGetCorrelation(unittest.TestCase):
+    def test_returns_correlation_summary(self):
+        import asyncio
+        tool = GetCorrelation(deps=CorrelationFakeStore())
+        result = asyncio.run(tool.execute({"case_id": "case-001"}))
+        self.assertEqual(result["case_id"], "case-001")
+        self.assertEqual(result["edge_ids"], ["edge-a", "edge-b"])
 
 
 if __name__ == "__main__":
