@@ -42,6 +42,7 @@ class TimelineEntryType(str, Enum):
     CONTEXT_ATTACHED = "context_attached"
     CASE_REVIEWED = "case_reviewed"
     EDGE_ACTION_DISPATCHED = "edge_action_dispatched"
+    TOOL_EXECUTED = "tool_executed"
 
     # Reserved for upcoming stages (P2 onwards). Not yet emitted by the code
     # base, but already part of the published vocabulary so that frontend
@@ -80,6 +81,7 @@ LIVE_TIMELINE_ENTRY_TYPES: Final[frozenset[str]] = frozenset(
         TimelineEntryType.CONTEXT_ATTACHED.value,
         TimelineEntryType.CASE_REVIEWED.value,
         TimelineEntryType.EDGE_ACTION_DISPATCHED.value,
+        TimelineEntryType.TOOL_EXECUTED.value,
     }
 )
 

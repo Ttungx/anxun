@@ -22,6 +22,7 @@ export const TIMELINE_ENTRY_TYPES = [
   'context_attached',
   'case_reviewed',
   'edge_action_dispatched',
+  'tool_executed',
   // Reserved values for upcoming stages (P2+). Frontend consumers should
   // tolerate them silently rather than assert exhaustiveness on the live set.
   'action_acknowledged',
@@ -38,6 +39,7 @@ export const LIVE_TIMELINE_ENTRY_TYPES = new Set<TimelineEntryType>([
   'context_attached',
   'case_reviewed',
   'edge_action_dispatched',
+  'tool_executed',
 ])
 
 export const ACTION_TYPES = [

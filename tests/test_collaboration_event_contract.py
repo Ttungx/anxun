@@ -28,6 +28,7 @@ CENTRAL_AGENT_SOURCES = [
     ROOT / "services" / "central-agent" / "app" / "storage.py",
     ROOT / "services" / "central-agent" / "app" / "workflows" / "review_nodes.py",
     ROOT / "services" / "central-agent" / "app" / "main.py",
+    ROOT / "services" / "central-agent" / "app" / "agent" / "runner.py",
 ]
 
 
