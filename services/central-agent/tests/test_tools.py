@@ -7,6 +7,7 @@ from app.agent.tools.base import BaseTool, ToolError
 from app.agent.tools.read_flow_intel import GetFlowIntel
 from app.agent.tools.read_correlation import GetCorrelation
 from app.agent.tools.fetch_edge_context import FetchEdgeContext
+from app.agent.tools.get_edge_posture import GetEdgePosture
 
 
 class AddParams(BaseModel):
@@ -276,6 +277,64 @@ class TestFetchEdgeContext(unittest.TestCase):
                 with self.assertRaises(ToolError):
                     asyncio.run(tool.execute(args))
         deps.request_context.assert_not_awaited()
+
+
+class EdgePostureFakeStore:
+    def __init__(self, posture):
+        self._posture = posture
+        self.captured_window_hours = None
+        self.call_count = 0
+
+    def get_edge_posture(self, edge_id, window_hours=1):
+        self.call_count += 1
+        self.captured_window_hours = window_hours
+        return self._posture
+
+
+class TestGetEdgePosture(unittest.TestCase):
+    def test_returns_posture(self):
+        import asyncio
+        posture = {
+            "edge_id": "edge1",
+            "report_count": 5,
+            "label_distribution": {"Tinba": 3},
+            "anomaly_rate": 0.6,
+        }
+        store = EdgePostureFakeStore(posture)
+        tool = GetEdgePosture(deps=store)
+        result = asyncio.run(tool.execute({"edge_id": "edge1", "window_hours": 2}))
+        self.assertEqual(result, posture)
+        self.assertEqual(result["report_count"], 5)
+        self.assertEqual(result["anomaly_rate"], 0.6)
+        self.assertEqual(store.captured_window_hours, 2)
+
+    def test_default_window(self):
+        import asyncio
+        store = EdgePostureFakeStore({"edge_id": "edge1"})
+        tool = GetEdgePosture(deps=store)
+        result = asyncio.run(tool.execute({"edge_id": "edge1"}))
+        self.assertEqual(result["edge_id"], "edge1")
+        self.assertEqual(store.captured_window_hours, 1)
+
+    def test_rejects_blank_edge_id(self):
+        import asyncio
+        store = EdgePostureFakeStore({"edge_id": "edge1"})
+        tool = GetEdgePosture(deps=store)
+        for raw in ("", "   "):
+            with self.subTest(edge_id=raw):
+                with self.assertRaises(ToolError):
+                    asyncio.run(tool.execute({"edge_id": raw}))
+        self.assertEqual(store.call_count, 0)
+
+    def test_rejects_non_positive_window(self):
+        import asyncio
+        store = EdgePostureFakeStore({"edge_id": "edge1"})
+        tool = GetEdgePosture(deps=store)
+        for wh in (0, -1):
+            with self.subTest(window_hours=wh):
+                with self.assertRaises(ToolError):
+                    asyncio.run(tool.execute({"edge_id": "edge1", "window_hours": wh}))
+        self.assertEqual(store.call_count, 0)
 
 
 if __name__ == "__main__":
