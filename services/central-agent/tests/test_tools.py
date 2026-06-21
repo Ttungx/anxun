@@ -6,6 +6,7 @@ from app.agent.tool_registry import ToolRegistry
 from app.agent.tools.base import BaseTool, ToolError
 from app.agent.tools.read_flow_intel import GetFlowIntel
 from app.agent.tools.read_correlation import GetCorrelation
+from app.agent.tools.fetch_edge_context import FetchEdgeContext
 
 
 class AddParams(BaseModel):
@@ -205,6 +206,76 @@ class TestGetCorrelation(unittest.TestCase):
             with self.subTest(args=args):
                 with self.assertRaises(ToolError):
                     asyncio.run(tool.execute(args))
+
+
+class TestFetchEdgeContext(unittest.TestCase):
+    def test_calls_edge_client_request_context(self):
+        import asyncio
+        deps = AsyncMock()
+        deps.request_context.return_value = {"level": "summary_plus", "data": {"k": "v"}}
+        tool = FetchEdgeContext(deps=deps)
+        result = asyncio.run(tool.execute({
+            "edge_id": "edge1",
+            "event_id": "ev-1",
+            "evidence_id": "evi-1",
+            "level": "summary_plus",
+        }))
+        deps.request_context.assert_awaited_once_with(
+            edge_id="edge1", event_id="ev-1", evidence_id="evi-1", level="summary_plus"
+        )
+        self.assertEqual(result["level"], "summary_plus")
+
+    def test_rejects_invalid_level_raw_window(self):
+        import asyncio
+        deps = AsyncMock()
+        tool = FetchEdgeContext(deps=deps)
+        with self.assertRaises(ToolError):
+            asyncio.run(tool.execute({
+                "edge_id": "edge1", "event_id": "ev-1",
+                "evidence_id": "evi-1", "level": "raw_window",
+            }))
+        deps.request_context.assert_not_awaited()
+
+    def test_rejects_other_invalid_level(self):
+        import asyncio
+        deps = AsyncMock()
+        tool = FetchEdgeContext(deps=deps)
+        with self.assertRaises(ToolError):
+            asyncio.run(tool.execute({
+                "edge_id": "edge1", "event_id": "ev-1",
+                "evidence_id": "evi-1", "level": "nonsense",
+            }))
+        deps.request_context.assert_not_awaited()
+
+    def test_rejects_blank_edge_id(self):
+        import asyncio
+        deps = AsyncMock()
+        tool = FetchEdgeContext(deps=deps)
+        for raw in ("", "   "):
+            with self.subTest(edge_id=raw):
+                with self.assertRaises(ToolError):
+                    asyncio.run(tool.execute({
+                        "edge_id": raw, "event_id": "ev-1",
+                        "evidence_id": "evi-1", "level": "summary_plus",
+                    }))
+        deps.request_context.assert_not_awaited()
+
+    def test_rejects_blank_other_fields(self):
+        import asyncio
+        deps = AsyncMock()
+        tool = FetchEdgeContext(deps=deps)
+        for args in (
+            {"edge_id": "edge1", "event_id": "", "evidence_id": "evi-1", "level": "summary_plus"},
+            {"edge_id": "edge1", "event_id": "   ", "evidence_id": "evi-1", "level": "summary_plus"},
+            {"edge_id": "edge1", "event_id": "ev-1", "evidence_id": "", "level": "summary_plus"},
+            {"edge_id": "edge1", "event_id": "ev-1", "evidence_id": "  ", "level": "summary_plus"},
+            {"edge_id": "edge1", "event_id": "ev-1", "evidence_id": "evi-1", "level": ""},
+            {"edge_id": "edge1", "event_id": "ev-1", "evidence_id": "evi-1", "level": " "},
+        ):
+            with self.subTest(args=args):
+                with self.assertRaises(ToolError):
+                    asyncio.run(tool.execute(args))
+        deps.request_context.assert_not_awaited()
 
 
 if __name__ == "__main__":
