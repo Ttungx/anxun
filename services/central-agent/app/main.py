@@ -18,10 +18,13 @@ from .agent.intent_router import IntentRouter
 from .agent.result import to_analysis_response, to_chat_response
 from .agent.runner import CentralAgentRunner
 from .agent.tool_registry import ToolRegistry
+from .agent.tools.dispatch_edge_action import DispatchEdgeAction
 from .agent.tools.fetch_edge_context import FetchEdgeContext
 from .agent.tools.get_edge_posture import GetEdgePosture
 from .agent.tools.read_correlation import GetCorrelation
 from .agent.tools.read_flow_intel import GetFlowIntel
+from .agent.tools.record_correction import RecordCorrection
+from .agent.tools.resolve_case import ResolveCase
 from .agent.tools.search_threat_history import SearchThreatHistory
 from .models import (
     ActionAckRequest,
@@ -136,11 +139,9 @@ _chat_history: list[dict[str, str]] = []
 
 
 def _build_tool_registry() -> ToolRegistry:
-    """Register the read-only tools available to the analyze/chat intents.
-
-    Write tools (dispatch/resolve/correction) are NOT registered here — those
-    belong to the adjudicate intent, which still runs through the legacy
-    ReviewLoop until Task 17 migrates /review onto the Runner.
+    """Register all tools. The per-intent whitelist (IntentRouter) gates which
+    tools each intent may actually invoke, so registering the write tools here
+    is safe: investigate/advise cannot reach them, only adjudicate can.
     """
     registry = ToolRegistry()
     for tool_cls in (
@@ -149,6 +150,9 @@ def _build_tool_registry() -> ToolRegistry:
         FetchEdgeContext,
         SearchThreatHistory,
         GetEdgePosture,
+        DispatchEdgeAction,
+        ResolveCase,
+        RecordCorrection,
     ):
         registry.register(tool_cls)
     return registry
@@ -156,8 +160,9 @@ def _build_tool_registry() -> ToolRegistry:
 
 class AgentDeps:
     """Aggregate store + edge_client, exposing the duck-typed methods the
-    read-only tools call (list_case_events, build_correlation_summary,
-    search_threat_history, get_edge_posture, get_case, request_context)."""
+    read-only AND write tools call. The write-tool methods (resolve_case,
+    insert_correction, dispatch_action) are reachable only when the
+    adjudicate intent's tool whitelist permits them."""
 
     def __init__(self, store: ReportStore, edge_client: EdgeClient) -> None:
         self._store = store
@@ -181,6 +186,15 @@ class AgentDeps:
     async def request_context(self, **kwargs):
         return await self._edge_client.request_context(**kwargs)
 
+    def resolve_case(self, *args, **kwargs):
+        return self._store.resolve_case(*args, **kwargs)
+
+    def insert_correction(self, record):
+        return self._store.insert_correction(record)
+
+    async def dispatch_action(self, **kwargs):
+        return await self._edge_client.dispatch_action(**kwargs)
+
 
 tool_registry = _build_tool_registry()
 agent_deps = AgentDeps(store, edge_client)
@@ -197,10 +211,17 @@ def get_runner() -> CentralAgentRunner:
 
 def get_review_runtime(runtime_override: str | None = None):
     # The runtime-switch layer is now legacy-only (LangGraph removed in Task 17).
-    # Kept temporarily while /review migrates onto CentralAgentRunner.
+    # The injected CentralAgentRunner drives Branch C adjudication; the ReviewLoop
+    # retains the deterministic Branch A short-circuit and the resolve/correction/
+    # timeline bookkeeping.
     if isinstance(runtime_override, str) and runtime_override.strip():
         validate_review_runtime_name(runtime_override)
-    return build_legacy_runtime(store=store, llm_client=llm_client, edge_client=edge_client)
+    return build_legacy_runtime(
+        store=store,
+        llm_client=llm_client,
+        edge_client=edge_client,
+        runner=get_runner(),
+    )
 
 
 async def startup_event() -> None:

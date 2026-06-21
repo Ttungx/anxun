@@ -30,10 +30,17 @@ def validate_review_runtime_name(runtime_name: str) -> str:
     return normalized
 
 
-def build_legacy_runtime(*, store: object, llm_client: object, edge_client: object) -> ReviewLoop:
+def build_legacy_runtime(
+    *,
+    store: object,
+    llm_client: object,
+    edge_client: object,
+    runner: object = None,
+) -> ReviewLoop:
     return ReviewLoop(
         store=store,
         llm_client=llm_client,
         edge_client=edge_client,
         runtime_name="legacy",
+        runner=runner,
     )

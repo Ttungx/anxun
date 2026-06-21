@@ -32,7 +32,7 @@ class TimelineEntryType(str, Enum):
     """Allowed values for ``case_timeline.entry_type``.
 
     The first block matches strings already written by the live code
-    (``storage.py``, ``review_loop.py``, ``workflows/review_nodes.py``).
+    (``storage.py``, ``review_loop.py``, and Runner-backed review paths).
     The reserved block lists strings that newer stages are allowed to emit.
     """
 

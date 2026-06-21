@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock
+from unittest.mock import MagicMock
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -74,6 +75,41 @@ def build_event_payload(edge_id: str, event_id: str, *, edge_label: str = "Botne
             },
         },
     }
+
+
+def _adjudication_result(final_label, confidence, reason, *, model="mock-case-model", extra_trace=None):
+    """Build an AgentResult that looks like the Runner produced a resolve_case
+    tool call with the given verdict. The ReviewLoop's _extract_adjudication
+    reads final_label/confidence/reason from that trace entry."""
+    from app.llm_client import ChatResult  # noqa: F401  (kept for parity with chat-mock tests)
+    from app.agent.result import AgentResult
+
+    return AgentResult(
+        intent="adjudicate",
+        decision=None,
+        final_label=None,
+        confidence=None,
+        reason=reason,
+        reasoning_trace=[
+            {
+                "step": 1,
+                "tool": "resolve_case",
+                "arguments": {
+                    "case_id": "ignored",
+                    "final_label": final_label,
+                    "confidence": confidence,
+                    "reason": reason,
+                },
+                "finding": {"case_id": "ignored", "status": "resolved", "final_label": final_label},
+            }
+        ] + list(extra_trace or []),
+        analysis={},
+        context_budget_used=0,
+        iterations=1,
+        degraded=False,
+        model=model,
+        provider_response_id="resp-case",
+    )
 
 
 class CentralAgentApiTests(unittest.TestCase):
@@ -313,20 +349,13 @@ class CentralAgentApiTests(unittest.TestCase):
     def test_create_event_and_review_case_round_trip(self):
         async def run_test():
             payload = build_event_payload("edge1", "event-100")
-            self.main.llm_client.analyze = AsyncMock(
-                return_value={
-                    "provider_response_id": "resp-case",
-                    "model": "mock-case-model",
-                    "analysis": {
-                        "final_label": "Botnet",
-                        "confidence": 0.89,
-                        "reason": "Edge label already matches available evidence.",
-                    },
-                }
-            )
-
-            created = await self.main.create_event(self.main.EventPackageIn(**payload))
-            reviewed = await self.main.review_case(created.case_id)
+            runner_mock = MagicMock()
+            runner_mock.run = AsyncMock(return_value=_adjudication_result(
+                "Botnet", 0.89, "Edge label already matches available evidence.",
+            ))
+            with patch("app.main.get_runner", return_value=runner_mock):
+                created = await self.main.create_event(self.main.EventPackageIn(**payload))
+                reviewed = await self.main.review_case(created.case_id)
             listed = await self.main.list_cases(limit=10)
             detail = await self.main.get_case(created.case_id)
 
@@ -344,23 +373,73 @@ class CentralAgentApiTests(unittest.TestCase):
     def test_review_case_correction_is_listed_in_corrections_endpoint(self):
         async def run_test():
             payload = build_event_payload("edge1", "event-200", edge_label="Botnet")
-            self.main.llm_client.analyze = AsyncMock(
-                return_value={
-                    "provider_response_id": "resp-case-correct",
-                    "model": "mock-case-model",
-                    "analysis": {
-                        "final_label": "C2",
-                        "confidence": 0.92,
-                        "reason": "Cross-edge behavior matches C2 beaconing.",
-                    },
-                }
-            )
+            runner_mock = MagicMock()
+            runner_mock.run = AsyncMock(return_value=_adjudication_result(
+                "C2", 0.92, "Cross-edge behavior matches C2 beaconing.",
+                model="mock-case-model",
+            ))
 
-            created = await self.main.create_event(self.main.EventPackageIn(**payload))
-            reviewed = await self.main.review_case(created.case_id)
+            with patch("app.main.get_runner", return_value=runner_mock):
+                created = await self.main.create_event(self.main.EventPackageIn(**payload))
+                reviewed = await self.main.review_case(created.case_id)
             corrections = await self.main.list_corrections(limit=10)
 
             self.assertEqual(reviewed.decision, "correct")
+            self.assertEqual(corrections.records[0].case_id, created.case_id)
+            self.assertEqual(corrections.records[0].central_label, "C2")
+
+        import asyncio
+
+        asyncio.run(run_test())
+
+    def test_review_case_does_not_duplicate_runner_recorded_correction(self):
+        async def run_test():
+            payload = build_event_payload("edge1", "event-201", edge_label="Botnet")
+            runner_mock = MagicMock()
+
+            async def runner_side_effect(intent, payload, *, case_id):
+                from app.review_loop import build_correction_record
+
+                case = payload["case"]
+                primary_event = self.main.store.list_case_events(case_id, limit=1)[0]
+                analysis = {
+                    "final_label": "C2",
+                    "confidence": 0.92,
+                    "reason": "Runner already recorded the correction.",
+                    "model": "mock-case-model",
+                }
+                record = build_correction_record(case, primary_event, analysis)
+                self.main.store.insert_correction(record)
+                return _adjudication_result(
+                    "C2",
+                    0.92,
+                    "Runner already recorded the correction.",
+                    model="mock-case-model",
+                    extra_trace=[
+                        {
+                            "step": 2,
+                            "tool": "record_correction",
+                            "arguments": {
+                                "case_id": case_id,
+                                "event_id": primary_event["event_id"],
+                                "central_label": "C2",
+                                "edge_label": "Botnet",
+                                "reason": "Runner already recorded the correction.",
+                            },
+                            "finding": record,
+                        }
+                    ],
+                )
+
+            runner_mock.run = AsyncMock(side_effect=runner_side_effect)
+
+            with patch("app.main.get_runner", return_value=runner_mock):
+                created = await self.main.create_event(self.main.EventPackageIn(**payload))
+                reviewed = await self.main.review_case(created.case_id)
+            corrections = await self.main.list_corrections(limit=10)
+
+            self.assertEqual(reviewed.decision, "correct")
+            self.assertEqual(len(corrections.records), 1)
             self.assertEqual(corrections.records[0].case_id, created.case_id)
             self.assertEqual(corrections.records[0].central_label, "C2")
 
@@ -420,19 +499,14 @@ class CentralAgentApiTests(unittest.TestCase):
             }
             await self.main.create_event(self.main.EventPackageIn(**second))
 
-            self.main.llm_client.analyze = AsyncMock(
-                return_value={
-                    "provider_response_id": "resp-case-multi-edge",
-                    "model": "mock-case-model",
-                    "analysis": {
-                        "final_label": "Botnet",
-                        "confidence": 0.91,
-                        "reason": "Multi-edge evidence still supports the original label.",
-                    },
-                }
-            )
+            runner_mock = MagicMock()
+            runner_mock.run = AsyncMock(return_value=_adjudication_result(
+                "Botnet", 0.91, "Multi-edge evidence still supports the original label.",
+                model="mock-case-model",
+            ))
 
-            reviewed = await self.main.review_case(created.case_id)
+            with patch("app.main.get_runner", return_value=runner_mock):
+                reviewed = await self.main.review_case(created.case_id)
             detail = await self.main.get_case(created.case_id)
 
             self.assertEqual(reviewed.decision, "confirm")
@@ -541,19 +615,14 @@ class CentralAgentApiTests(unittest.TestCase):
             second["event"]["identity"]["host_id"] = "workstation-7"
             await self.main.create_event(self.main.EventPackageIn(**second))
 
-            self.main.llm_client.analyze = AsyncMock(
-                return_value={
-                    "provider_response_id": "resp-case-601",
-                    "model": "mock-case-model",
-                    "analysis": {
-                        "final_label": "Botnet",
-                        "confidence": 0.94,
-                        "reason": "Shared host identity aligns across both edges.",
-                    },
-                }
-            )
+            runner_mock = MagicMock()
+            runner_mock.run = AsyncMock(return_value=_adjudication_result(
+                "Botnet", 0.94, "Shared host identity aligns across both edges.",
+                model="mock-case-model",
+            ))
 
-            reviewed = await self.main.review_case(created.case_id)
+            with patch("app.main.get_runner", return_value=runner_mock):
+                reviewed = await self.main.review_case(created.case_id)
             detail = await self.main.get_case(created.case_id)
 
             self.assertEqual(reviewed.context["review_scope"], "cross_edge")
@@ -565,118 +634,24 @@ class CentralAgentApiTests(unittest.TestCase):
 
         asyncio.run(run_test())
 
-    def test_review_case_langgraph_placeholder_raises_controlled_http_exception(self):
+    def test_review_case_runner_runtime_preserves_response_contract(self):
         async def run_test():
-            os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = "langgraph"
-            os.environ["CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH"] = str(
-                Path(self.tmpdir.name) / "central-agent-review-checkpoints.db"
-            )
-            with self.assertRaises(self.main.HTTPException) as ctx:
-                await self.main.review_case("case-001")
+            # The runtime-switch layer is gone (LangGraph removed). /review now
+            # delegates Branch C to CentralAgentRunner; this test pins the
+            # CaseReviewResponse + case_reviewed timeline contract that the
+            # Runner-backed path must still satisfy.
+            payload = build_event_payload("edge1", "event-911")
+            created = await self.main.create_event(self.main.EventPackageIn(**payload))
 
-            # LangGraph runtime is implemented; unknown cases should still return the same
-            # structured 404 contract as legacy runtime.
-            self.assertEqual(ctx.exception.status_code, 404)
-            self.assertEqual(ctx.exception.detail.get("error_code"), "CASE_NOT_FOUND")
+            runner_mock = MagicMock()
+            runner_mock.run = AsyncMock(return_value=_adjudication_result(
+                "Botnet", 0.89, "Edge label already matches available evidence.",
+                model="mock-case-model",
+            ))
 
-        import asyncio
-
-        asyncio.run(run_test())
-
-    def test_review_case_langgraph_returns_404_over_http_when_case_missing(self):
-        os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = "langgraph"
-        os.environ["CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH"] = str(
-            Path(self.tmpdir.name) / "central-agent-review-checkpoints.db"
-        )
-        with TestClient(self.main.app) as client:
-            response = client.post("/api/v1/cases/case-001/review")
-
-        self.assertEqual(response.status_code, 404)
-        payload = response.json()
-        self.assertEqual(payload["status"], "error")
-        self.assertEqual(payload["error_code"], "CASE_NOT_FOUND")
-        self.assertIn("case-001", payload["message"])
-
-    def test_review_case_uses_langgraph_runtime_when_enabled(self):
-        async def run_test():
-            os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = "langgraph"
-            try:
-                with patch("app.main.get_review_runtime") as runtime_factory:
-                    runtime = AsyncMock()
-                    runtime.review_case = AsyncMock(
-                        return_value={
-                            "case_id": "case-001",
-                            "decision": "confirm",
-                            "final_label": "Botnet",
-                            "final_confidence": 0.91,
-                            "reason": "matched",
-                            "context": {"review_scope": "single_edge"},
-                        }
-                    )
-                    runtime_factory.return_value = runtime
-
-                    reviewed = await self.main.review_case("case-001")
-
-                    self.assertEqual(reviewed.decision, "confirm")
-                    runtime.review_case.assert_awaited_once_with("case-001")
-            finally:
-                os.environ.pop("CENTRAL_AGENT_REVIEW_RUNTIME", None)
-
-        import asyncio
-
-        asyncio.run(run_test())
-
-    def test_review_case_langgraph_runtime_preserves_response_contract(self):
-        async def run_test():
-            # Baseline: legacy runtime resolves the case and writes a case_reviewed timeline entry.
-            legacy_payload = build_event_payload("edge1", "event-910")
-            self.main.llm_client.analyze = AsyncMock(
-                return_value={
-                    "provider_response_id": "resp-case-910",
-                    "model": "mock-case-model",
-                    "analysis": {
-                        "final_label": "Botnet",
-                        "confidence": 0.89,
-                        "reason": "Edge label already matches available evidence.",
-                    },
-                }
-            )
-            legacy_created = await self.main.create_event(self.main.EventPackageIn(**legacy_payload))
-
-            os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = "legacy"
-            legacy_reviewed = await self.main.review_case(legacy_created.case_id)
-            legacy_detail = await self.main.get_case(legacy_created.case_id)
-
-            self.assertEqual(legacy_reviewed.case_id, legacy_created.case_id)
-            self.assertEqual(legacy_reviewed.decision, "confirm")
-            self.assertIsInstance(legacy_reviewed.context, dict)
-            self.assertEqual(legacy_detail.review.get("decision"), "confirm")
-            self.assertEqual(legacy_detail.timeline[-1].get("entry_type"), "case_reviewed")
-            self.assertEqual(legacy_detail.timeline[-1]["payload"].get("decision"), "confirm")
-            self.assertIn("resolution_reason", legacy_detail.timeline[-1]["payload"])
-
-            # LangGraph runtime must preserve the same CaseReviewResponse shape and timeline contract.
-            langgraph_payload = build_event_payload("edge1", "event-911")
-            self.main.llm_client.analyze = AsyncMock(
-                return_value={
-                    "provider_response_id": "resp-case-911",
-                    "model": "mock-case-model",
-                    "analysis": {
-                        "final_label": "Botnet",
-                        "confidence": 0.89,
-                        "reason": "Edge label already matches available evidence.",
-                    },
-                }
-            )
-            langgraph_created = await self.main.create_event(
-                self.main.EventPackageIn(**langgraph_payload)
-            )
-            os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = "langgraph"
-            os.environ["CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH"] = str(
-                Path(self.tmpdir.name) / "central-agent-review-checkpoints.db"
-            )
-            langgraph_reviewed = await self.main.review_case(langgraph_created.case_id)
-            langgraph_detail = await self.main.get_case(langgraph_created.case_id)
+            with patch("app.main.get_runner", return_value=runner_mock):
+                reviewed = await self.main.review_case(created.case_id)
+            detail = await self.main.get_case(created.case_id)
 
             expected_response_fields = {
                 "case_id",
@@ -686,27 +661,15 @@ class CentralAgentApiTests(unittest.TestCase):
                 "reason",
                 "context",
             }
-            self.assertEqual(set(legacy_reviewed.model_dump().keys()), expected_response_fields)
-            self.assertEqual(set(langgraph_reviewed.model_dump().keys()), expected_response_fields)
-            self.assertEqual(langgraph_reviewed.case_id, langgraph_created.case_id)
-            self.assertEqual(langgraph_reviewed.decision, "confirm")
-            self.assertEqual(langgraph_reviewed.decision, legacy_reviewed.decision)
-            self.assertEqual(langgraph_reviewed.final_label, "Botnet")
-            self.assertEqual(langgraph_reviewed.final_label, legacy_reviewed.final_label)
-            self.assertAlmostEqual(langgraph_reviewed.final_confidence, 0.89, places=6)
-            self.assertAlmostEqual(
-                langgraph_reviewed.final_confidence,
-                legacy_reviewed.final_confidence,
-                places=6,
-            )
-            self.assertEqual(langgraph_reviewed.reason, legacy_reviewed.reason)
+            self.assertEqual(set(reviewed.model_dump().keys()), expected_response_fields)
+            self.assertEqual(reviewed.case_id, created.case_id)
+            self.assertEqual(reviewed.decision, "confirm")
+            self.assertEqual(reviewed.final_label, "Botnet")
+            self.assertAlmostEqual(reviewed.final_confidence, 0.89, places=6)
+            self.assertEqual(reviewed.reason, "Edge label already matches available evidence.")
+            self.assertIsInstance(reviewed.context, dict)
             self.assertEqual(
-                langgraph_reviewed.reason,
-                "Edge label already matches available evidence.",
-            )
-            self.assertIsInstance(langgraph_reviewed.context, dict)
-            self.assertEqual(
-                langgraph_reviewed.context,
+                reviewed.context,
                 {
                     "review_scope": "single_edge",
                     "correlated_edge_ids": ["edge1"],
@@ -714,30 +677,29 @@ class CentralAgentApiTests(unittest.TestCase):
                     "top_signals": [],
                 },
             )
-            self.assertEqual(langgraph_reviewed.context, legacy_reviewed.context)
 
             self.assertEqual(
-                langgraph_detail.review,
+                detail.review,
                 {
                     "decision": "confirm",
                     "final_label": "Botnet",
                     "final_confidence": 0.89,
-                    "resolution_reason": langgraph_reviewed.reason,
-                    **langgraph_reviewed.context,
+                    "resolution_reason": reviewed.reason,
+                    **reviewed.context,
                 },
             )
-            self.assertEqual(langgraph_detail.timeline[-1].get("entry_type"), "case_reviewed")
-            payload = langgraph_detail.timeline[-1]["payload"]
-            self.assertEqual(payload.get("decision"), "confirm")
-            self.assertEqual(payload.get("final_label"), "Botnet")
-            self.assertAlmostEqual(payload.get("final_confidence"), 0.89, places=6)
-            self.assertEqual(payload.get("resolution_reason"), langgraph_reviewed.reason)
+            self.assertEqual(detail.timeline[-1].get("entry_type"), "case_reviewed")
+            timeline_payload = detail.timeline[-1]["payload"]
+            self.assertEqual(timeline_payload.get("decision"), "confirm")
+            self.assertEqual(timeline_payload.get("final_label"), "Botnet")
+            self.assertAlmostEqual(timeline_payload.get("final_confidence"), 0.89, places=6)
+            self.assertEqual(timeline_payload.get("resolution_reason"), reviewed.reason)
 
         import asyncio
 
         asyncio.run(run_test())
 
-    def test_review_case_langgraph_request_more_context_preserves_edge_action_timeline_contract(self):
+    def test_review_case_request_more_context_preserves_edge_action_timeline_contract(self):
         async def run_test():
             def request_more_context_payload(event_id: str) -> dict:
                 payload = build_event_payload("edge1", event_id)
@@ -745,11 +707,11 @@ class CentralAgentApiTests(unittest.TestCase):
                 payload["event"]["retrieval_handle"]["supports_followup_tracking"] = True
                 return payload
 
-            legacy_event_id = "event-912-legacy"
+            event_id = "event-912"
             self.main.edge_client.request_context = AsyncMock(
                 return_value={
-                    "event_id": legacy_event_id,
-                    "evidence_id": f"evidence-{legacy_event_id}",
+                    "event_id": event_id,
+                    "evidence_id": f"evidence-{event_id}",
                     "level": "summary_plus",
                     "payload": {"summary": {"packet_count": 8}},
                 }
@@ -759,109 +721,58 @@ class CentralAgentApiTests(unittest.TestCase):
                     "status": "accepted",
                     "action_type": "increase_observation",
                     "case_id": "case-001",
-                    "event_id": legacy_event_id,
+                    "event_id": event_id,
                     "tracking_ttl_seconds": 900,
                 }
             )
             self.main.llm_client.analyze = AsyncMock()
 
-            legacy_created = await self.main.create_event(
-                self.main.EventPackageIn(**request_more_context_payload(legacy_event_id))
+            created = await self.main.create_event(
+                self.main.EventPackageIn(**request_more_context_payload(event_id))
             )
-            os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = "legacy"
-            legacy_reviewed = await self.main.review_case(legacy_created.case_id)
-            legacy_detail = await self.main.get_case(legacy_created.case_id)
-            self.assertEqual(legacy_detail.timeline[-2]["entry_type"], "context_requested")
-            self.assertEqual(legacy_detail.timeline[-1]["entry_type"], "edge_action_dispatched")
-            legacy_context_payload = legacy_detail.timeline[-2]["payload"]
-            legacy_action_payload = legacy_detail.timeline[-1]["payload"]
-
-            langgraph_event_id = "event-912-langgraph"
-            self.main.edge_client.request_context = AsyncMock(
-                return_value={
-                    "event_id": langgraph_event_id,
-                    "evidence_id": f"evidence-{langgraph_event_id}",
-                    "level": "summary_plus",
-                    "payload": {"summary": {"packet_count": 8}},
-                }
-            )
-            self.main.edge_client.dispatch_action = AsyncMock(
-                return_value={
-                    "status": "accepted",
-                    "action_type": "increase_observation",
-                    "case_id": "case-001",
-                    "event_id": langgraph_event_id,
-                    "tracking_ttl_seconds": 900,
-                }
-            )
-
-            langgraph_created = await self.main.create_event(
-                self.main.EventPackageIn(**request_more_context_payload(langgraph_event_id))
-            )
-            os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = "langgraph"
-            os.environ["CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH"] = str(
-                Path(self.tmpdir.name) / "central-agent-review-checkpoints.db"
-            )
-
-            reviewed = await self.main.review_case(langgraph_created.case_id)
-            detail = await self.main.get_case(langgraph_created.case_id)
-            langgraph_context_payload = detail.timeline[-2]["payload"]
-            langgraph_action_payload = detail.timeline[-1]["payload"]
+            reviewed = await self.main.review_case(created.case_id)
+            detail = await self.main.get_case(created.case_id)
+            context_payload = detail.timeline[-2]["payload"]
+            action_payload = detail.timeline[-1]["payload"]
 
             self.assertEqual(reviewed.decision, "request_more_context")
-            self.assertEqual(legacy_reviewed.decision, "request_more_context")
             self.assertEqual(
                 reviewed.context,
                 {
-                    "event_id": langgraph_event_id,
-                    "evidence_id": f"evidence-{langgraph_event_id}",
+                    "event_id": event_id,
+                    "evidence_id": f"evidence-{event_id}",
                     "level": "summary_plus",
                     "payload": {"summary": {"packet_count": 8}},
                 },
             )
             self.assertEqual(detail.timeline[-2]["entry_type"], "context_requested")
             self.assertEqual(detail.timeline[-1]["entry_type"], "edge_action_dispatched")
-            self.assertEqual(
-                set(langgraph_context_payload.keys()),
-                set(legacy_context_payload.keys()),
-            )
-            self.assertEqual(langgraph_context_payload["reason"], "edge_signal_low")
-            self.assertEqual(langgraph_context_payload["edge_id"], "edge1")
-            self.assertEqual(langgraph_context_payload["event_id"], langgraph_event_id)
-            self.assertEqual(
-                langgraph_context_payload["evidence_id"],
-                f"evidence-{langgraph_event_id}",
-            )
-            self.assertEqual(langgraph_context_payload["level"], "summary_plus")
-            self.assertEqual(langgraph_context_payload["response"], reviewed.context)
+            self.assertEqual(context_payload["reason"], "edge_signal_low")
+            self.assertEqual(context_payload["edge_id"], "edge1")
+            self.assertEqual(context_payload["event_id"], event_id)
+            self.assertEqual(context_payload["evidence_id"], f"evidence-{event_id}")
+            self.assertEqual(context_payload["level"], "summary_plus")
+            self.assertEqual(context_payload["response"], reviewed.context)
             self.assertEqual(
                 detail.review,
                 {
                     "decision": "request_more_context",
-                    **langgraph_context_payload,
+                    **context_payload,
                 },
             )
+            self.assertEqual(action_payload["action_type"], "increase_observation")
+            self.assertEqual(action_payload["edge_id"], "edge1")
+            self.assertEqual(action_payload["event_id"], event_id)
             self.assertEqual(
-                set(langgraph_action_payload.keys()),
-                set(legacy_action_payload.keys()),
-            )
-            self.assertEqual(
-                langgraph_action_payload["action_type"],
-                "increase_observation",
-            )
-            self.assertEqual(langgraph_action_payload["edge_id"], "edge1")
-            self.assertEqual(langgraph_action_payload["event_id"], langgraph_event_id)
-            self.assertEqual(
-                langgraph_action_payload["response"]["action_type"],
+                action_payload["response"]["action_type"],
                 "increase_observation",
             )
             self.assertEqual(
-                langgraph_action_payload["response"]["event_id"],
-                langgraph_event_id,
+                action_payload["response"]["event_id"],
+                event_id,
             )
             self.main.llm_client.analyze.assert_not_awaited()
 
         import asyncio
 
         asyncio.run(run_test())
-

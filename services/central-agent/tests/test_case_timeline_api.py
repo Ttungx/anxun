@@ -15,7 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -52,6 +52,37 @@ def build_event_payload(edge_id: str, event_id: str, *, edge_label: str = "Botne
     }
 
 
+def _adjudication_result(final_label: str, confidence: float, reason: str, *, model: str = "mock-case-model"):
+    from app.agent.result import AgentResult
+
+    return AgentResult(
+        intent="adjudicate",
+        decision=None,
+        final_label=None,
+        confidence=None,
+        reason=reason,
+        reasoning_trace=[
+            {
+                "step": 1,
+                "tool": "resolve_case",
+                "arguments": {
+                    "case_id": "ignored",
+                    "final_label": final_label,
+                    "confidence": confidence,
+                    "reason": reason,
+                },
+                "finding": {"case_id": "ignored", "status": "resolved", "final_label": final_label},
+            }
+        ],
+        analysis={},
+        context_budget_used=0,
+        iterations=1,
+        degraded=False,
+        model=model,
+        provider_response_id="resp-timeline",
+    )
+
+
 class CaseTimelineApiTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self._saved_db_path = os.environ.get("CENTRAL_AGENT_DB_PATH")
@@ -74,21 +105,19 @@ class CaseTimelineApiTests(unittest.IsolatedAsyncioTestCase):
         self.tmpdir.cleanup()
 
     async def _create_and_review_case(self, event_id: str = "event-timeline-001") -> str:
-        self.main.llm_client.analyze = AsyncMock(
-            return_value={
-                "provider_response_id": "resp-timeline",
-                "model": "mock-case-model",
-                "analysis": {
-                    "final_label": "Botnet",
-                    "confidence": 0.91,
-                    "reason": "Edge label matches evidence.",
-                },
-            }
+        runner_mock = MagicMock()
+        runner_mock.run = AsyncMock(
+            return_value=_adjudication_result(
+                "Botnet",
+                0.91,
+                "Edge label matches evidence.",
+            )
         )
         created = await self.main.create_event(
             self.main.EventPackageIn(**build_event_payload("edge1", event_id))
         )
-        await self.main.review_case(created.case_id)
+        with patch("app.main.get_runner", return_value=runner_mock):
+            await self.main.review_case(created.case_id)
         return created.case_id
 
     async def test_timeline_entries_carry_agent_role_and_runtime(self) -> None:

@@ -13,6 +13,11 @@ from .storage import ReportStore
 LOW_SIGNAL_LABELS = {"unknown", "other", "uncertain", "unclassified"}
 TRACK_ENTITY_CONFIDENCE_THRESHOLD = 0.9
 
+# Imports deferred to avoid a circular import (runner -> ... -> review_loop is
+# not a cycle, but agent.runner imports from agent.* only; keeping this lazy
+# lets ReviewLoop accept a runner without importing it at module load).
+_AGENT_RESULT_TYPE = "AgentResult"
+
 
 def build_correction_record(
     case: dict[str, Any],
@@ -49,11 +54,16 @@ class ReviewLoop:
         llm_client: ExternalLLMClient,
         edge_client: EdgeClient,
         runtime_name: str = "legacy",
+        runner: Any = None,
     ) -> None:
         self.store = store
         self.llm_client = llm_client
         self.edge_client = edge_client
         self.runtime_name = runtime_name or "legacy"
+        # When a CentralAgentRunner is injected, Branch C (final adjudication)
+        # delegates to it instead of a single-shot llm_client.analyze call.
+        # When None (e.g. some unit tests), review_case falls back to analyze.
+        self.runner = runner
 
     async def review_case(self, case_id: str) -> dict[str, Any]:
         case = self.store.get_case(case_id)
@@ -121,41 +131,37 @@ class ReviewLoop:
                 "context": context,
             }
 
-        llm_result = await self.llm_client.analyze(
-            scope="case",
-            question="Review this case, confirm or correct the edge label, and summarize impact.",
-            intel_bundle={
-                "case": case,
-                "events": [event.get("event", {}) for event in events],
-                "correlation": correlation,
-            },
-        )
-        analysis = self._normalize_case_analysis(
-            llm_result=llm_result,
-            edge_label=edge_label,
-            edge_confidence=edge_assessment.get("edge_confidence"),
-            correlation=correlation,
-        )
-
-        if analysis.get("requires_more_context") and retrieval_ready and not context_already_pending:
-            context = await self._request_more_context(
+        # Branch C: final adjudication. When a CentralAgentRunner is wired
+        # (production), the LLM is driven through the tool-calling agent loop
+        # (adjudicate intent) and we extract its verdict from the loop result.
+        # The old "requires_more_context" branch (Branch B) is gone: under the
+        # Runner, "I need more context" is expressed by the LLM choosing to call
+        # fetch_edge_context, not by a separate flag.
+        if self.runner is not None:
+            analysis = await self._adjudicate_with_runner(
                 case_id=case_id,
-                primary_event=primary_event,
-                evidence_id=evidence_id.strip(),
-                available_levels=available_levels,
-                reason="llm_requires_more_context",
+                case=case,
+                events=events,
+                correlation=correlation,
+                edge_label=edge_label,
+                edge_confidence=edge_assessment.get("edge_confidence"),
             )
-            await self._dispatch_edge_action(
-                case_id=case_id,
-                primary_event=primary_event,
-                action_type="increase_observation",
-                payload={},
+        else:
+            llm_result = await self.llm_client.analyze(
+                scope="case",
+                question="Review this case, confirm or correct the edge label, and summarize impact.",
+                intel_bundle={
+                    "case": case,
+                    "events": [event.get("event", {}) for event in events],
+                    "correlation": correlation,
+                },
             )
-            return {
-                "case_id": case_id,
-                "decision": "request_more_context",
-                "context": context,
-            }
+            analysis = self._normalize_case_analysis(
+                llm_result=llm_result,
+                edge_label=edge_label,
+                edge_confidence=edge_assessment.get("edge_confidence"),
+                correlation=correlation,
+            )
 
         self.store.resolve_case(
             case_id,
@@ -178,7 +184,7 @@ class ReviewLoop:
             agent_role="review",
         )
 
-        if decision == "correct":
+        if decision == "correct" and not self._runner_recorded_correction(analysis):
             self.store.insert_correction(build_correction_record(case, primary_event, analysis))
 
         tracking_entity = self._tracking_entity(primary_event)
@@ -202,6 +208,113 @@ class ReviewLoop:
             "reason": analysis["reason"],
             "context": review_context,
         }
+
+    async def _adjudicate_with_runner(
+        self,
+        *,
+        case_id: str,
+        case: dict[str, Any],
+        events: list[dict[str, Any]],
+        correlation: dict[str, Any],
+        edge_label: str,
+        edge_confidence: Any,
+    ) -> dict[str, Any]:
+        """Run the adjudicate intent and normalize its verdict into the legacy
+        analysis dict shape (`final_label`, `confidence`, `reason`, plus the
+        optional context/model fields `_normalize_case_analysis` produced).
+
+        Preferred path: the LLM calls `resolve_case` as its final step, so we
+        read final_label/confidence/reason from that tool call in the trace.
+        Fallback: parse the LLM's final content as JSON; if that fails too,
+        degrade to confirming the edge label.
+        """
+        payload = {
+            "case_id": case_id,
+            "case": case,
+            "events": [event.get("event", {}) for event in events],
+            "correlation": correlation,
+        }
+        result = await self.runner.run("adjudicate", payload, case_id=case_id)
+        return self._extract_adjudication(
+            result=result,
+            edge_label=edge_label,
+            edge_confidence=edge_confidence,
+            correlation=correlation,
+        )
+
+    def _extract_adjudication(
+        self,
+        *,
+        result: Any,
+        edge_label: str,
+        edge_confidence: Any,
+        correlation: dict[str, Any],
+    ) -> dict[str, Any]:
+        # Prefer a resolve_case tool call recorded in the reasoning trace.
+        raw_label: Any = None
+        raw_confidence: Any = None
+        raw_reason: Any = None
+        trace = getattr(result, "reasoning_trace", []) or []
+        for entry in trace:
+            if not isinstance(entry, dict) or entry.get("tool") != "resolve_case":
+                continue
+            arguments = entry.get("arguments")
+            if not isinstance(arguments, dict):
+                continue
+            raw_label = arguments.get("final_label", raw_label)
+            raw_confidence = arguments.get("confidence", raw_confidence)
+            raw_reason = arguments.get("reason", raw_reason)
+
+        # Fallback: parse the LLM's final content (result.reason) as JSON.
+        if raw_label is None or raw_reason is None:
+            parsed = self._parse_adjudication_content(getattr(result, "reason", "") or "")
+            if isinstance(parsed, dict):
+                raw_label = raw_label or parsed.get("final_label")
+                raw_confidence = raw_confidence if raw_confidence is not None else parsed.get("confidence")
+                raw_reason = raw_reason or parsed.get("reason")
+
+        # Synthesize an llm_result-shaped dict and reuse the legacy normalizer
+        # so confidence clamp / label / reason fallback semantics are identical.
+        llm_result = {
+            "analysis": {
+                "final_label": raw_label if isinstance(raw_label, str) else "",
+                "confidence": raw_confidence if isinstance(raw_confidence, (int, float)) else edge_confidence,
+                "reason": raw_reason if isinstance(raw_reason, str) else "",
+            },
+            "model": getattr(result, "model", None),
+        }
+        analysis = self._normalize_case_analysis(
+            llm_result=llm_result,
+            edge_label=edge_label,
+            edge_confidence=edge_confidence,
+            correlation=correlation,
+        )
+        analysis["reasoning_trace"] = trace
+        return analysis
+
+    def _parse_adjudication_content(self, content: str) -> dict[str, Any] | None:
+        import json
+
+        from .llm_client import ExternalLLMClient  # local to avoid import cycle
+
+        stripped = ExternalLLMClient._strip_json_fence(content)
+        try:
+            parsed = json.loads(stripped)
+        except (json.JSONDecodeError, ValueError):
+            return None
+        return parsed if isinstance(parsed, dict) else None
+
+    def _runner_recorded_correction(self, analysis: dict[str, Any]) -> bool:
+        trace = analysis.get("reasoning_trace")
+        if not isinstance(trace, list):
+            return False
+        for entry in trace:
+            if not isinstance(entry, dict) or entry.get("tool") != "record_correction":
+                continue
+            finding = entry.get("finding")
+            if isinstance(finding, dict) and "error" not in finding:
+                return True
+        return False
 
     def _build_review_context(self, correlation: dict[str, Any]) -> dict[str, Any]:
         edge_ids = sorted(

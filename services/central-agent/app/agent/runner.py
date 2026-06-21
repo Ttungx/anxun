@@ -101,6 +101,11 @@ class CentralAgentRunner:
         self, call, config: IntentConfig, budget: int, case_id, intent, iteration, trace
     ) -> dict[str, Any]:
         tool_name = call.function.name
+        arguments: dict[str, Any]
+        try:
+            arguments = json.loads(call.function.arguments or "{}")
+        except (TypeError, ValueError):
+            arguments = {}
         if tool_name not in config.allowed_tools:
             result: dict[str, Any] = {"error": "tool_not_allowed", "intent": intent}
         elif tool_name == "fetch_edge_context":
@@ -108,13 +113,13 @@ class CentralAgentRunner:
                 result = {"error": "context_budget_exhausted", "limit": config.context_budget}
             else:
                 tool = self.tool_registry.get(tool_name, deps=self._tool_deps(intent))
-                result = await tool.execute(json.loads(call.function.arguments or "{}"))
+                result = await tool.execute(arguments)
                 budget -= 1
                 result["_budget_after"] = budget
         else:
             tool = self.tool_registry.get(tool_name, deps=self._tool_deps(intent))
             try:
-                result = await tool.execute(json.loads(call.function.arguments or "{}"))
+                result = await tool.execute(arguments)
             except Exception as exc:  # noqa: BLE001 — surface to the LLM, don't crash the loop
                 result = {
                     "error": "tool_execution_failed",
@@ -122,7 +127,15 @@ class CentralAgentRunner:
                     "message": str(exc),
                 }
 
-        trace.append({"step": iteration + 1, "tool": tool_name, "finding": result})
+        # Record the call arguments too, so post-loop adapters (e.g. the
+        # adjudication adapter extracting resolve_case's final_label/confidence)
+        # can read what the LLM decided without re-parsing the raw arguments.
+        trace.append({
+            "step": iteration + 1,
+            "tool": tool_name,
+            "arguments": arguments,
+            "finding": result,
+        })
         self._audit(case_id, intent, iteration, tool_name, call.function.arguments, result, budget)
         return result
 

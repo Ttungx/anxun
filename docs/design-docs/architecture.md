@@ -56,7 +56,7 @@ central-agent 由 `CentralAgentRunner`（agent loop）驱动：LLM 经原生 fun
 - **advise**（`/chat`，只读工具）：管理员态势顾问，基于当前态势回答自由提问
 - **resolve**：产出最终标签、置信度、理由，写入 correction record；每次 tool call 写 `tool_executed` timeline（可审计、可回放）
 
-> 过渡状态：`/review` 当前仍走 legacy `review_loop`（确定性编排），`/chat`、`/network/analyze`、`/edges/{id}/analyze` 已切到 Runner。legacy runtime 删除后 `/review` 迁移到 Runner 的 adjudicate intent。
+> 当前状态：`/review` 已迁移到 Runner 的 adjudicate intent；Branch A 低信号场景仍保留确定性 request_more_context 快路径。
 
 机制约束：`max_iter`（默认 8）兜底防 LLM 死循环；`context_budget`（默认 3）限制端云回拉次数；工具参数双重校验（Pydantic + edge_client SSRF/正则）；LLM 只在确定性情报解读（`get_flow_intel` 的特征阈值规则）之上推理，不接触原始 pcap/payload。
 

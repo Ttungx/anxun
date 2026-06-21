@@ -48,7 +48,7 @@ class CentralAgentBootstrapTests(unittest.TestCase):
         module = importlib.import_module("app.main")
         self.assertTrue(hasattr(module, "app"))
 
-    def test_module_imports_with_langgraph_runtime_env(self):
+    def test_module_imports_ignores_removed_review_runtime_env(self):
         os.environ["CENTRAL_AGENT_REVIEW_RUNTIME"] = "langgraph"
         os.environ["CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH"] = str(
             Path(self.tmpdir.name) / "central-agent-review-checkpoints.db"

@@ -167,8 +167,6 @@ adapter 热切换默认保持关闭：
 | `CENTRAL_AGENT_DB_PATH` | `/app/data/central-agent.db` | central SQLite 路径，包含 reports、cases、corrections |
 | `CENTRAL_AGENT_CONTEXT_BUDGET` | `3` | CentralAgentRunner 每次 run 允许的 `fetch_edge_context` 回拉次数上限（端云带宽约束） |
 | `CENTRAL_AGENT_MAX_ITERATIONS` | `8` | CentralAgentRunner 的 LLM↔tool 循环最大迭代数，到顶强制降级 finalize |
-| `CENTRAL_AGENT_REVIEW_RUNTIME` | `legacy` | `legacy` or `langgraph`（仅 `/review` 用；待 legacy review_loop 删除后本项移除） |
-| `CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH` | `/app/data/central-agent-review-checkpoints.db` | LangGraph checkpoint SQLite path（待 legacy runtime 删除后本项移除） |
 | `EDGE_CLIENT_TIMEOUT_SECONDS` | `10` | central-to-edge context retrieval 超时 |
 | `EDGE_CONTEXT_URL_MAP` | `{}` | `edge_id -> base_url` JSON 映射，供 central 回拉 `/api/v1/events/{event_id}/context` |
 | `EXTERNAL_LLM_BASE_URL` | 空 | 开发阶段外部 LLM Base URL |
@@ -183,8 +181,8 @@ adapter 热切换默认保持关闭：
 - 这只是算力受限下的开发替代；部署策略仍应按“central 本地 LLM”做网络与隐私边界设计。
 - 多 edge 联动前，必须补齐 `EDGE_CONTEXT_URL_MAP`，否则 central 无法对指定 edge 发起补证。
 - `/chat`、`/network/analyze`、`/edges/{id}/analyze` 已委托 `CentralAgentRunner`（advise/investigate intent），受 `CENTRAL_AGENT_CONTEXT_BUDGET` 与 `CENTRAL_AGENT_MAX_ITERATIONS` 约束。
-- `/api/v1/cases/{id}/review` 仍走 legacy runtime（`CENTRAL_AGENT_REVIEW_RUNTIME`），待后续删除 legacy `review_loop` 后迁移到 Runner（adjudicate intent）。届时 `CENTRAL_AGENT_REVIEW_RUNTIME` 与 `CENTRAL_AGENT_REVIEW_CHECKPOINT_DB_PATH` 一并移除。
-- business truth is `cases` / `case_timeline` / `corrections`; checkpoint DB is separate/local execution state, not business truth。
+- `/api/v1/cases/{id}/review` 已委托 `CentralAgentRunner`（adjudicate intent）；Branch A 低信号场景仍可确定性请求更多上下文。
+- business truth is `cases` / `case_timeline` / `corrections`; Runner execution state is not business truth。
 
 ## 5. 部署模式
 
