@@ -1,5 +1,6 @@
 import sys
 from pathlib import Path
+from datetime import datetime, timedelta
 
 SERVICE_DIR = Path(__file__).resolve().parents[1]
 if str(SERVICE_DIR) not in sys.path:
@@ -10,6 +11,109 @@ from app.incident_aggregator import aggregate_incidents
 
 
 class AggregateIncidentsTests(unittest.TestCase):
+
+    def _suspicious_flow(
+        self,
+        index,
+        *,
+        dst_ip="10.0.0.10",
+        dst_port=443,
+        src_port=None,
+        start_time=None,
+        packet_count=2,
+        byte_count=400,
+    ):
+        return {
+            "id": f"threat-{index:03d}",
+            "five_tuple": {
+                "src_ip": f"10.0.1.{index % 250 + 1}",
+                "src_port": src_port if src_port is not None else 50000 + index,
+                "dst_ip": dst_ip,
+                "dst_port": dst_port,
+                "protocol": "TCP",
+            },
+            "flow_metadata": {
+                "start_time": start_time,
+                "packet_count": packet_count,
+                "byte_count": byte_count,
+            },
+            "classification": {
+                "final_label": "Suspicious",
+                "evidence_signals": ["anomaly_score"],
+            },
+        }
+
+    def test_periodic_suspicious_bucket_upgrades_to_c2_incident(self):
+        base_time = datetime(2026, 1, 1, 0, 0, 0)
+        threats = [
+            self._suspicious_flow(
+                i,
+                src_port=4444,
+                start_time=(base_time + timedelta(seconds=i * 16.5)).isoformat(),
+            )
+            for i in range(48)
+        ]
+
+        incidents = aggregate_incidents(threats)
+
+        self.assertEqual(len(incidents), 1)
+        incident = incidents[0]
+        self.assertEqual(incident["base_label"], "Suspicious")
+        self.assertEqual(incident["final_label"], "C2")
+        self.assertEqual(incident["risk_level"], "high")
+        self.assertEqual(incident["refined_confidence"], 0.86)
+        self.assertIn("c2_beacon", incident["classification_reason"])
+        self.assertEqual(incident["behavior_features"]["flow_count"], 48)
+        self.assertIs(
+            incident["behavior_features"]["interval_distribution"]["is_periodic"],
+            True,
+        )
+
+    def test_scan_like_suspicious_bucket_upgrades_to_scan_incident(self):
+        base_time = datetime(2026, 1, 1, 0, 0, 0)
+        intervals = [0, 0.2, 1.4, 4.2, 4.4, 5.6, 8.4, 8.6]
+        threats = [
+            self._suspicious_flow(
+                i,
+                dst_port=22,
+                start_time=(base_time + timedelta(seconds=offset)).isoformat(),
+                packet_count=2,
+                byte_count=900,
+            )
+            for i, offset in enumerate(intervals)
+        ]
+
+        incidents = aggregate_incidents(threats)
+
+        self.assertEqual(len(incidents), 1)
+        incident = incidents[0]
+        self.assertEqual(incident["base_label"], "Suspicious")
+        self.assertEqual(incident["final_label"], "Scan")
+        self.assertEqual(incident["refined_confidence"], 0.82)
+        self.assertIn("scan_burst", incident["classification_reason"])
+        self.assertEqual(incident["behavior_features"]["flow_count"], 8)
+
+    def test_non_suspicious_incident_preserves_base_label_with_behavior_fields(self):
+        threats = [
+            {
+                "id": "threat-001",
+                "five_tuple": {"dst_ip": "10.0.0.10", "dst_port": 445},
+                "classification": {"final_label": "Exploit"},
+            },
+        ]
+
+        incidents = aggregate_incidents(threats)
+
+        self.assertEqual(len(incidents), 1)
+        incident = incidents[0]
+        self.assertEqual(incident["base_label"], "Exploit")
+        self.assertEqual(incident["final_label"], "Exploit")
+        self.assertEqual(incident["refined_confidence"], 0.5)
+        self.assertEqual(
+            incident["classification_reason"],
+            "behavior_rule: no_refinement",
+        )
+        self.assertEqual(incident["behavior_features"]["flow_count"], 1)
 
     def test_aggregate_incidents_groups_related_smb_findings(self):
         """Two threats with same (label, dst_ip, dst_port) → one incident."""
