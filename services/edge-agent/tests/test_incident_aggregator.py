@@ -328,6 +328,39 @@ class AggregateIncidentsTests(unittest.TestCase):
         self.assertEqual(len(incidents), 1)
         self.assertEqual(incidents[0]["supporting_threat_count"], 1)
 
+    def test_aggregate_incidents_handles_non_dict_threat_entries(self):
+        threats = [
+            "malformed-threat",
+            self._suspicious_flow(1, dst_ip="", dst_port=0),
+        ]
+
+        incidents = aggregate_incidents(threats)
+
+        self.assertEqual(len(incidents), 1)
+        incident = incidents[0]
+        self.assertEqual(incident["base_label"], "Suspicious")
+        self.assertEqual(incident["supporting_threat_count"], 2)
+        self.assertEqual(incident["supporting_threat_ids"], [None, "threat-001"])
+        self.assertEqual(incident["behavior_features"]["flow_count"], 2)
+
+    def test_aggregate_incidents_handles_non_dict_nested_fields(self):
+        threats = [
+            {
+                "id": "threat-001",
+                "five_tuple": "not-a-five-tuple",
+                "classification": "not-a-classification",
+            },
+        ]
+
+        incidents = aggregate_incidents(threats)
+
+        self.assertEqual(len(incidents), 1)
+        incident = incidents[0]
+        self.assertEqual(incident["base_label"], "Suspicious")
+        self.assertEqual(incident["supporting_threat_ids"], ["threat-001"])
+        self.assertEqual(incident["primary_five_tuples"], [])
+        self.assertEqual(incident["behavior_features"]["flow_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

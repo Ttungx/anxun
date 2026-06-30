@@ -9,6 +9,7 @@ traceable link to its supporting threats via ``supporting_threat_ids``.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping
 from typing import Any
 
 from app.behavior_classifier import classify_behavior
@@ -29,12 +30,16 @@ def aggregate_incidents(threats: list[dict]) -> list[dict]:
     - supporting_threat_ids   (traceability)
     - top_evidence_signals
     - primary_five_tuples
+    - base_label
+    - refined_confidence
+    - classification_reason
+    - behavior_features
     - rationale
 
     Args:
-        threats: List of threat dicts as produced by the edge detection
-            pipeline.  Each must have at least ``id``, ``five_tuple``,
-            and ``classification`` keys.
+        threats: List of threat mappings as produced by the edge detection
+            pipeline. Malformed items and malformed nested ``five_tuple`` or
+            ``classification`` values are normalized to empty mappings.
 
     Returns:
         A list of incident dicts, sorted by supporting_threat_count
@@ -43,20 +48,23 @@ def aggregate_incidents(threats: list[dict]) -> list[dict]:
     buckets: dict[tuple[str, str, int], list[dict]] = {}
 
     for threat in threats:
-        five_tuple = threat.get("five_tuple") or {}
-        classification = threat.get("classification") or {}
+        threat_data = _as_mapping(threat)
+        five_tuple = _as_mapping(threat_data.get("five_tuple"))
+        classification = _as_mapping(threat_data.get("classification"))
 
         label = str(classification.get("final_label") or "Suspicious")
         dst_ip = str(five_tuple.get("dst_ip") or "")
         dst_port = _coerce_port(five_tuple.get("dst_port"))
 
+        normalized_threat = dict(threat_data)
+        normalized_threat["five_tuple"] = five_tuple
+        normalized_threat["classification"] = classification
+
         bucket_key = (label, dst_ip, dst_port)
-        buckets.setdefault(bucket_key, []).append(threat)
+        buckets.setdefault(bucket_key, []).append(normalized_threat)
 
     incidents: list[dict[str, Any]] = []
-    for index, ((label, dst_ip, dst_port), grouped) in enumerate(
-        sorted(buckets.items()), start=1
-    ):
+    for (label, dst_ip, dst_port), grouped in sorted(buckets.items()):
         behavior_features = extract_behavior_features(grouped)
         behavior_classification = classify_behavior(behavior_features, base_label=label)
         final_label = str(behavior_classification.get("refined_label") or label)
@@ -115,6 +123,12 @@ def aggregate_incidents(threats: list[dict]) -> list[dict]:
     incidents.sort(key=lambda inc: inc["supporting_threat_count"], reverse=True)
 
     return incidents
+
+
+def _as_mapping(value: Any) -> dict[str, Any]:
+    if isinstance(value, Mapping):
+        return dict(value)
+    return {}
 
 
 def _coerce_port(value) -> int:
