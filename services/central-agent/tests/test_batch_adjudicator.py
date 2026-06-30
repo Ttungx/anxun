@@ -1,0 +1,286 @@
+import asyncio
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+
+SERVICE_DIR = Path(__file__).resolve().parents[1]
+if str(SERVICE_DIR) not in sys.path:
+    sys.path.insert(0, str(SERVICE_DIR))
+
+
+class RunnerStub:
+    def __init__(
+        self,
+        result=None,
+        *,
+        error: Exception | None = None,
+        gate: asyncio.Event | None = None,
+    ):
+        self._result = result
+        self._error = error
+        self._gate = gate
+        self.calls: list[dict] = []
+
+    async def run(self, intent: str, payload: dict, *, case_id: str):
+        self.calls.append({"intent": intent, "payload": payload, "case_id": case_id})
+        if self._gate is not None:
+            await self._gate.wait()
+        if self._error is not None:
+            raise self._error
+        return self._result
+
+
+class StoreStub:
+    def __init__(self):
+        self.list_cases_calls: list[tuple[int, str | None]] = []
+        self.has_been_reviewed_map: dict[str, bool] = {}
+        self.cases: dict[str, dict] = {}
+        self.events: dict[str, list[dict]] = {}
+        self.correlations: dict[str, dict] = {}
+        self.timeline: list[dict] = []
+        self.resolutions: list[dict] = []
+        self.corrections: list[dict] = []
+
+    def list_cases(self, limit: int = 50, *, status: str | None = None):
+        self.list_cases_calls.append((limit, status))
+        return list(self.cases.values())[:limit]
+
+    def has_been_reviewed(self, case_id: str) -> bool:
+        return self.has_been_reviewed_map.get(case_id, False)
+
+    def get_case(self, case_id: str):
+        return self.cases.get(case_id)
+
+    def list_case_events(self, case_id: str):
+        return list(self.events.get(case_id, []))
+
+    def build_correlation_summary(self, case_id: str):
+        return self.correlations.get(case_id, {"edge_ids": [], "cross_edge_signal_count": 0})
+
+    def resolve_case(self, case_id: str, *, final_label, final_confidence, resolution_reason):
+        self.resolutions.append(
+            {
+                "case_id": case_id,
+                "final_label": final_label,
+                "final_confidence": final_confidence,
+                "resolution_reason": resolution_reason,
+            }
+        )
+
+    def append_timeline_entry(self, case_id: str, entry_type: str, payload: dict, **kwargs):
+        self.timeline.append(
+            {
+                "case_id": case_id,
+                "entry_type": entry_type,
+                "payload": payload,
+                "kwargs": kwargs,
+            }
+        )
+
+    def insert_correction(self, record: dict):
+        self.corrections.append(record)
+
+
+def build_case(case_id: str, *, status: str = "new") -> dict:
+    return {
+        "case_id": case_id,
+        "primary_event_id": f"event-{case_id}",
+        "status": status,
+        "edge_ids": ["edge-a"],
+    }
+
+
+def build_event(case_id: str, *, edge_label: str = "Botnet") -> dict:
+    event_id = f"event-{case_id}"
+    return {
+        "case_id": case_id,
+        "event_id": event_id,
+        "edge_id": "edge-a",
+        "flow_id": f"flow-{case_id}",
+        "event": {
+            "identity": {"flow_id": f"flow-{case_id}"},
+            "edge_assessment": {
+                "edge_label": edge_label,
+                "edge_confidence": 0.88,
+            },
+            "lightweight_evidence": {"key_tokens": ["dns"]},
+        },
+    }
+
+
+def build_result(
+    *,
+    final_label: str,
+    confidence: float,
+    reason: str,
+    reasoning_trace: list[dict] | None = None,
+):
+    trace = list(reasoning_trace or [])
+    if not trace:
+        trace = [
+            {
+                "step": 1,
+                "tool": "resolve_case",
+                "arguments": {
+                    "case_id": "ignored",
+                    "final_label": final_label,
+                    "confidence": confidence,
+                    "reason": reason,
+                },
+                "finding": {
+                    "case_id": "ignored",
+                    "status": "resolved",
+                    "final_label": final_label,
+                },
+            }
+        ]
+    return SimpleNamespace(
+        final_label=final_label,
+        confidence=confidence,
+        reason=reason,
+        reasoning_trace=trace,
+        analysis={},
+        model="mock-case-model",
+        provider_response_id="resp-batch",
+    )
+
+
+class BatchAdjudicatorTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        from app.batch_adjudicator import BatchAdjudicator
+
+        self.BatchAdjudicator = BatchAdjudicator
+
+    async def test_disabled_mode_does_nothing(self):
+        store = StoreStub()
+        adjudicator = self.BatchAdjudicator(
+            store=store,
+            runner_factory=lambda: RunnerStub(),
+            enabled=False,
+        )
+
+        await adjudicator._run_once()
+
+        self.assertEqual(store.list_cases_calls, [])
+
+    async def test_run_once_lists_new_cases_with_limit_50(self):
+        store = StoreStub()
+        adjudicator = self.BatchAdjudicator(
+            store=store,
+            runner_factory=lambda: RunnerStub(),
+        )
+
+        await adjudicator._run_once()
+
+        self.assertEqual(store.list_cases_calls, [(50, "new")])
+
+    async def test_already_reviewed_case_is_skipped(self):
+        store = StoreStub()
+        store.cases["case-1"] = build_case("case-1")
+        store.events["case-1"] = [build_event("case-1")]
+        store.has_been_reviewed_map["case-1"] = True
+        runner = RunnerStub()
+        adjudicator = self.BatchAdjudicator(store=store, runner_factory=lambda: runner)
+
+        await adjudicator._run_once()
+
+        self.assertEqual(runner.calls, [])
+        self.assertEqual(store.resolutions, [])
+        self.assertEqual(store.timeline, [])
+
+    async def test_single_case_resolves_and_appends_case_reviewed(self):
+        store = StoreStub()
+        store.cases["case-1"] = build_case("case-1")
+        store.events["case-1"] = [build_event("case-1", edge_label="Botnet")]
+        store.correlations["case-1"] = {
+            "edge_ids": ["edge-a", "edge-b"],
+            "cross_edge_signal_count": 2,
+            "cross_edge_signals": [
+                {
+                    "signal_type": "shared_identity",
+                    "signal_value": "user_id:alice",
+                    "edge_ids": ["edge-a", "edge-b"],
+                }
+            ],
+        }
+        runner = RunnerStub(
+            build_result(
+                final_label="Phishing",
+                confidence=0.94,
+                reason="matched cross-edge phishing pattern",
+            )
+        )
+        adjudicator = self.BatchAdjudicator(store=store, runner_factory=lambda: runner)
+
+        await adjudicator._run_once()
+
+        self.assertEqual(len(store.resolutions), 1)
+        self.assertEqual(store.resolutions[0]["final_label"], "Phishing")
+        self.assertEqual(len(store.timeline), 1)
+        entry = store.timeline[0]
+        self.assertEqual(entry["entry_type"], "case_reviewed")
+        self.assertEqual(entry["payload"]["decision"], "correct")
+        self.assertEqual(entry["payload"]["final_label"], "Phishing")
+        self.assertEqual(entry["payload"]["final_confidence"], 0.94)
+        self.assertEqual(entry["payload"]["resolution_reason"], "matched cross-edge phishing pattern")
+        self.assertEqual(entry["payload"]["trigger"], "batch_adjudicator")
+        self.assertEqual(entry["kwargs"]["agent_role"], "review")
+        self.assertEqual(entry["kwargs"]["runtime"], "runner")
+        self.assertEqual(len(store.corrections), 1)
+        self.assertEqual(store.corrections[0]["central_label"], "Phishing")
+        self.assertEqual(runner.calls[0]["payload"]["case"], store.cases["case-1"])
+        self.assertEqual(runner.calls[0]["payload"]["events"], store.events["case-1"])
+        self.assertEqual(runner.calls[0]["payload"]["correlation"], store.correlations["case-1"])
+
+    async def test_same_case_cannot_be_adjudicated_concurrently_twice(self):
+        store = StoreStub()
+        store.cases["case-1"] = build_case("case-1")
+        store.events["case-1"] = [build_event("case-1")]
+        gate = asyncio.Event()
+        runner = RunnerStub(
+            build_result(final_label="Botnet", confidence=0.88, reason="confirmed"),
+            gate=gate,
+        )
+        adjudicator = self.BatchAdjudicator(store=store, runner_factory=lambda: runner)
+
+        first = asyncio.create_task(adjudicator._adjudicate_case("case-1"))
+        await asyncio.sleep(0)
+        second = asyncio.create_task(adjudicator._adjudicate_case("case-1"))
+        await asyncio.sleep(0)
+        gate.set()
+        await asyncio.gather(first, second)
+
+        self.assertEqual(len(runner.calls), 1)
+        self.assertEqual(len(store.resolutions), 1)
+
+    async def test_runner_error_on_one_case_does_not_stop_other_cases(self):
+        store = StoreStub()
+        store.cases["case-1"] = build_case("case-1")
+        store.cases["case-2"] = build_case("case-2")
+        store.events["case-1"] = [build_event("case-1")]
+        store.events["case-2"] = [build_event("case-2")]
+
+        runners = {
+            "case-1": RunnerStub(error=RuntimeError("runner exploded")),
+            "case-2": RunnerStub(
+                build_result(final_label="Botnet", confidence=0.92, reason="confirmed")
+            ),
+        }
+
+        def runner_factory():
+            class RoutedRunner:
+                async def run(self, intent: str, payload: dict, *, case_id: str):
+                    return await runners[case_id].run(intent, payload, case_id=case_id)
+
+            return RoutedRunner()
+
+        adjudicator = self.BatchAdjudicator(store=store, runner_factory=runner_factory)
+
+        await adjudicator._run_once()
+
+        self.assertEqual(len(store.resolutions), 1)
+        self.assertEqual(store.resolutions[0]["case_id"], "case-2")
+        self.assertEqual(len(store.timeline), 1)
+        self.assertEqual(store.timeline[0]["case_id"], "case-2")
