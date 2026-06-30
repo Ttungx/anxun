@@ -86,6 +86,69 @@ class CrossEdgeStorageTests(unittest.TestCase):
         self.assertEqual(self.store.get_case(target["case_id"])["edge_ids"], ["edge-a", "edge-b"])
         self.assertIsNotNone(self.store.get_case(source["case_id"]))
 
+    def test_merge_case_into_moves_case_scoped_side_records(self):
+        target = self.store.insert_event(self._event_payload(event_id="event-target", edge_id="edge-a"))
+        source = self.store.insert_event(self._event_payload(event_id="event-source", edge_id="edge-b"))
+        source_case_id = source["case_id"]
+        target_case_id = target["case_id"]
+
+        self.store.append_timeline_entry(
+            source_case_id,
+            "case_reviewed",
+            {"decision": "confirmed"},
+            created_at=self._iso_minutes_ago(4),
+        )
+        action_id = self.store.record_action_dispatch(
+            case_id=source_case_id,
+            edge_id="edge-b",
+            event_id="event-source",
+            action_type="quarantine_host",
+            payload={"host_id": "host-b"},
+            dispatched_at=self._iso_minutes_ago(3),
+        )
+        self.store.insert_correction(
+            {
+                "record_id": "corr-source",
+                "case_id": source_case_id,
+                "event_id": "event-source",
+                "edge_id": "edge-b",
+                "flow_id": "flow-event-source",
+                "edge_label": "Suspicious",
+                "edge_confidence": 0.7,
+                "central_label": "C2",
+                "central_confidence": 0.9,
+                "correction_reason": "Merged case evidence changed the adjudication.",
+                "initial_evidence_summary": {"edge_label": "Suspicious"},
+                "retrieved_context_summary": {"peer_edges": ["edge-a"]},
+                "model_versions": {"central": "central-v2"},
+                "review_status": "confirmed",
+                "created_at": self._iso_minutes_ago(2),
+            }
+        )
+
+        migrated_count = self.store.merge_case_into(source_case_id, target_case_id)
+
+        self.assertEqual(migrated_count, 1)
+        target_timeline_types = [
+            entry["entry_type"] for entry in self.store.list_case_timeline(target_case_id)
+        ]
+        self.assertIn("case_reviewed", target_timeline_types)
+        self.assertNotIn(
+            "case_reviewed",
+            [entry["entry_type"] for entry in self.store.list_case_timeline(source_case_id)],
+        )
+        self.assertEqual(
+            [action["action_id"] for action in self.store.list_case_actions(target_case_id)],
+            [action_id],
+        )
+        self.assertEqual(self.store.list_case_actions(source_case_id), [])
+        correction_by_id = {
+            correction["record_id"]: correction
+            for correction in self.store.list_corrections(limit=10)
+        }
+        self.assertEqual(correction_by_id["corr-source"]["case_id"], target_case_id)
+        self.assertIsNotNone(self.store.get_case(source_case_id))
+
 
 if __name__ == "__main__":
     unittest.main()

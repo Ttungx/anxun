@@ -380,6 +380,11 @@ class ReportStore:
                 "UPDATE case_events SET case_id = ? WHERE case_id = ?",
                 (normalized_target, normalized_source),
             )
+            for table in ("case_timeline", "case_actions", "corrections"):
+                connection.execute(
+                    f"UPDATE {table} SET case_id = ? WHERE case_id = ?",
+                    (normalized_target, normalized_source),
+                )
             connection.execute(
                 "UPDATE cases SET edge_ids_json = ?, updated_at = ? WHERE case_id = ?",
                 (self._encode_json(merged_edge_ids), updated_at, normalized_target),
