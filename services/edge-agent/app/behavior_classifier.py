@@ -45,13 +45,17 @@ def classify_behavior(features: dict[str, Any], base_label: str = "Suspicious") 
         flow_count < 0
         or source_burst_score < 0
         or total_packet_count < 0
+        or (total_byte_count is not None and total_byte_count < 0)
     ):
         return default
 
+    is_periodic = interval_distribution.get("is_periodic")
+    if not isinstance(is_periodic, bool):
+        return default
+
     if (
-        interval_distribution.get("is_periodic") is True
+        is_periodic is True
         and total_byte_count is not None
-        and total_byte_count >= 0
         and flow_count >= C2_MIN_FLOW_COUNT
         and source_burst_score <= C2_MAX_SOURCE_BURST_SCORE
         and total_packet_count <= flow_count * C2_MAX_PACKETS_PER_FLOW
@@ -79,7 +83,7 @@ def classify_behavior(features: dict[str, Any], base_label: str = "Suspicious") 
         flow_count >= SCAN_MIN_FLOW_COUNT
         and source_burst_score >= SCAN_MIN_SOURCE_BURST_SCORE
         and median_seconds <= SCAN_MAX_MEDIAN_SECONDS
-        and (interval_distribution.get("is_periodic") is False or cv >= SCAN_MIN_CV)
+        and (is_periodic is False or cv >= SCAN_MIN_CV)
         and total_packet_count >= flow_count
     ):
         return {

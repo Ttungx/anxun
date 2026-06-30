@@ -190,6 +190,36 @@ def test_scan_rule_does_not_require_total_byte_count():
     assert result["refined_confidence"] == 0.82
 
 
+def test_scan_rule_requires_boolean_is_periodic():
+    for is_periodic in (None, "false", 0):
+        features = _scan_features()
+        if is_periodic is None:
+            features["interval_distribution"].pop("is_periodic")
+        else:
+            features["interval_distribution"]["is_periodic"] = is_periodic
+
+        result = classify_behavior(features, base_label="Suspicious")
+
+        assert result == {
+            "refined_label": "Suspicious",
+            "refined_confidence": 0.5,
+            "classification_reason": "behavior_rule: no_refinement",
+        }
+
+
+def test_negative_total_byte_count_preserves_base_label_for_scan():
+    result = classify_behavior(
+        _scan_features(total_byte_count=-1),
+        base_label="Suspicious",
+    )
+
+    assert result == {
+        "refined_label": "Suspicious",
+        "refined_confidence": 0.5,
+        "classification_reason": "behavior_rule: no_refinement",
+    }
+
+
 def test_periodic_c2_like_behavior_upgrades_to_c2_not_scan():
     result = classify_behavior(
         _scan_features(
