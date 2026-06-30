@@ -7,11 +7,13 @@ ENV PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple/ \
 
 WORKDIR /app
 
-RUN sed -i 's|http://deb.debian.org/debian|http://mirrors.aliyun.com/debian|g; s|http://deb.debian.org/debian-security|http://mirrors.aliyun.com/debian-security|g' /etc/apt/sources.list.d/debian.sources \
-    && sed -i 's|https://deb.debian.org/debian|http://mirrors.aliyun.com/debian|g; s|https://deb.debian.org/debian-security|http://mirrors.aliyun.com/debian-security|g; s|http://security.debian.org/debian-security|http://mirrors.aliyun.com/debian-security|g; s|https://security.debian.org/debian-security|http://mirrors.aliyun.com/debian-security|g' /etc/apt/sources.list.d/debian.sources \
-    && printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::ForceIPv4 "true";\n' > /etc/apt/apt.conf.d/80-retries \
-    && apt-get update && apt-get install -y --no-install-recommends \
-    curl \
+RUN rm -f /etc/apt/sources.list.d/debian.sources \
+    && printf 'deb https://deb.debian.org/debian trixie main\n' > /etc/apt/sources.list \
+    && printf 'deb https://deb.debian.org/debian trixie-updates main\n' >> /etc/apt/sources.list \
+    && printf 'deb https://deb.debian.org/debian-security trixie-security main\n' >> /etc/apt/sources.list \
+    && printf 'Acquire::Retries "5";\nAcquire::https::Timeout "30";\nAcquire::ForceIPv4 "true";\n' > /etc/apt/apt.conf.d/80-retries \
+    && for i in 1 2 3 4 5; do apt-get update && break || sleep 5; done \
+    && for i in 1 2 3 4 5; do apt-get install -y --no-install-recommends --fix-missing curl && break || (apt-get clean && sleep 5); done \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
