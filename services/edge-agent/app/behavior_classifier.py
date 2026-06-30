@@ -6,10 +6,15 @@ from typing import Any
 
 NO_REFINEMENT_CONFIDENCE = 0.5
 C2_BEACON_CONFIDENCE = 0.86
+SCAN_CONFIDENCE = 0.82
 C2_MIN_FLOW_COUNT = 3
 C2_MAX_SOURCE_BURST_SCORE = 1.0
 C2_MAX_PACKETS_PER_FLOW = 10
 C2_MAX_BYTES_PER_FLOW = 2048
+SCAN_MIN_FLOW_COUNT = 5
+SCAN_MIN_SOURCE_BURST_SCORE = 0.8
+SCAN_MAX_MEDIAN_SECONDS = 2.0
+SCAN_MIN_CV = 0.5
 
 
 def classify_behavior(features: dict[str, Any], base_label: str = "Suspicious") -> dict[str, Any]:
@@ -32,9 +37,7 @@ def classify_behavior(features: dict[str, Any], base_label: str = "Suspicious") 
         flow_count is None
         or source_burst_score is None
         or total_packet_count is None
-        or total_byte_count is None
         or not isinstance(interval_distribution, dict)
-        or interval_distribution.get("is_periodic") is not True
     ):
         return default
 
@@ -42,12 +45,14 @@ def classify_behavior(features: dict[str, Any], base_label: str = "Suspicious") 
         flow_count < 0
         or source_burst_score < 0
         or total_packet_count < 0
-        or total_byte_count < 0
     ):
         return default
 
     if (
-        flow_count >= C2_MIN_FLOW_COUNT
+        interval_distribution.get("is_periodic") is True
+        and total_byte_count is not None
+        and total_byte_count >= 0
+        and flow_count >= C2_MIN_FLOW_COUNT
         and source_burst_score <= C2_MAX_SOURCE_BURST_SCORE
         and total_packet_count <= flow_count * C2_MAX_PACKETS_PER_FLOW
         and total_byte_count <= flow_count * C2_MAX_BYTES_PER_FLOW
@@ -61,6 +66,31 @@ def classify_behavior(features: dict[str, Any], base_label: str = "Suspicious") 
                 f"source_burst_score={source_burst_score} "
                 f"total_packet_count={_format_number(total_packet_count)} "
                 f"total_byte_count={_format_number(total_byte_count)}"
+            ),
+        }
+
+    median_seconds = _coerce_number(interval_distribution.get("median_seconds"))
+    cv = _coerce_number(interval_distribution.get("cv"))
+
+    if median_seconds is None or cv is None or median_seconds < 0 or cv < 0:
+        return default
+
+    if (
+        flow_count >= SCAN_MIN_FLOW_COUNT
+        and source_burst_score >= SCAN_MIN_SOURCE_BURST_SCORE
+        and median_seconds <= SCAN_MAX_MEDIAN_SECONDS
+        and (interval_distribution.get("is_periodic") is False or cv >= SCAN_MIN_CV)
+        and total_packet_count >= flow_count
+    ):
+        return {
+            "refined_label": "Scan",
+            "refined_confidence": SCAN_CONFIDENCE,
+            "classification_reason": (
+                "behavior_rule: scan_burst "
+                f"flow_count={_format_number(flow_count)} "
+                f"source_burst_score={source_burst_score} "
+                f"median_seconds={median_seconds} "
+                f"cv={cv}"
             ),
         }
 

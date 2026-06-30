@@ -33,6 +33,33 @@ def _features(
     }
 
 
+def _scan_features(
+    *,
+    flow_count: int = 8,
+    is_periodic=False,
+    source_burst_score=0.92,
+    median_seconds=1.2,
+    cv=0.8,
+    total_packet_count: int = 16,
+    total_byte_count: int = 4096,
+) -> dict:
+    features = _features(
+        flow_count=flow_count,
+        is_periodic=is_periodic,
+        source_burst_score=source_burst_score,
+        total_packet_count=total_packet_count,
+        total_byte_count=total_byte_count,
+    )
+    features["interval_distribution"] = {
+        "intervals_seconds": [0.2, 1.2, 2.8],
+        "median_seconds": median_seconds,
+        "mean_seconds": 1.4,
+        "cv": cv,
+        "is_periodic": is_periodic,
+    }
+    return features
+
+
 def test_periodic_low_volume_suspicious_behavior_upgrades_to_c2():
     result = classify_behavior(_features(), base_label="Suspicious")
 
@@ -130,6 +157,106 @@ def test_non_suspicious_base_label_is_preserved_even_when_periodic():
 def test_missing_or_malformed_interval_distribution_preserves_base_label():
     for interval_distribution in (None, "bad", {"is_periodic": "true"}, {}):
         features = _features()
+        features["interval_distribution"] = interval_distribution
+
+        result = classify_behavior(features, base_label="Suspicious")
+
+        assert result == {
+            "refined_label": "Suspicious",
+            "refined_confidence": 0.5,
+            "classification_reason": "behavior_rule: no_refinement",
+        }
+
+
+def test_high_burst_short_non_periodic_suspicious_behavior_upgrades_to_scan():
+    result = classify_behavior(_scan_features(), base_label="Suspicious")
+
+    assert result["refined_label"] == "Scan"
+    assert result["refined_confidence"] == 0.82
+    assert "scan_burst" in result["classification_reason"]
+    assert "flow_count=8" in result["classification_reason"]
+    assert "source_burst_score=0.92" in result["classification_reason"]
+    assert "median_seconds=1.2" in result["classification_reason"]
+    assert "cv=0.8" in result["classification_reason"]
+
+
+def test_scan_rule_does_not_require_total_byte_count():
+    features = _scan_features()
+    features.pop("total_byte_count")
+
+    result = classify_behavior(features, base_label="Suspicious")
+
+    assert result["refined_label"] == "Scan"
+    assert result["refined_confidence"] == 0.82
+
+
+def test_periodic_c2_like_behavior_upgrades_to_c2_not_scan():
+    result = classify_behavior(
+        _scan_features(
+            flow_count=5,
+            is_periodic=True,
+            source_burst_score=0.9,
+            median_seconds=1.2,
+            cv=0.6,
+            total_packet_count=10,
+            total_byte_count=2000,
+        ),
+        base_label="Suspicious",
+    )
+
+    assert result["refined_label"] == "C2"
+    assert result["refined_confidence"] == 0.86
+    assert "c2_beacon" in result["classification_reason"]
+    assert "scan_burst" not in result["classification_reason"]
+
+
+def test_short_low_burst_suspicious_behavior_keeps_base_label():
+    result = classify_behavior(
+        _scan_features(source_burst_score=0.79),
+        base_label="Suspicious",
+    )
+
+    assert result == {
+        "refined_label": "Suspicious",
+        "refined_confidence": 0.5,
+        "classification_reason": "behavior_rule: no_refinement",
+    }
+
+
+def test_high_burst_long_median_interval_keeps_base_label():
+    result = classify_behavior(
+        _scan_features(median_seconds=2.1),
+        base_label="Suspicious",
+    )
+
+    assert result == {
+        "refined_label": "Suspicious",
+        "refined_confidence": 0.5,
+        "classification_reason": "behavior_rule: no_refinement",
+    }
+
+
+def test_non_suspicious_base_label_is_preserved_even_when_scan_like():
+    result = classify_behavior(_scan_features(), base_label="Benign")
+
+    assert result == {
+        "refined_label": "Benign",
+        "refined_confidence": 0.5,
+        "classification_reason": "behavior_rule: no_refinement",
+    }
+
+
+def test_malformed_scan_interval_values_preserve_base_label():
+    examples = (
+        {"median_seconds": "bad", "cv": 0.8, "is_periodic": False},
+        {"median_seconds": 1.2, "cv": "bad", "is_periodic": True},
+        {"cv": 0.8, "is_periodic": False},
+        {"median_seconds": 1.2, "is_periodic": True},
+        "bad",
+    )
+
+    for interval_distribution in examples:
+        features = _scan_features(source_burst_score=1.2)
         features["interval_distribution"] = interval_distribution
 
         result = classify_behavior(features, base_label="Suspicious")
