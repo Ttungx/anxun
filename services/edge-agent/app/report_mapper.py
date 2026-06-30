@@ -81,6 +81,23 @@ def _as_mapping(value: Any) -> dict[str, Any]:
     return {}
 
 
+def _select_primary_incident(incidents: Any, flow_id: str) -> dict[str, Any]:
+    if not isinstance(incidents, list):
+        return {}
+
+    first_incident: dict[str, Any] | None = None
+    for incident in incidents:
+        incident_data = _as_mapping(incident)
+        if not incident_data:
+            continue
+        if first_incident is None:
+            first_incident = incident_data
+        if flow_id in (incident_data.get("supporting_threat_ids") or []):
+            return incident_data
+
+    return first_incident or {}
+
+
 def build_edge_report_payload(
     result: dict[str, Any],
     *,
@@ -202,8 +219,7 @@ def build_event_package(
     llm_label = _normalize_label(classification.get("secondary_label"), fallback=edge_label)
     edge_confidence = _as_float(classification.get("confidence"))
     normalized_available_levels = _normalize_available_levels(available_levels)
-    incidents = result.get("incidents") or []
-    primary_incident = incidents[0] if isinstance(incidents, list) and incidents and isinstance(incidents[0], dict) else {}
+    primary_incident = _select_primary_incident(result.get("incidents"), flow_id)
     behavior_features = _as_mapping(primary_incident.get("behavior_features"))
     interval_distribution = _as_mapping(behavior_features.get("interval_distribution"))
     local_context = {

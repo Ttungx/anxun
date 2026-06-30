@@ -93,8 +93,8 @@ def aggregate_incidents(threats: list[dict]) -> list[dict]:
         # Derive risk level from refined label
         risk_level = _derive_risk_level(final_label, len(grouped))
 
-        # Stable incident_id derived from bucket key for idempotency
-        key_str = f"{label}:{final_label}:{dst_ip}:{dst_port}"
+        # Stable incident_id derived from the base bucket key for idempotency.
+        key_str = f"{label}:{dst_ip}:{dst_port}"
         short_hash = hashlib.md5(key_str.encode()).hexdigest()[:8]
         incident_id = f"incident-{short_hash}"
 

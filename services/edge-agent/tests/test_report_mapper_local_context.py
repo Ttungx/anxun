@@ -106,6 +106,62 @@ class ReportMapperLocalContextTests(unittest.TestCase):
         self.assertEqual(local_context["recent_neighbor_events"], [])
         self._assert_no_forbidden_fields(local_context)
 
+    def test_local_context_prefers_incident_matching_packaged_flow_id(self):
+        package = self._build_package(
+            {
+                "threats": [
+                    {
+                        "classification": {
+                            "primary_label": "Suspicious",
+                            "confidence": 0.81,
+                        }
+                    }
+                ],
+                "incidents": [
+                    {
+                        "supporting_threat_count": 9,
+                        "supporting_threat_ids": ["flow-999"],
+                        "final_label": "Scan",
+                        "refined_confidence": 0.72,
+                        "classification_reason": "First incident should not be primary.",
+                        "behavior_features": {
+                            "source_burst_score": 0.11,
+                            "unique_source_port_count": 2,
+                            "interval_distribution": {
+                                "is_periodic": False,
+                                "median_seconds": 4.0,
+                            },
+                        },
+                    },
+                    {
+                        "supporting_threat_count": 3,
+                        "supporting_threat_ids": ["flow-001", "flow-002"],
+                        "final_label": "C2",
+                        "refined_confidence": 0.86,
+                        "classification_reason": "Matched packaged flow.",
+                        "behavior_features": {
+                            "source_burst_score": 0.87,
+                            "unique_source_port_count": 1,
+                            "interval_distribution": {
+                                "is_periodic": True,
+                                "median_seconds": 16.5,
+                            },
+                        },
+                    },
+                ],
+            }
+        )
+
+        local_context = package["event"]["local_context"]
+        self.assertEqual(local_context["similar_event_count"], 3)
+        self.assertEqual(local_context["source_burst_score"], 0.87)
+        self.assertEqual(local_context["unique_source_port_count"], 1)
+        self.assertIs(local_context["is_behaviorally_periodic"], True)
+        self.assertEqual(local_context["interval_median_seconds"], 16.5)
+        self.assertEqual(local_context["refined_label"], "C2")
+        self.assertEqual(local_context["refined_confidence"], 0.86)
+        self.assertEqual(local_context["classification_reason"], "Matched packaged flow.")
+
     def test_missing_incidents_preserves_defaults_and_refined_label_falls_back_to_edge_label(self):
         package = self._build_package(
             {

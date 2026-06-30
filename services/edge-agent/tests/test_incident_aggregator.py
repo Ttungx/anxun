@@ -317,6 +317,38 @@ class AggregateIncidentsTests(unittest.TestCase):
 
         self.assertEqual(id_a, id_b)
 
+    def test_incident_id_stays_stable_when_behavior_refines_label(self):
+        base_time = datetime(2026, 1, 1, 0, 0, 0)
+        unrefined_threats = [
+            self._suspicious_flow(
+                i,
+                start_time=(base_time + timedelta(seconds=i * 4)).isoformat(),
+                packet_count=8,
+                byte_count=4096,
+            )
+            for i in range(3)
+        ]
+        refined_threats = [
+            self._suspicious_flow(
+                i,
+                src_port=4444,
+                start_time=(base_time + timedelta(seconds=i * 16.5)).isoformat(),
+            )
+            for i in range(48)
+        ]
+
+        unrefined_incident = aggregate_incidents(unrefined_threats)[0]
+        refined_incident = aggregate_incidents(refined_threats)[0]
+
+        self.assertEqual(unrefined_incident["base_label"], "Suspicious")
+        self.assertEqual(unrefined_incident["final_label"], "Suspicious")
+        self.assertEqual(refined_incident["base_label"], "Suspicious")
+        self.assertEqual(refined_incident["final_label"], "C2")
+        self.assertEqual(
+            unrefined_incident["incident_id"],
+            refined_incident["incident_id"],
+        )
+
     def test_aggregate_incidents_handles_missing_fields_gracefully(self):
         """Missing five_tuple or classification should not crash."""
         threats = [
