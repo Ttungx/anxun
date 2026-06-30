@@ -1,15 +1,66 @@
 """Behavior feature extraction for suspicious edge flows."""
 
 import statistics
+import math
 from datetime import datetime
 from typing import Any
 
 
 def extract_behavior_features(threats: list[dict]) -> dict[str, Any]:
+    flow_count = len(threats)
+    unique_source_ports = set()
+    total_byte_count = 0
+    total_packet_count = 0
+
+    for threat in threats:
+        five_tuple = threat.get("five_tuple")
+        if isinstance(five_tuple, dict):
+            src_port = _coerce_int(five_tuple.get("src_port"))
+            if src_port is not None:
+                unique_source_ports.add(src_port)
+
+        flow_metadata = threat.get("flow_metadata")
+        if not isinstance(flow_metadata, dict):
+            continue
+        total_byte_count += _non_negative_number(flow_metadata.get("byte_count"))
+        total_packet_count += _non_negative_number(flow_metadata.get("packet_count"))
+
+    unique_source_port_count = len(unique_source_ports)
+
     return {
-        "flow_count": len(threats),
+        "flow_count": flow_count,
+        "unique_source_port_count": unique_source_port_count,
+        "total_byte_count": total_byte_count,
+        "total_packet_count": total_packet_count,
+        "source_burst_score": (
+            0.0 if flow_count <= 0 else round(unique_source_port_count / flow_count, 3)
+        ),
         "interval_distribution": _compute_interval_distribution(threats),
     }
+
+
+def _coerce_int(value) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number) or not number.is_integer():
+        return None
+    return int(number)
+
+
+def _non_negative_number(value):
+    if value is None or isinstance(value, bool):
+        return 0
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0
+    if not math.isfinite(number) or number < 0:
+        return 0
+    return int(number) if number.is_integer() else number
 
 
 def _parse_iso(ts) -> float | None:
