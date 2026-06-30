@@ -66,6 +66,57 @@ def test_high_volume_periodic_suspicious_behavior_keeps_base_label():
     assert result["classification_reason"] == "behavior_rule: no_refinement"
 
 
+def test_malformed_negative_c2_inputs_preserve_base_label():
+    for field_name in (
+        "flow_count",
+        "source_burst_score",
+        "total_packet_count",
+        "total_byte_count",
+    ):
+        features = _features(
+            flow_count=3,
+            source_burst_score=1.0,
+            total_packet_count=18,
+            total_byte_count=3600,
+        )
+        features[field_name] = -1
+
+        result = classify_behavior(features, base_label="Suspicious")
+
+        assert result == {
+            "refined_label": "Suspicious",
+            "refined_confidence": 0.5,
+            "classification_reason": "behavior_rule: no_refinement",
+        }
+
+
+def test_c2_boundary_inputs_outside_rule_preserve_base_label():
+    examples = (
+        _features(flow_count=2, total_packet_count=18, total_byte_count=3600),
+        _features(source_burst_score=1.01),
+        _features(flow_count=3, total_byte_count=6145),
+    )
+
+    for features in examples:
+        result = classify_behavior(features, base_label="Suspicious")
+
+        assert result == {
+            "refined_label": "Suspicious",
+            "refined_confidence": 0.5,
+            "classification_reason": "behavior_rule: no_refinement",
+        }
+
+
+def test_non_dict_features_preserve_base_label():
+    result = classify_behavior("bad", base_label="Suspicious")
+
+    assert result == {
+        "refined_label": "Suspicious",
+        "refined_confidence": 0.5,
+        "classification_reason": "behavior_rule: no_refinement",
+    }
+
+
 def test_non_suspicious_base_label_is_preserved_even_when_periodic():
     result = classify_behavior(_features(), base_label="Exploit")
 

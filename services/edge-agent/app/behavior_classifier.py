@@ -6,6 +6,10 @@ from typing import Any
 
 NO_REFINEMENT_CONFIDENCE = 0.5
 C2_BEACON_CONFIDENCE = 0.86
+C2_MIN_FLOW_COUNT = 3
+C2_MAX_SOURCE_BURST_SCORE = 1.0
+C2_MAX_PACKETS_PER_FLOW = 10
+C2_MAX_BYTES_PER_FLOW = 2048
 
 
 def classify_behavior(features: dict[str, Any], base_label: str = "Suspicious") -> dict[str, Any]:
@@ -35,10 +39,18 @@ def classify_behavior(features: dict[str, Any], base_label: str = "Suspicious") 
         return default
 
     if (
-        flow_count >= 3
-        and source_burst_score <= 1.0
-        and total_packet_count <= flow_count * 10
-        and total_byte_count <= flow_count * 2048
+        flow_count < 0
+        or source_burst_score < 0
+        or total_packet_count < 0
+        or total_byte_count < 0
+    ):
+        return default
+
+    if (
+        flow_count >= C2_MIN_FLOW_COUNT
+        and source_burst_score <= C2_MAX_SOURCE_BURST_SCORE
+        and total_packet_count <= flow_count * C2_MAX_PACKETS_PER_FLOW
+        and total_byte_count <= flow_count * C2_MAX_BYTES_PER_FLOW
     ):
         return {
             "refined_label": "C2",
