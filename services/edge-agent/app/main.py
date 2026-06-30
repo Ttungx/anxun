@@ -16,19 +16,23 @@ import sys
 import time
 import uuid
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from enum import Enum
 from pathlib import Path
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Any
 
 import aiofiles
 import httpx
 from fastapi import FastAPI, File, HTTPException, UploadFile, BackgroundTasks
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
 from loguru import logger
 
+from .api_routes import (
+    build_active_task_payload,
+    build_context_response,
+    build_task_result_payload,
+    build_task_status_payload,
+    execute_edge_action,
+)
 from .central_reporter import CentralReporter
 from .classification_model_client import (
     ClassificationModelClient,
@@ -49,12 +53,20 @@ from .incident_aggregator import aggregate_incidents
 from .observation_policy import ObservationPolicy
 from .report_mapper import build_edge_report_payload
 from .report_mapper import build_event_package
+from .task_manager import (
+    AnomalyFlow,
+    Task,
+    TaskStage,
+    TaskStatus,
+    tasks,
+    update_task_progress,
+    utc_now_iso,
+)
 from .traffic_tokenizer import TrafficTokenizer
 from .windowing import PacketEnvelope, SuspiciousWindow, SuspiciousWindowManager
 from .deep_analysis_scheduler import DeepAnalysisScheduler, ScheduledWindow
 from .deep_analysis_progress import build_deep_analysis_snapshot
 from .flow_sketch_store import FlowSketchStore
-from .runtime_types import TaskRuntimeSnapshot
 from .streaming_replay import StreamingReplayDriver
 
 
@@ -122,89 +134,6 @@ GUARDRAIL_POLICY = GuardrailPolicy.from_env()
 # 版本信息
 AGENT_VERSION = "1.0.0"
 
-
-# ============================================================
-# 数据模型
-# ============================================================
-
-class TaskStage(str, Enum):
-    """任务阶段枚举
-
-    Stage 顺序对齐 ``docs/references/api_specs.md`` 的契约真源，前端
-    ``view-models.ts`` 的 PIPELINE 按同一序列绘制链路；任何枚举值缺失或
-    上报跳过都会在前端表现为永久灰色的"已排队"节点（视觉断层）。
-    """
-    PENDING = "pending"
-    PACKET_INTAKE = "packet_intake"
-    FLOW_SKETCH = "flow_sketch"
-    FLOW_RECONSTRUCTION = "flow_reconstruction"
-    SVM_PREFILTER = "svm_prefilter"
-    WINDOWED_REASSEMBLY = "windowed_reassembly"
-    DEEP_ANALYSIS = "deep_analysis"
-    ARCHIVE_REPORT = "archive_report"
-    COMPLETED = "completed"
-    FAILED = "failed"
-
-
-class TaskStatus(BaseModel):
-    """任务状态"""
-    task_id: str
-    status: str
-    stage: str
-    progress: int
-    overall_progress: int = 0
-    stage_progress: int = 0
-    stage_counters: Dict[str, int] = Field(default_factory=dict)
-    message: str = ""
-    created_at: str | None = None
-    updated_at: str | None = None
-    last_progress_at: str | None = None
-
-
-@dataclass
-class Task:
-    """异步任务"""
-    task_id: str
-    status: str = "pending"
-    stage: TaskStage | str = TaskStage.PENDING
-    progress: int = 0
-    overall_progress: int = 0
-    stage_progress: int = 0
-    stage_counters: Dict[str, int] = field(default_factory=dict)
-    message: str = "Task created"
-    last_progress_at: Optional[str] = None
-    created_at: float = field(default_factory=time.time)
-    updated_at: float = field(default_factory=time.time)
-    pcap_path: Optional[str] = None
-    pcap_size: int = 0
-    result: Optional[dict] = None
-    error: Optional[str] = None
-    stalled_reason: Optional[str] = None
-    replay_cursor: Dict[str, Any] = field(default_factory=dict)
-    active_window_count: int = 0
-    queue_depth: int = 0
-    recent_stage_events: List[dict[str, Any]] = field(default_factory=list)
-
-
-@dataclass
-class AnomalyFlow:
-    """异常流信息"""
-    five_tuple: dict
-    label: str
-    confidence: float
-    timestamp: str
-    flow_metadata: dict
-    token_info: dict
-
-
-# ============================================================
-# 全局状态
-# ============================================================
-
-# 任务存储（生产环境应使用 Redis）
-tasks: Dict[str, Task] = {}
-
-# 启动时间
 START_TIME = time.time()
 central_reporter = CentralReporter(
     base_url=CENTRAL_AGENT_URL,
@@ -214,87 +143,9 @@ evidence_cache = EvidenceCache(default_ttl_seconds=EVIDENCE_CACHE_TTL_SECONDS)
 observation_policy = ObservationPolicy(default_ttl_seconds=EVIDENCE_CACHE_TTL_SECONDS)
 
 
-def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-
-
-def serialize_stage(stage: TaskStage | str) -> str:
-    return stage.value if isinstance(stage, TaskStage) else str(stage)
-
-
-def serialize_status(status: TaskStage | str) -> str:
-    return status.value if isinstance(status, TaskStage) else str(status)
-
-
-def serialize_timestamp(value: float | str | None) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, str):
-        return value
-    return datetime.fromtimestamp(value, timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-
-
-def build_runtime_snapshot(task: Task) -> TaskRuntimeSnapshot:
-    return TaskRuntimeSnapshot(
-        task_id=task.task_id,
-        status=serialize_status(task.status),
-        stage=serialize_stage(task.stage),
-        overall_progress=task.overall_progress,
-        stage_progress=task.stage_progress,
-        stage_counters=dict(task.stage_counters),
-        last_progress_at=task.last_progress_at,
-        updated_at=serialize_timestamp(task.updated_at),
-        stalled_reason=task.stalled_reason,
-        recoverable=serialize_status(task.status) in {"pending", "active", "stalled"},
-        replay_cursor=dict(task.replay_cursor),
-        active_window_count=task.active_window_count,
-        queue_depth=task.queue_depth,
-        recent_stage_events=list(task.recent_stage_events),
-        per_edge_progress={},
-    )
-
-
-def update_task_progress(
-    task: Task,
-    *,
-    stage: TaskStage,
-    overall_progress: int,
-    stage_progress: int,
-    counters: Dict[str, int],
-    message: str,
-    replay_cursor: Dict[str, Any] | None = None,
-    active_window_count: int | None = None,
-    queue_depth: int | None = None,
-    stalled_reason: str | None = None,
-) -> None:
-    previous_stage = serialize_stage(task.stage)
-    task.status = "active"
-    task.stage = stage
-    task.progress = overall_progress
-    task.overall_progress = overall_progress
-    task.stage_progress = stage_progress
-    task.stage_counters = counters
-    task.message = message
-    task.last_progress_at = utc_now_iso()
-    task.updated_at = time.time()
-    task.stalled_reason = stalled_reason
-    if replay_cursor is not None:
-        task.replay_cursor = dict(replay_cursor)
-    if active_window_count is not None:
-        task.active_window_count = active_window_count
-    if queue_depth is not None:
-        task.queue_depth = queue_depth
-    current_stage = serialize_stage(stage)
-    if previous_stage != current_stage:
-        task.recent_stage_events.append(
-            {
-                "stage": current_stage,
-                "message": message,
-                "timestamp": task.last_progress_at,
-            }
-        )
-        task.recent_stage_events = task.recent_stage_events[-8:]
-
+# ============================================================
+# 数据模型
+# ============================================================
 
 def flow_key_from_dict(five_tuple: dict[str, Any]) -> tuple[str, int, str, int, str]:
     return (
@@ -554,7 +405,7 @@ async def attach_central_reporting(task: Task) -> dict[str, Any]:
     event_id = str(meta.get("event_id") or f"event-{task.task_id}")
     session_id = str(meta.get("session_id") or task.task_id)
     evidence_id = str(meta.get("evidence_id") or f"evidence-{task.task_id}")
-    available_levels = ["summary_plus", "evidence_plus", "correlated_flows", "raw_window"]
+    available_levels = ["summary_plus", "evidence_plus", "correlated_flows"]
 
     event_package = build_event_package(
         task.result,
@@ -650,26 +501,12 @@ def _cache_event_evidence(*, result: dict[str, Any], event_id: str, evidence_id:
             }
         )
 
-    raw_window = None
-    if isinstance(primary_threat, dict):
-        token_info = primary_threat.get("token_info", {})
-        snippet = None
-        if isinstance(token_info, dict):
-            snippets = token_info.get("sanitized_snippets") or []
-            if snippets:
-                snippet = snippets[0]
-        raw_window = {
-            "window_seconds": min(MAX_TIME_WINDOW, 10),
-            "snippet": snippet,
-        }
-
     evidence_cache.put(
         event_id=event_id,
         evidence_id=evidence_id,
         summary=summary,
         evidence=evidence,
         correlated_flows=correlated_flows,
-        raw_window=raw_window,
     )
 
 
@@ -1467,46 +1304,17 @@ async def get_context_by_evidence_id(evidence_id: str, event_id: str, level: str
 
 
 def _build_context_response(*, event_id: str, evidence_id: str, level: str) -> dict[str, Any]:
-    try:
-        payload = evidence_cache.get(event_id, evidence_id, level=level)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error_code": "INVALID_CONTEXT_LEVEL",
-                "message": str(exc),
-            },
-        ) from exc
-    except KeyError as exc:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "error_code": "EVIDENCE_NOT_FOUND",
-                "message": f"No cached evidence for event_id={event_id}, evidence_id={evidence_id}.",
-            },
-        ) from exc
-
-    return {
-        "event_id": event_id,
-        "evidence_id": evidence_id,
-        "level": level,
-        "payload": payload,
-    }
+    return build_context_response(
+        evidence_cache=evidence_cache,
+        event_id=event_id,
+        evidence_id=evidence_id,
+        level=level,
+    )
 
 
 @app.post("/api/v1/actions")
 async def execute_action(request: dict[str, Any]) -> dict[str, Any]:
-    try:
-        return observation_policy.apply_action(request)
-    except ValueError as exc:
-        action_type = str(request.get("action_type") or "").strip()
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error_code": "UNSUPPORTED_ACTION",
-                "message": f"Unsupported action `{action_type}`.",
-            },
-        ) from exc
+    return execute_edge_action(observation_policy=observation_policy, request=request)
 
 
 @app.get("/api/status/{task_id}")
@@ -1525,57 +1333,17 @@ async def get_task_status(task_id: str):
             }
         )
 
-    snapshot = build_runtime_snapshot(task)
-    return {
-        "task_id": snapshot.task_id,
-        "status": snapshot.status,
-        "stage": snapshot.stage,
-        "progress": snapshot.overall_progress,
-        "overall_progress": snapshot.overall_progress,
-        "stage_progress": snapshot.stage_progress,
-        "stage_counters": snapshot.stage_counters,
-        "message": task.message,
-        "last_progress_at": snapshot.last_progress_at,
-        "updated_at": snapshot.updated_at,
-        "recoverable": snapshot.recoverable,
-        "replay_cursor": snapshot.replay_cursor,
-        "active_window_count": snapshot.active_window_count,
-        "queue_depth": snapshot.queue_depth,
-        "recent_stage_events": snapshot.recent_stage_events,
-        "per_edge_progress": snapshot.per_edge_progress,
-    }
+    return build_task_status_payload(task)
 
 
 @app.get("/api/tasks/active")
 async def get_active_tasks():
-    active_statuses = {"pending", "active", "stalled"}
-    items = []
-    for task in tasks.values():
-        snapshot = build_runtime_snapshot(task)
-        if snapshot.status not in active_statuses:
-            continue
-        items.append(
-            {
-                "task_id": snapshot.task_id,
-                "status": snapshot.status,
-                "stage": snapshot.stage,
-                "overall_progress": snapshot.overall_progress,
-                "stage_progress": snapshot.stage_progress,
-                "last_progress_at": snapshot.last_progress_at,
-                "updated_at": snapshot.updated_at,
-                "recoverable": snapshot.recoverable,
-                "per_edge_progress": snapshot.per_edge_progress,
-            }
-        )
-    items.sort(key=lambda item: item["updated_at"] or "", reverse=True)
-    return items
+    return build_active_task_payload(tasks)
 
 
 @app.get("/api/result/{task_id}")
 async def get_task_result(task_id: str):
-    """
-    获取检测结果
-    """
+    """Return a detection task result or its current non-terminal state."""
     task = tasks.get(task_id)
 
     if not task:
@@ -1587,32 +1355,7 @@ async def get_task_result(task_id: str):
             }
         )
 
-    task_status = serialize_status(task.status)
-
-    if task_status == TaskStage.PENDING.value:
-        return {
-            "task_id": task.task_id,
-            "status": "pending",
-            "message": "Task is waiting to be processed"
-        }
-
-    if task_status == TaskStage.FAILED.value:
-        return {
-            "task_id": task.task_id,
-            "status": "failed",
-            "error": task.error
-        }
-
-    if task_status != TaskStage.COMPLETED.value:
-        return {
-            "task_id": task.task_id,
-            "status": task_status,
-            "progress": task.overall_progress,
-            "message": task.message
-        }
-
-    # 返回完整结果
-    return task.result
+    return build_task_result_payload(task)
 
 
 @app.delete("/api/task/{task_id}")

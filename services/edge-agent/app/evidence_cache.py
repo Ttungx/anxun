@@ -9,7 +9,6 @@ SUPPORTED_LEVELS = (
     "summary_plus",
     "evidence_plus",
     "correlated_flows",
-    "raw_window",
 )
 
 
@@ -36,7 +35,6 @@ class EvidenceCache:
         summary: dict[str, Any],
         evidence: dict[str, Any],
         correlated_flows: list[dict[str, Any]],
-        raw_window: dict[str, Any] | None,
         ttl_seconds: int | None = None,
     ) -> None:
         ttl = self.default_ttl_seconds if ttl_seconds is None else max(int(ttl_seconds), 1)
@@ -48,7 +46,6 @@ class EvidenceCache:
                 "summary": dict(summary),
                 "evidence": dict(evidence),
                 "correlated_flows": list(correlated_flows),
-                "raw_window": dict(raw_window) if isinstance(raw_window, dict) else raw_window,
             }
 
     def get(self, event_id: str, evidence_id: str, *, level: str) -> dict[str, Any]:
@@ -66,12 +63,10 @@ class EvidenceCache:
                 raise KeyError(key)
 
             payload = {"summary": item["summary"]}
-            if level in {"evidence_plus", "correlated_flows", "raw_window"}:
+            if level in {"evidence_plus", "correlated_flows"}:
                 payload["evidence"] = item["evidence"]
-            if level in {"correlated_flows", "raw_window"}:
+            if level == "correlated_flows":
                 payload["correlated_flows"] = item["correlated_flows"]
-            if level == "raw_window":
-                payload["raw_window"] = item["raw_window"]
             return payload
 
     def _evict_expired_locked(self, now: float) -> None:

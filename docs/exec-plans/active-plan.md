@@ -3,7 +3,7 @@ name: active-plan
 description: 当前执行计划（项目深度优化进行中）
 type: project
 status: active
-updated_at: 2026-06-18
+updated_at: 2026-06-29
 ---
 
 # 探微 (Tanwei) — 当前执行计划
@@ -25,8 +25,15 @@ updated_at: 2026-06-18
 
 | Workstream | 目标 |
 |-----------|------|
-| edge-agent 架构拆分 | main.py 1670 行 → 按职责拆分为 detection_pipeline / task_manager / svm_client / api_routes |
-| Harness 机制化落地 | 把架构边界、禁止依赖、文档同步从文档变为可执行契约测试 |
+| edge-agent 架构拆分 | 已抽出 `task_manager.py` / `api_routes.py`，下一步继续收口 detection_pipeline；`main.py` 保留兼容导出 |
+| Harness 机制化落地 | 已把 edge-agent 模块边界与 context retrieval allowlist 纳入契约测试；继续补齐文档同步与跨服务边界检查 |
+
+### 本轮增量（2026-06-29）
+
+- `TaskStage` / `Task` / `TaskStatus` / `tasks` / 进度快照逻辑迁入 `services/edge-agent/app/task_manager.py`，`app.main` 继续兼容导出。
+- status / result / context / action 的响应构造迁入 `services/edge-agent/app/api_routes.py`，FastAPI 路由仍在 `main.py` 注册。
+- central-to-edge context retrieval 收口为 `summary_plus | evidence_plus | correlated_flows`，删除对 `raw_window` / `max_raw_window_seconds` 的上云契约暴露。
+- `tests/test_harness_contracts.py` 增加 edge-agent 拆分边界与 context retrieval allowlist 回归检查。
 
 ### Deferred（暂不动）
 

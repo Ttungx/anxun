@@ -426,7 +426,7 @@ central 按需回拉 edge 侧缓存证据。
 Query 参数：
 
 - `evidence_id`
-- `level = summary_plus | evidence_plus | correlated_flows | raw_window`
+- `level = summary_plus | evidence_plus | correlated_flows`
 
 响应：
 
@@ -544,10 +544,8 @@ edge 接收 central 的调查动作。当前由 central 的 review / investigati
       "available_levels": [
         "summary_plus",
         "evidence_plus",
-        "correlated_flows",
-        "raw_window"
+        "correlated_flows"
       ],
-      "max_raw_window_seconds": 10,
       "supports_correlated_flows": true,
       "supports_followup_tracking": true
     }

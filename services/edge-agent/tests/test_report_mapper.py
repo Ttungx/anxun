@@ -166,6 +166,30 @@ class ReportMapperTests(unittest.TestCase):
         self.assertIn("summary_plus", package["event"]["retrieval_handle"]["available_levels"])
         self._assert_no_forbidden_fields(package)
 
+    def test_build_event_package_filters_retrieval_levels_to_structured_allowlist(self):
+        package = build_event_package(
+            result={"meta": {"timestamp": "2026-04-12T09:00:00Z"}, "threats": []},
+            edge_id="edge1",
+            event_id="event-allowlist",
+            flow_id="flow-allowlist",
+            session_id="session-allowlist",
+            evidence_id="evidence-allowlist",
+            available_levels=[
+                "raw_window",
+                "summary_plus",
+                "unknown",
+                "evidence_plus",
+                "summary_plus",
+                "correlated_flows",
+            ],
+        )
+
+        self.assertEqual(
+            package["event"]["retrieval_handle"]["available_levels"],
+            ["summary_plus", "evidence_plus", "correlated_flows"],
+        )
+        self.assertNotIn("max_raw_window_seconds", package["event"]["retrieval_handle"])
+
     def test_build_edge_report_payload_parses_float_like_anomaly_count_string(self):
         result = {
             "meta": {"task_id": "task-124", "timestamp": "2026-04-12T10:00:00Z"},

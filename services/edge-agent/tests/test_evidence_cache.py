@@ -20,7 +20,6 @@ def test_cache_put_and_fetch_summary_plus():
         summary={"headline": "beaconing"},
         evidence={"tokens": ["dns", "txt"]},
         correlated_flows=[{"flow_id": "flow-002"}],
-        raw_window={"window_seconds": 5, "snippet": "GET /health"},
     )
 
     payload = cache.get("event-001", "evidence-001", level="summary_plus")
@@ -36,7 +35,6 @@ def test_cache_get_includes_correlated_flows_level():
         summary={"headline": "beaconing"},
         evidence={"tokens": ["dns"]},
         correlated_flows=[{"flow_id": "flow-002"}],
-        raw_window={"window_seconds": 5, "snippet": "GET /health"},
     )
 
     payload = cache.get("event-001", "evidence-001", level="correlated_flows")
@@ -54,7 +52,6 @@ def test_cache_entry_expires_after_ttl():
         summary={},
         evidence={},
         correlated_flows=[],
-        raw_window=None,
     )
 
     now["value"] += 31
@@ -70,7 +67,6 @@ def test_cache_rejects_unknown_level():
         summary={},
         evidence={},
         correlated_flows=[],
-        raw_window=None,
     )
 
     with pytest.raises(ValueError):
@@ -86,7 +82,6 @@ def test_cache_put_sweeps_other_expired_entries():
         summary={},
         evidence={},
         correlated_flows=[],
-        raw_window=None,
     )
 
     now["value"] += 11
@@ -96,7 +91,6 @@ def test_cache_put_sweeps_other_expired_entries():
         summary={},
         evidence={},
         correlated_flows=[],
-        raw_window=None,
     )
 
     assert ("event-001", "evidence-001") not in cache._items

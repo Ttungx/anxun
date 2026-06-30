@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib
 import sys
+import types
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -22,6 +23,31 @@ from fastapi.testclient import TestClient
 SERVICE_DIR = Path(__file__).resolve().parents[1]
 if str(SERVICE_DIR) not in sys.path:
     sys.path.insert(0, str(SERVICE_DIR))
+
+if "loguru" not in sys.modules:
+    class _DummyLogger:
+        def remove(self):
+            return None
+
+        def add(self, *args, **kwargs):
+            return None
+
+        def bind(self, **kwargs):
+            return self
+
+        def info(self, *args, **kwargs):
+            return None
+
+        def error(self, *args, **kwargs):
+            return None
+
+        def exception(self, *args, **kwargs):
+            return None
+
+        def warning(self, *args, **kwargs):
+            return None
+
+    sys.modules["loguru"] = types.SimpleNamespace(logger=_DummyLogger())
 
 
 @pytest.fixture
@@ -44,7 +70,6 @@ def _populate_evidence():
         summary={"label": "C2", "confidence": 0.88},
         evidence={"flows": [{"src_ip": "10.0.0.5"}]},
         correlated_flows=[{"correlated": True}],
-        raw_window={"packets": 42},
     )
 
 
@@ -102,7 +127,7 @@ class TestEventContextApi:
         assert "correlated_flows" in body["payload"]
         assert "raw_window" not in body["payload"]
 
-    def test_raw_window_level_includes_raw_window(self, client):
+    def test_raw_window_level_is_rejected(self, client):
         _populate_evidence()
 
         response = client.get(
@@ -113,10 +138,9 @@ class TestEventContextApi:
             },
         )
 
-        assert response.status_code == 200
-        body = response.json()
-        assert body["level"] == "raw_window"
-        assert "raw_window" in body["payload"]
+        assert response.status_code == 400
+        detail = response.json()
+        assert detail["error_code"] == "INVALID_CONTEXT_LEVEL"
 
     def test_rejects_invalid_context_level(self, client):
         _populate_evidence()

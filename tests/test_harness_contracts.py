@@ -109,6 +109,53 @@ class TestArchitectureBoundaries:
             "edge-agent main.py should use svm_client module for SVM calls"
         )
 
+    def test_edge_agent_main_uses_refactor_boundaries(self):
+        """active-plan requires edge-agent main.py to shed task/API duties."""
+        edge_app = ROOT / "services" / "edge-agent" / "app"
+        task_manager = edge_app / "task_manager.py"
+        api_routes = edge_app / "api_routes.py"
+        main_py = edge_app / "main.py"
+
+        assert task_manager.exists(), (
+            "active-plan.md requires edge-agent task lifecycle state to live in "
+            "task_manager.py, not only in main.py"
+        )
+        assert api_routes.exists(), (
+            "active-plan.md requires edge-agent API route helper logic to live in "
+            "api_routes.py, not only in main.py"
+        )
+
+        main_content = main_py.read_text(encoding="utf-8")
+        task_manager_content = task_manager.read_text(encoding="utf-8")
+        api_routes_content = api_routes.read_text(encoding="utf-8")
+
+        assert "from .task_manager import" in main_content
+        assert "from .api_routes import" in main_content
+        assert "class TaskStage" in task_manager_content
+        assert "def build_task_status_payload" in api_routes_content
+
+    def test_edge_context_contract_does_not_advertise_raw_window(self):
+        """central may request structured evidence, never raw packet windows."""
+        edge_app = ROOT / "services" / "edge-agent" / "app"
+        checked_files = [
+            edge_app / "main.py",
+            edge_app / "api_routes.py",
+            edge_app / "evidence_cache.py",
+            edge_app / "report_mapper.py",
+            edge_app / "task_manager.py",
+            ROOT / "docs" / "references" / "api_specs.md",
+        ]
+        violations = [
+            path.relative_to(ROOT).as_posix()
+            for path in checked_files
+            if "raw_window" in path.read_text(encoding="utf-8")
+        ]
+        assert not violations, (
+            "raw_window must not be exposed in edge-central retrieval contracts; "
+            "use summary_plus/evidence_plus/correlated_flows only. Offenders: "
+            + ", ".join(violations)
+        )
+
 
 # ── 3. Feature consistency ────────────────────────────────────────────
 
@@ -255,12 +302,12 @@ class TestStageContract:
 
     def test_edge_agent_enum_matches_contract(self):
         """edge-agent TaskStage must enumerate every contract pipeline stage."""
-        main_py = ROOT / "services" / "edge-agent" / "app" / "main.py"
-        content = main_py.read_text(encoding="utf-8")
+        task_manager = ROOT / "services" / "edge-agent" / "app" / "task_manager.py"
+        content = task_manager.read_text(encoding="utf-8")
         for stage in _REQUIRED_PIPELINE_STAGES:
             const = stage.upper()
             assert f'{const} = "{stage}"' in content, (
-                f"edge-agent TaskStage enum missing {const} = \"{stage}\" — "
+                f"edge-agent TaskStage enum missing {const} = \"{stage}\" - "
                 "the pipeline node will never advance and the console will "
                 "show a permanent visual break"
             )

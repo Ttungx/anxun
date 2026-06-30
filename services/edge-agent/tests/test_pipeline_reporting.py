@@ -483,7 +483,6 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
             summary={"headline": "beaconing"},
             evidence={"tokens": ["dns"]},
             correlated_flows=[{"flow_id": "flow-002"}],
-            raw_window={"window_seconds": 5, "snippet": "GET /health"},
         )
 
         response = await main.get_event_context("event-001", "correlated_flows", "evidence-001")
@@ -497,7 +496,6 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
             summary={"headline": "beaconing"},
             evidence={"tokens": ["dns"]},
             correlated_flows=[{"flow_id": "flow-002"}],
-            raw_window={"window_seconds": 5, "snippet": "GET /health"},
         )
 
         response = await main.get_context_by_evidence_id(

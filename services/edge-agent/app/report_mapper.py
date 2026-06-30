@@ -4,6 +4,8 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
+STRUCTURED_CONTEXT_LEVELS = ("summary_plus", "evidence_plus", "correlated_flows")
+
 
 def _derive_risk_level(threat_count: int) -> str:
     if threat_count >= 3:
@@ -39,6 +41,11 @@ def _normalize_label(value: Any, *, fallback: str = "Unknown") -> str:
         return fallback
     normalized = str(value).strip()
     return normalized or fallback
+
+
+def _normalize_available_levels(levels: list[str]) -> list[str]:
+    requested = {level for level in levels if isinstance(level, str)}
+    return [level for level in STRUCTURED_CONTEXT_LEVELS if level in requested]
 
 
 def _as_mapping(value: Any) -> dict[str, Any]:
@@ -167,6 +174,7 @@ def build_event_package(
     edge_label = _normalize_label(classification.get("primary_label"))
     llm_label = _normalize_label(classification.get("secondary_label"), fallback=edge_label)
     edge_confidence = _as_float(classification.get("confidence"))
+    normalized_available_levels = _normalize_available_levels(available_levels)
 
     return {
         "edge_id": edge_id,
@@ -218,8 +226,7 @@ def build_event_package(
             "retrieval_handle": {
                 "evidence_id": evidence_id,
                 "cache_ttl_seconds": 900,
-                "available_levels": list(available_levels),
-                "max_raw_window_seconds": 10,
+                "available_levels": normalized_available_levels,
                 "supports_correlated_flows": True,
                 "supports_followup_tracking": True,
             },

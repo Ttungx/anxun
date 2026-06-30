@@ -7,10 +7,9 @@ from pydantic import BaseModel, Field, field_validator
 from .base import BaseTool, ToolError
 
 
-# Allowed retrieval levels. raw_window is intentionally NOT supported: the edge
-# evidence_cache does not implement that level yet (known gap, see spec §5.3).
-# Central must never see raw payload anyway; this tool only fetches richer
-# STRUCTURED context from a specific edge.
+# Allowed retrieval levels. raw_window is intentionally NOT supported by the
+# edge-central contract: central must never receive raw payload/packet windows.
+# This tool only fetches richer STRUCTURED context from a specific edge.
 ALLOWED_LEVELS = {"summary_plus", "evidence_plus", "correlated_flows"}
 
 
