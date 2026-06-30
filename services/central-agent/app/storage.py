@@ -315,6 +315,78 @@ class ReportStore:
             ).fetchall()
         return [self._decode_case_event_row(row) for row in rows]
 
+    def list_recent_events(self, hours: int = 24) -> list[dict[str, Any]]:
+        if hours <= 0:
+            raise ValueError("hours must be a positive integer.")
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT event_id, case_id, edge_id, reported_at, received_at, event_json
+                FROM case_events
+                ORDER BY reported_at ASC, received_at ASC, event_id ASC
+                """
+            ).fetchall()
+
+        events: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                reported_at = self._parse_iso_datetime(row["reported_at"])
+            except (AttributeError, ValueError):
+                continue
+            if reported_at < cutoff:
+                continue
+            events.append(self._decode_recent_event_row(row))
+        return events
+
+    def has_been_reviewed(self, case_id: str) -> bool:
+        normalized_case_id = self._validate_identifier(case_id, field_name="case_id")
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT 1
+                FROM case_timeline
+                WHERE case_id = ? AND entry_type = 'case_reviewed'
+                LIMIT 1
+                """,
+                (normalized_case_id,),
+            ).fetchone()
+        return row is not None
+
+    def merge_case_into(self, source_case_id: str, target_case_id: str) -> int:
+        normalized_source = self._validate_identifier(source_case_id, field_name="source_case_id")
+        normalized_target = self._validate_identifier(target_case_id, field_name="target_case_id")
+        if normalized_source == normalized_target:
+            return 0
+
+        updated_at = self._normalize_timestamp(utc_now_iso())
+        with self._lock, self._connect() as connection:
+            source_row = self._case_row(connection, normalized_source)
+            target_row = self._case_row(connection, normalized_target)
+            if not source_row:
+                raise ValueError(f"source_case_id `{normalized_source}` does not exist.")
+            if not target_row:
+                raise ValueError(f"target_case_id `{normalized_target}` does not exist.")
+
+            migrated_count = connection.execute(
+                "SELECT COUNT(*) AS count FROM case_events WHERE case_id = ?",
+                (normalized_source,),
+            ).fetchone()["count"]
+            source_edge_ids = self._decode_edge_ids_json(source_row["edge_ids_json"])
+            target_edge_ids = self._decode_edge_ids_json(target_row["edge_ids_json"])
+            merged_edge_ids = self._normalize_edge_ids([*target_edge_ids, *source_edge_ids])
+
+            connection.execute(
+                "UPDATE case_events SET case_id = ? WHERE case_id = ?",
+                (normalized_target, normalized_source),
+            )
+            connection.execute(
+                "UPDATE cases SET edge_ids_json = ?, updated_at = ? WHERE case_id = ?",
+                (self._encode_json(merged_edge_ids), updated_at, normalized_target),
+            )
+            connection.commit()
+        return int(migrated_count)
+
     def search_threat_history(
         self,
         *,
@@ -1318,6 +1390,22 @@ class ReportStore:
             "event": json.loads(row["event_json"]),
         }
 
+    def _decode_recent_event_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        try:
+            event = json.loads(row["event_json"]) if isinstance(row["event_json"], str) else {}
+        except json.JSONDecodeError:
+            event = {}
+        if not isinstance(event, dict):
+            event = {}
+        return {
+            "event_id": row["event_id"],
+            "case_id": row["case_id"],
+            "edge_id": row["edge_id"],
+            "reported_at": row["reported_at"],
+            "received_at": row["received_at"],
+            "event": event,
+        }
+
     def _decode_timeline_row(self, row: sqlite3.Row) -> dict[str, Any]:
         keys = row.keys()
         agent_role = row["agent_role"] if "agent_role" in keys else None
@@ -1402,6 +1490,13 @@ class ReportStore:
             seen.add(edge_id)
             normalized.append(edge_id)
         return normalized
+
+    def _decode_edge_ids_json(self, value: str) -> list[str]:
+        try:
+            decoded = json.loads(value)
+        except json.JSONDecodeError:
+            decoded = []
+        return self._normalize_edge_ids(decoded if isinstance(decoded, list) else [])
 
     def _encode_json(self, payload: Any) -> str:
         return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
