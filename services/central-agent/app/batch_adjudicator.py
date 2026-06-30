@@ -1,18 +1,21 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable
 from typing import Any
 
-from app.main import REVIEW_RUNTIME_NAME
-from app.main import _build_correction_record
-from app.main import _build_review_context
-from app.main import _extract_adjudication
-from app.main import _runner_recorded_correction
-from app.main import create_logger
+from .adjudication_helpers import (
+    append_review_timeline,
+    build_correction_record,
+    build_review_context,
+    extract_adjudication,
+    runner_recorded_correction,
+)
+from .cross_edge_correlator import correlate_cross_edge
 
 
-logger = create_logger()
+logger = logging.getLogger("central-agent.batch-adjudicator")
 
 
 class BatchAdjudicator:
@@ -24,28 +27,55 @@ class BatchAdjudicator:
         interval_seconds: float = 30.0,
         max_concurrency: int = 4,
         enabled: bool = True,
+        adjudication_enabled: bool = True,
+        correlation_enabled: bool = True,
+        correlation_hours: int = 24,
     ) -> None:
         self._store = store
         self._runner_factory = runner_factory
         self._interval_seconds = interval_seconds
         self._enabled = enabled
+        self._adjudication_enabled = adjudication_enabled
+        self._correlation_enabled = correlation_enabled
+        self._correlation_hours = correlation_hours
         self._semaphore = asyncio.Semaphore(max_concurrency)
         self._case_locks: dict[str, asyncio.Lock] = {}
         self._case_locks_guard = asyncio.Lock()
+        self._wake_event = asyncio.Event()
+
+    def notify_work(self) -> None:
+        self._wake_event.set()
 
     async def run_forever(self) -> None:
         while True:
             try:
+                try:
+                    await asyncio.wait_for(self._wake_event.wait(), timeout=self._interval_seconds)
+                except TimeoutError:
+                    pass
+                self._wake_event.clear()
                 await self._run_once()
             except Exception:
                 logger.exception("batch adjudicator loop failed")
-            await asyncio.sleep(self._interval_seconds)
 
     async def _run_once(self) -> None:
         if not self._enabled:
             return
 
-        cases = await asyncio.to_thread(self._store.list_cases, 50, status="new")
+        if self._correlation_enabled:
+            try:
+                await asyncio.to_thread(
+                    correlate_cross_edge,
+                    self._store,
+                    hours=self._correlation_hours,
+                )
+            except Exception:
+                logger.exception("batch cross-edge correlation failed")
+
+        if not self._adjudication_enabled:
+            return
+
+        cases = await asyncio.to_thread(lambda: self._store.list_cases(50, status="new"))
         if not cases:
             return
 
@@ -103,12 +133,12 @@ class BatchAdjudicator:
 
         payload = {
             "case": case,
-            "events": events,
+            "events": [event.get("event", {}) for event in events],
             "correlation": correlation,
         }
         runner = self._runner_factory()
         result = await runner.run("adjudicate", payload, case_id=case_id)
-        analysis = _extract_adjudication(
+        analysis = extract_adjudication(
             result=result,
             edge_label=edge_label,
             edge_confidence=edge_assessment.get("edge_confidence"),
@@ -124,12 +154,13 @@ class BatchAdjudicator:
         )
 
         decision = "confirm" if analysis["final_label"] == edge_label else "correct"
-        review_context = _build_review_context(correlation)
+        review_context = build_review_context(correlation)
         await asyncio.to_thread(
-            self._store.append_timeline_entry,
-            case_id,
-            "case_reviewed",
-            {
+            append_review_timeline,
+            self._store,
+            case_id=case_id,
+            entry_type="case_reviewed",
+            payload={
                 "decision": decision,
                 "final_label": analysis["final_label"],
                 "final_confidence": analysis["confidence"],
@@ -138,11 +169,10 @@ class BatchAdjudicator:
                 **review_context,
             },
             agent_role="review",
-            runtime=REVIEW_RUNTIME_NAME,
         )
 
-        if decision == "correct" and not _runner_recorded_correction(analysis):
+        if decision == "correct" and not runner_recorded_correction(analysis):
             await asyncio.to_thread(
                 self._store.insert_correction,
-                _build_correction_record(case, primary_event, analysis),
+                build_correction_record(case, primary_event, analysis),
             )

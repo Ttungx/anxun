@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import sqlite3
+from contextlib import suppress
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -26,6 +28,16 @@ from .agent.tools.read_flow_intel import GetFlowIntel
 from .agent.tools.record_correction import RecordCorrection
 from .agent.tools.resolve_case import ResolveCase
 from .agent.tools.search_threat_history import SearchThreatHistory
+from .adjudication_helpers import (
+    REVIEW_RUNTIME_NAME,
+    append_review_timeline,
+    build_correction_record,
+    build_review_context,
+    extract_adjudication,
+    runner_recorded_correction,
+)
+from .batch_adjudicator import BatchAdjudicator
+from .cross_edge_correlator import correlate_cross_edge
 from .models import (
     ActionAckRequest,
     AnalysisResponse,
@@ -133,7 +145,12 @@ edge_client = EdgeClient()
 _chat_history: list[dict[str, str]] = []
 LOW_SIGNAL_LABELS = {"unknown", "other", "uncertain", "unclassified"}
 TRACK_ENTITY_CONFIDENCE_THRESHOLD = 0.9
-REVIEW_RUNTIME_NAME = "runner"
+BATCH_ADJUDICATOR_ENABLED = os.getenv("CENTRAL_AGENT_BATCH_ADJUDICATOR_ENABLED", "true").strip().lower() in ("true", "1", "yes")
+BATCH_ADJUDICATOR_INTERVAL = float(os.getenv("CENTRAL_AGENT_BATCH_ADJUDICATOR_INTERVAL", "30"))
+BATCH_ADJUDICATOR_CONCURRENCY = int(os.getenv("CENTRAL_AGENT_BATCH_ADJUDICATOR_CONCURRENCY", "3"))
+CROSS_EDGE_CORRELATION_ENABLED = os.getenv("CENTRAL_AGENT_CROSS_EDGE_CORRELATION_ENABLED", "true").strip().lower() in ("true", "1", "yes")
+CROSS_EDGE_CORRELATION_HOURS = int(os.getenv("CENTRAL_AGENT_CROSS_EDGE_CORRELATION_HOURS", "24"))
+_background_tasks: set[asyncio.Task[Any]] = set()
 
 
 def _build_tool_registry() -> ToolRegistry:
@@ -207,6 +224,28 @@ def get_runner() -> CentralAgentRunner:
         deps=agent_deps,
     )
 
+
+def _append_review_timeline(
+    *,
+    case_id: str,
+    entry_type: str,
+    payload: dict[str, Any],
+    agent_role: str,
+) -> None:
+    append_review_timeline(
+        store,
+        case_id=case_id,
+        entry_type=entry_type,
+        payload=payload,
+        agent_role=agent_role,
+    )
+
+
+_build_correction_record = build_correction_record
+_build_review_context = build_review_context
+_extract_adjudication = extract_adjudication
+_runner_recorded_correction = runner_recorded_correction
+
 def validate_review_runtime_override(runtime_override: str | None) -> None:
     if isinstance(runtime_override, str) and runtime_override.strip():
         raise ValueError(
@@ -223,7 +262,37 @@ async def startup_event() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     await startup_event()
-    yield
+    if BATCH_ADJUDICATOR_ENABLED:
+        adjudicator = BatchAdjudicator(
+            store=store,
+            runner_factory=get_runner,
+            interval_seconds=BATCH_ADJUDICATOR_INTERVAL,
+            max_concurrency=BATCH_ADJUDICATOR_CONCURRENCY,
+            enabled=True,
+            adjudication_enabled=llm_client.configured,
+            correlation_enabled=CROSS_EDGE_CORRELATION_ENABLED,
+            correlation_hours=CROSS_EDGE_CORRELATION_HOURS,
+        )
+        app.state.batch_adjudicator = adjudicator
+        task = asyncio.create_task(adjudicator.run_forever())
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
+        logger.info(
+            "batch adjudicator started (interval=%ss, concurrency=%s)",
+            BATCH_ADJUDICATOR_INTERVAL,
+            BATCH_ADJUDICATOR_CONCURRENCY,
+        )
+    try:
+        yield
+    finally:
+        for task in list(_background_tasks):
+            task.cancel()
+        for task in list(_background_tasks):
+            with suppress(asyncio.CancelledError):
+                await task
+        _background_tasks.clear()
+        if hasattr(app.state, "batch_adjudicator"):
+            delattr(app.state, "batch_adjudicator")
 
 
 app = FastAPI(
@@ -320,6 +389,19 @@ async def create_event(request: EventPackageIn) -> EventStoredResponse:
                 "message": f"Failed to store event: {exc}",
             },
         ) from exc
+    if CROSS_EDGE_CORRELATION_ENABLED:
+        try:
+            batch = getattr(app.state, "batch_adjudicator", None)
+            if batch is not None:
+                batch.notify_work()
+            else:
+                await asyncio.to_thread(
+                    correlate_cross_edge,
+                    store,
+                    hours=CROSS_EDGE_CORRELATION_HOURS,
+                )
+        except Exception:
+            logger.exception("cross-edge correlation failed")
     return EventStoredResponse(**stored)
 
 
@@ -587,8 +669,9 @@ async def review_case_with_runner(case_id: str) -> dict[str, Any]:
         resolution_reason=analysis["reason"],
     )
     decision = "confirm" if analysis["final_label"] == edge_label else "correct"
-    review_context = _build_review_context(correlation)
-    _append_review_timeline(
+    review_context = build_review_context(correlation)
+    append_review_timeline(
+        store,
         case_id=case_id,
         entry_type="case_reviewed",
         payload={
@@ -601,8 +684,8 @@ async def review_case_with_runner(case_id: str) -> dict[str, Any]:
         agent_role="review",
     )
 
-    if decision == "correct" and not _runner_recorded_correction(analysis):
-        store.insert_correction(_build_correction_record(case, primary_event, analysis))
+    if decision == "correct" and not runner_recorded_correction(analysis):
+        store.insert_correction(build_correction_record(case, primary_event, analysis))
 
     tracking_entity = _tracking_entity(primary_event)
     if (
@@ -624,33 +707,6 @@ async def review_case_with_runner(case_id: str) -> dict[str, Any]:
         "final_confidence": analysis["confidence"],
         "reason": analysis["reason"],
         "context": review_context,
-    }
-
-
-def _build_correction_record(
-    case: dict[str, Any],
-    primary_event: dict[str, Any],
-    analysis: dict[str, Any],
-) -> dict[str, Any]:
-    event_payload = primary_event.get("event", {})
-    edge_assessment = event_payload.get("edge_assessment", {})
-    identity = event_payload.get("identity", {})
-    return {
-        "record_id": str(uuid4()),
-        "case_id": case["case_id"],
-        "event_id": primary_event["event_id"],
-        "edge_id": primary_event["edge_id"],
-        "flow_id": primary_event.get("flow_id") or identity.get("flow_id") or "unknown-flow",
-        "edge_label": edge_assessment.get("edge_label", "Unknown"),
-        "edge_confidence": edge_assessment.get("edge_confidence"),
-        "central_label": analysis["final_label"],
-        "central_confidence": analysis["confidence"],
-        "correction_reason": analysis["reason"],
-        "initial_evidence_summary": event_payload.get("lightweight_evidence", {}),
-        "retrieved_context_summary": analysis.get("retrieved_context_summary", {}),
-        "model_versions": analysis.get("model_versions", {}),
-        "review_status": "confirmed",
-        "created_at": utc_now_iso(),
     }
 
 
@@ -1078,109 +1134,12 @@ async def _adjudicate_with_runner(
         "correlation": correlation,
     }
     result = await get_runner().run("adjudicate", payload, case_id=case_id)
-    return _extract_adjudication(
+    return extract_adjudication(
         result=result,
         edge_label=edge_label,
         edge_confidence=edge_confidence,
         correlation=correlation,
     )
-
-
-def _extract_adjudication(
-    *,
-    result: Any,
-    edge_label: str,
-    edge_confidence: Any,
-    correlation: dict[str, Any],
-) -> dict[str, Any]:
-    raw_label: Any = None
-    raw_confidence: Any = None
-    raw_reason: Any = None
-    trace = getattr(result, "reasoning_trace", []) or []
-    for entry in trace:
-        if not isinstance(entry, dict) or entry.get("tool") != "resolve_case":
-            continue
-        arguments = entry.get("arguments")
-        if not isinstance(arguments, dict):
-            continue
-        raw_label = arguments.get("final_label", raw_label)
-        raw_confidence = arguments.get("confidence", raw_confidence)
-        raw_reason = arguments.get("reason", raw_reason)
-
-    if raw_label is None or raw_reason is None:
-        parsed = _parse_adjudication_content(getattr(result, "reason", "") or "")
-        if isinstance(parsed, dict):
-            raw_label = raw_label or parsed.get("final_label")
-            raw_confidence = (
-                raw_confidence if raw_confidence is not None else parsed.get("confidence")
-            )
-            raw_reason = raw_reason or parsed.get("reason")
-
-    llm_result = {
-        "analysis": {
-            "final_label": raw_label if isinstance(raw_label, str) else "",
-            "confidence": (
-                raw_confidence if isinstance(raw_confidence, (int, float)) else edge_confidence
-            ),
-            "reason": raw_reason if isinstance(raw_reason, str) else "",
-        },
-        "model": getattr(result, "model", None),
-    }
-    analysis = _normalize_case_analysis(
-        llm_result=llm_result,
-        edge_label=edge_label,
-        edge_confidence=edge_confidence,
-        correlation=correlation,
-    )
-    analysis["reasoning_trace"] = trace
-    return analysis
-
-
-def _parse_adjudication_content(content: str) -> dict[str, Any] | None:
-    import json
-
-    stripped = ExternalLLMClient._strip_json_fence(content)
-    try:
-        parsed = json.loads(stripped)
-    except (json.JSONDecodeError, ValueError):
-        return None
-    return parsed if isinstance(parsed, dict) else None
-
-
-def _runner_recorded_correction(analysis: dict[str, Any]) -> bool:
-    trace = analysis.get("reasoning_trace")
-    if not isinstance(trace, list):
-        return False
-    for entry in trace:
-        if not isinstance(entry, dict) or entry.get("tool") != "record_correction":
-            continue
-        finding = entry.get("finding")
-        if isinstance(finding, dict) and "error" not in finding:
-            return True
-    return False
-
-
-def _build_review_context(correlation: dict[str, Any]) -> dict[str, Any]:
-    edge_ids = sorted(
-        str(edge_id) for edge_id in correlation.get("edge_ids", []) if str(edge_id).strip()
-    )
-    signal_rows = correlation.get("cross_edge_signals", []) or []
-    highlights = [
-        {
-            "signal_type": item["signal_type"],
-            "signal_value": item["signal_value"],
-            "edge_ids": item["edge_ids"],
-        }
-        for item in signal_rows[:3]
-        if isinstance(item, dict)
-    ]
-    review_scope = "cross_edge" if len(edge_ids) >= 2 or bool(highlights) else "single_edge"
-    return {
-        "review_scope": review_scope,
-        "correlated_edge_ids": edge_ids,
-        "signal_count": int(correlation.get("cross_edge_signal_count", 0)),
-        "top_signals": highlights,
-    }
 
 
 async def _request_more_context(
@@ -1198,7 +1157,8 @@ async def _request_more_context(
         evidence_id=evidence_id,
         level=level,
     )
-    _append_review_timeline(
+    append_review_timeline(
+        store,
         case_id=case_id,
         entry_type="context_requested",
         payload={
@@ -1228,7 +1188,8 @@ async def _dispatch_edge_action(
         event_id=primary_event["event_id"],
         payload=payload,
     )
-    _append_review_timeline(
+    append_review_timeline(
+        store,
         case_id=case_id,
         entry_type="edge_action_dispatched",
         payload={
@@ -1247,26 +1208,6 @@ async def _dispatch_edge_action(
         response=response,
     )
     return response
-
-
-def _append_review_timeline(
-    *,
-    case_id: str,
-    entry_type: str,
-    payload: dict[str, Any],
-    agent_role: str,
-) -> None:
-    append = store.append_timeline_entry
-    try:
-        append(
-            case_id,
-            entry_type,
-            payload,
-            agent_role=agent_role,
-            runtime=REVIEW_RUNTIME_NAME,
-        )
-    except TypeError:
-        append(case_id, entry_type, payload)
 
 
 def _record_action_dispatch(

@@ -3,6 +3,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
 
 SERVICE_DIR = Path(__file__).resolve().parents[1]
@@ -231,7 +232,7 @@ class BatchAdjudicatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(store.corrections), 1)
         self.assertEqual(store.corrections[0]["central_label"], "Phishing")
         self.assertEqual(runner.calls[0]["payload"]["case"], store.cases["case-1"])
-        self.assertEqual(runner.calls[0]["payload"]["events"], store.events["case-1"])
+        self.assertEqual(runner.calls[0]["payload"]["events"], [build_event("case-1")["event"]])
         self.assertEqual(runner.calls[0]["payload"]["correlation"], store.correlations["case-1"])
 
     async def test_same_case_cannot_be_adjudicated_concurrently_twice(self):
@@ -284,3 +285,88 @@ class BatchAdjudicatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(store.resolutions[0]["case_id"], "case-2")
         self.assertEqual(len(store.timeline), 1)
         self.assertEqual(store.timeline[0]["case_id"], "case-2")
+
+    async def test_run_forever_can_be_started_and_cancelled(self):
+        store = StoreStub()
+        gate = asyncio.Event()
+        runner = RunnerStub(
+            build_result(final_label="Botnet", confidence=0.92, reason="confirmed"),
+            gate=gate,
+        )
+        adjudicator = self.BatchAdjudicator(
+            store=store,
+            runner_factory=lambda: runner,
+            interval_seconds=0.01,
+        )
+        task = asyncio.create_task(adjudicator.run_forever())
+        await asyncio.sleep(0.02)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+
+
+class MainLifespanTests(unittest.IsolatedAsyncioTestCase):
+    async def test_lifespan_starts_and_stops_batch_task(self):
+        from app import main as main_module
+
+        original_enabled = main_module.BATCH_ADJUDICATOR_ENABLED
+        original_batch_class = main_module.BatchAdjudicator
+        original_base_url = main_module.llm_client.base_url
+        original_api_key = main_module.llm_client.api_key
+        original_startup_event = main_module.startup_event
+        try:
+            main_module.BATCH_ADJUDICATOR_ENABLED = True
+            main_module.llm_client.base_url = "http://llm.example"
+            main_module.llm_client.api_key = "test-key"
+            main_module.startup_event = AsyncMock()
+
+            created_tasks: list[object] = []
+
+            class FakeTask:
+                def __init__(self):
+                    self.cancel = MagicMock()
+                    self.add_done_callback = MagicMock()
+
+                def __await__(self):
+                    async def _done():
+                        return None
+
+                    return _done().__await__()
+
+            fake_task = FakeTask()
+            created_coroutines: list[object] = []
+
+            class DummyAdjudicator:
+                def __init__(self, **kwargs):
+                    self.kwargs = kwargs
+                    self.started = False
+                    created_tasks.append(self)
+
+                async def run_forever(self):
+                    self.started = True
+                    await asyncio.sleep(0)
+
+            def fake_create_task(coro):
+                created_coroutines.append(coro)
+                coro.close()
+                return fake_task
+
+            with patch.object(main_module, "BatchAdjudicator", DummyAdjudicator), patch.object(
+                main_module.asyncio,
+                "create_task",
+                side_effect=fake_create_task,
+            ):
+                async with main_module.lifespan(main_module.app):
+                    self.assertEqual(len(created_tasks), 1)
+                    self.assertTrue(main_module._background_tasks)
+                    self.assertEqual(len(created_coroutines), 1)
+
+            fake_task.cancel.assert_called_once()
+            fake_task.add_done_callback.assert_called_once()
+            main_module.startup_event.assert_awaited_once()
+        finally:
+            main_module.BATCH_ADJUDICATOR_ENABLED = original_enabled
+            main_module.llm_client.base_url = original_base_url
+            main_module.llm_client.api_key = original_api_key
+            main_module.BatchAdjudicator = original_batch_class
+            main_module.startup_event = original_startup_event
