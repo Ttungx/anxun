@@ -24,7 +24,10 @@ def _parse_iso(ts) -> float | None:
 def _compute_interval_distribution(threats) -> dict | None:
     times = []
     for threat in threats:
-        start_time = threat.get("flow_metadata", {}).get("start_time")
+        flow_metadata = threat.get("flow_metadata")
+        if not isinstance(flow_metadata, dict):
+            flow_metadata = {}
+        start_time = flow_metadata.get("start_time")
         timestamp = _parse_iso(start_time)
         if timestamp is not None:
             times.append(timestamp)
@@ -37,11 +40,12 @@ def _compute_interval_distribution(threats) -> dict | None:
     mean = statistics.mean(intervals)
     median = statistics.median(intervals)
     cv = statistics.pstdev(intervals) / mean if mean > 0 else 1.0
+    reported_cv = round(cv, 3)
 
     return {
         "intervals_seconds": [round(interval, 3) for interval in intervals],
         "median_seconds": round(median, 3),
         "mean_seconds": round(mean, 3),
-        "cv": round(cv, 3),
-        "is_periodic": cv < 0.2,
+        "cv": reported_cv,
+        "is_periodic": reported_cv < 0.2,
     }

@@ -54,6 +54,8 @@ def test_three_flows_at_fixed_period():
 
     distribution = features["interval_distribution"]
     assert distribution["median_seconds"] == pytest.approx(16.5)
+    assert distribution["mean_seconds"] == pytest.approx(16.5)
+    assert distribution["cv"] == pytest.approx(0.0)
     assert distribution["intervals_seconds"] == [16.5, 16.5]
     assert distribution["is_periodic"] is True
 
@@ -68,4 +70,43 @@ def test_random_intervals_not_periodic():
         ]
     )
 
-    assert features["interval_distribution"]["is_periodic"] is False
+    distribution = features["interval_distribution"]
+    assert distribution["mean_seconds"] == pytest.approx(33.333)
+    assert distribution["cv"] == pytest.approx(0.717)
+    assert distribution["is_periodic"] is False
+
+
+def test_malformed_flow_metadata_is_ignored():
+    features = extract_behavior_features(
+        [
+            _threat("2026-06-30T10:00:00", src_port=50000),
+            {**_threat("2026-06-30T10:00:03", src_port=50001), "flow_metadata": None},
+            {**_threat("2026-06-30T10:00:05", src_port=50002), "flow_metadata": "bad"},
+            _threat("2026-06-30T10:00:10", src_port=50003),
+        ]
+    )
+
+    assert features["flow_count"] == 4
+    assert features["interval_distribution"] == {
+        "intervals_seconds": [10.0],
+        "median_seconds": 10.0,
+        "mean_seconds": 10.0,
+        "cv": 0.0,
+        "is_periodic": True,
+    }
+
+
+def test_is_periodic_uses_reported_cv_threshold():
+    features = extract_behavior_features(
+        [
+            _threat("2026-06-30T10:00:00", src_port=50000),
+            _threat("2026-06-30T10:01:40", src_port=50001),
+            _threat("2026-06-30T10:04:09.875", src_port=50002),
+        ]
+    )
+
+    distribution = features["interval_distribution"]
+    assert distribution["intervals_seconds"] == [100.0, 149.875]
+    assert distribution["mean_seconds"] == pytest.approx(124.938)
+    assert distribution["cv"] == pytest.approx(0.2)
+    assert distribution["is_periodic"] is False
