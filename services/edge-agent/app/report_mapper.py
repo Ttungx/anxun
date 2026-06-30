@@ -175,6 +175,24 @@ def build_event_package(
     llm_label = _normalize_label(classification.get("secondary_label"), fallback=edge_label)
     edge_confidence = _as_float(classification.get("confidence"))
     normalized_available_levels = _normalize_available_levels(available_levels)
+    incidents = result.get("incidents") or []
+    primary_incident = incidents[0] if isinstance(incidents, list) and incidents and isinstance(incidents[0], dict) else {}
+    behavior_features = _as_mapping(primary_incident.get("behavior_features"))
+    interval_distribution = _as_mapping(behavior_features.get("interval_distribution"))
+    local_context = {
+        "similar_event_count": _as_non_negative_int(primary_incident.get("supporting_threat_count"), fallback=1),
+        "source_burst_score": behavior_features.get("source_burst_score"),
+        "unique_source_port_count": behavior_features.get("unique_source_port_count"),
+        "is_behaviorally_periodic": interval_distribution.get("is_periodic"),
+        "interval_median_seconds": interval_distribution.get("median_seconds"),
+        "refined_label": _normalize_label(primary_incident.get("final_label"), fallback=edge_label),
+        "refined_confidence": primary_incident.get("refined_confidence"),
+        "classification_reason": primary_incident.get("classification_reason"),
+        "destination_burst_score": None,
+        "is_first_seen": True,
+        "impacted_host_count": 1,
+        "recent_neighbor_events": [],
+    }
 
     return {
         "edge_id": edge_id,
@@ -215,14 +233,7 @@ def build_event_package(
                 "sanitized_snippets": list(token_info.get("sanitized_snippets") or []),
                 "statistical_features": flow_metadata,
             },
-            "local_context": {
-                "similar_event_count": 1,
-                "source_burst_score": None,
-                "destination_burst_score": None,
-                "is_first_seen": True,
-                "impacted_host_count": 1,
-                "recent_neighbor_events": [],
-            },
+            "local_context": local_context,
             "retrieval_handle": {
                 "evidence_id": evidence_id,
                 "cache_ttl_seconds": 900,
