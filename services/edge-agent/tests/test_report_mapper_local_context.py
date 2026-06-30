@@ -199,6 +199,38 @@ class ReportMapperLocalContextTests(unittest.TestCase):
 
         self._assert_no_forbidden_fields(package["event"]["local_context"])
 
+    def test_nested_malformed_allowlisted_values_fall_back_without_leaking_raw_fields(self):
+        package = self._build_package(
+            {
+                "threats": [{"classification": {"primary_label": "Botnet"}}],
+                "incidents": [
+                    {
+                        "final_label": "",
+                        "refined_confidence": {"payload": "must not be copied"},
+                        "classification_reason": {"raw_packet": "must not be copied"},
+                        "behavior_features": {
+                            "source_burst_score": {"raw_packet": "must not be copied"},
+                            "unique_source_port_count": {"payload": "must not be copied"},
+                            "interval_distribution": {
+                                "is_periodic": {"raw_payload": "must not be copied"},
+                                "median_seconds": [{"pcap": "must not be copied"}],
+                            },
+                        },
+                    }
+                ],
+            }
+        )
+
+        local_context = package["event"]["local_context"]
+        self.assertIsNone(local_context["source_burst_score"])
+        self.assertIsNone(local_context["unique_source_port_count"])
+        self.assertIsNone(local_context["is_behaviorally_periodic"])
+        self.assertIsNone(local_context["interval_median_seconds"])
+        self.assertEqual(local_context["refined_label"], "Botnet")
+        self.assertIsNone(local_context["refined_confidence"])
+        self.assertIsNone(local_context["classification_reason"])
+        self._assert_no_forbidden_fields(local_context)
+
 
 if __name__ == "__main__":
     unittest.main()

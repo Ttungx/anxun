@@ -24,11 +24,38 @@ def _as_float(value: Any) -> float | None:
         return None
 
 
+def _as_finite_float(value: Any) -> float | None:
+    numeric = _as_float(value)
+    if numeric is None or not math.isfinite(numeric):
+        return None
+    return numeric
+
+
 def _as_non_negative_int(value: Any, *, fallback: int) -> int:
     numeric = _as_float(value)
     if numeric is None or not math.isfinite(numeric):
         return max(fallback, 0)
     return max(int(numeric), 0)
+
+
+def _as_optional_non_negative_int(value: Any) -> int | None:
+    numeric = _as_float(value)
+    if numeric is None or not math.isfinite(numeric) or numeric < 0:
+        return None
+    return int(numeric)
+
+
+def _as_optional_bool(value: Any) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    return None
+
+
+def _as_non_empty_str(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip()
+    return normalized or None
 
 
 def _normalize_label(value: Any, *, fallback: str = "Unknown") -> str:
@@ -181,13 +208,13 @@ def build_event_package(
     interval_distribution = _as_mapping(behavior_features.get("interval_distribution"))
     local_context = {
         "similar_event_count": _as_non_negative_int(primary_incident.get("supporting_threat_count"), fallback=1),
-        "source_burst_score": behavior_features.get("source_burst_score"),
-        "unique_source_port_count": behavior_features.get("unique_source_port_count"),
-        "is_behaviorally_periodic": interval_distribution.get("is_periodic"),
-        "interval_median_seconds": interval_distribution.get("median_seconds"),
+        "source_burst_score": _as_finite_float(behavior_features.get("source_burst_score")),
+        "unique_source_port_count": _as_optional_non_negative_int(behavior_features.get("unique_source_port_count")),
+        "is_behaviorally_periodic": _as_optional_bool(interval_distribution.get("is_periodic")),
+        "interval_median_seconds": _as_finite_float(interval_distribution.get("median_seconds")),
         "refined_label": _normalize_label(primary_incident.get("final_label"), fallback=edge_label),
-        "refined_confidence": primary_incident.get("refined_confidence"),
-        "classification_reason": primary_incident.get("classification_reason"),
+        "refined_confidence": _as_finite_float(primary_incident.get("refined_confidence")),
+        "classification_reason": _as_non_empty_str(primary_incident.get("classification_reason")),
         "destination_burst_score": None,
         "is_first_seen": True,
         "impacted_host_count": 1,
