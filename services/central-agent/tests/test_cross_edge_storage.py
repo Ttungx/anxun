@@ -84,7 +84,11 @@ class CrossEdgeStorageTests(unittest.TestCase):
         self.assertEqual([event["event_id"] for event in target_events], ["event-target", "event-source"])
         self.assertEqual(self.store.list_case_events(source["case_id"]), [])
         self.assertEqual(self.store.get_case(target["case_id"])["edge_ids"], ["edge-a", "edge-b"])
-        self.assertIsNotNone(self.store.get_case(source["case_id"]))
+        merged_source_case = self.store.get_case(source["case_id"])
+        self.assertIsNotNone(merged_source_case)
+        self.assertEqual(merged_source_case["status"], "merged")
+        self.assertEqual(merged_source_case["final_label"], "merged_into_case")
+        self.assertIn(target["case_id"], merged_source_case["resolution_reason"])
 
     def test_merge_case_into_moves_case_scoped_side_records(self):
         target = self.store.insert_event(self._event_payload(event_id="event-target", edge_id="edge-a"))

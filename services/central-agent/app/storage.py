@@ -319,7 +319,7 @@ class ReportStore:
         if hours <= 0:
             raise ValueError("hours must be a positive integer.")
         cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
-        with self._connect() as connection:
+        with self._lock, self._connect() as connection:
             rows = connection.execute(
                 """
                 SELECT event_id, case_id, edge_id, reported_at, received_at, event_json
@@ -341,7 +341,7 @@ class ReportStore:
 
     def has_been_reviewed(self, case_id: str) -> bool:
         normalized_case_id = self._validate_identifier(case_id, field_name="case_id")
-        with self._connect() as connection:
+        with self._lock, self._connect() as connection:
             row = connection.execute(
                 """
                 SELECT 1
@@ -388,6 +388,20 @@ class ReportStore:
             connection.execute(
                 "UPDATE cases SET edge_ids_json = ?, updated_at = ? WHERE case_id = ?",
                 (self._encode_json(merged_edge_ids), updated_at, normalized_target),
+            )
+            connection.execute(
+                """
+                UPDATE cases
+                SET status = ?, final_label = ?, resolution_reason = ?, updated_at = ?
+                WHERE case_id = ?
+                """,
+                (
+                    "merged",
+                    "merged_into_case",
+                    f"Merged into case {normalized_target}",
+                    updated_at,
+                    normalized_source,
+                ),
             )
             connection.commit()
         return int(migrated_count)
