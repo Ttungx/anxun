@@ -1,35 +1,39 @@
 # 文档中心
 
-`AGENTS.md` 是仓库级导航入口，`docs/` 承载长期有效的架构与契约知识。
+本文档系统按 harness engineering 原则维护：入口短、真源分层、约束可测试、旧文档不反向支配当前系统。
 
 ## 结构
 
-```
+```text
 docs/
-├── design-docs/
-│   └── architecture.md      # 架构、核心信仰、端云契约、流量分词（合并真源）
-├── references/
-│   ├── api_specs.md         # API 与契约
-│   └── deployment.md        # 部署与运行依赖
-├── exec-plans/
-│   ├── active-plan.md       # 当前执行计划
-│   └── tech-debt.md         # 技术债务追踪
-└── 比赛文档/                # 竞赛交付物（面向人类，不进版本控制）
+├── product/                  # 面向谁、解决什么、成功标准
+├── architecture/             # 服务职责、数据流、边界
+├── contracts/                # API 与跨服务数据契约
+├── operations/               # Windows 开发、验证、部署
+├── harness/                  # agent 工作方式与文档维护规则
+├── exec-plans/               # 当前计划与技术债
+├── design-docs/              # 兼容索引，不再是长篇真源
+├── references/               # 兼容索引，不再是长篇真源
+└── 比赛文档/                 # 展示材料，默认不作为工程约束
 ```
 
 ## 阅读路径
 
 | 场景 | 起点 |
 |------|------|
-| 了解仓库 | `AGENTS.md` → `design-docs/architecture.md` |
-| 改架构或跨服务 | `design-docs/architecture.md` |
-| 改 API 契约 | `references/api_specs.md` |
-| 改部署和容器 | `references/deployment.md` |
-| SVM 特征工程 | `services/svm-filter-service/feature_extractor.py` |
+| 新 agent 接手 | `AGENTS.md` -> `harness/agent-operating-model.md` |
+| 判断产品方向 | `product/positioning.md` |
+| 改系统边界 | `architecture/overview.md` + `architecture/data-boundary.md` |
+| 改 edge | `architecture/edge.md` |
+| 改 central | `architecture/central.md` |
+| 改 API | `contracts/api.md` + 相关契约文件 |
+| 改运行环境 | `operations/windows-dev.md` + `operations/verification.md` |
+| 维护文档 | `harness/doc-gardening.md` |
 
-## 规则
+## 维护规则
 
-1. AI 不可见即不存在，重要决策必须落在 repo 中。
-2. 行为改变时，`architecture.md` / `api_specs.md` / `deployment.md` 必须同步。
-3. 技术债记录在 `exec-plans/tech-debt.md`，不隐藏在对话里。
-4. `docs/README.md` 必须与实际目录结构一致。
+1. 一个 Markdown 文件只回答一个主要问题。
+2. 入口文件只做导航和硬约束，不堆实现细节。
+3. 旧路径文档只做兼容索引；新增事实写入新分层目录。
+4. 行为变化必须同步测试、类型和契约文档。
+5. 历史计划、比赛材料和旧 KPI 不能覆盖当前代码与测试。

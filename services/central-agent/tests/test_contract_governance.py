@@ -11,6 +11,10 @@ DOCS_DIR = CENTRAL_DIR.parents[1] / "docs"
 LOADED_PACKAGE_ALIASES: set[str] = set()
 
 
+def read_docs(*relative_paths: str) -> str:
+    return "\n".join((DOCS_DIR / path).read_text(encoding="utf-8") for path in relative_paths)
+
+
 def load_package_module(package_name: str, package_dir: Path, module_name: str):
     if package_name not in sys.modules:
         package_spec = spec_from_file_location(
@@ -284,7 +288,12 @@ class ContractGovernanceTests(unittest.TestCase):
         self.assertEqual(model.model_versions["central"], "central-v1")
 
     def test_architecture_doc_describes_event_package_and_dual_loops(self):
-        text = (DOCS_DIR / "design-docs" / "architecture.md").read_text(encoding="utf-8")
+        text = read_docs(
+            "architecture/overview.md",
+            "architecture/edge.md",
+            "architecture/central.md",
+            "architecture/data-boundary.md",
+        )
         lowered = text.lower()
 
         self.assertIn("event package", lowered)
@@ -298,14 +307,20 @@ class ContractGovernanceTests(unittest.TestCase):
         self.assertIn("centralagentrunner", lowered)
         # edge-agent detection loop stages
         self.assertIn("sense", lowered)
-        self.assertIn("assess", lowered)
-        self.assertIn("cache", lowered)
+        self.assertIn("filter", lowered)
+        self.assertIn("analyze", lowered)
+        self.assertIn("fuse", lowered)
+        self.assertIn("report", lowered)
         self.assertIn("act", lowered)
         self.assertIn("edge_action_dispatched", lowered)
         self.assertIn("tool_executed", lowered)
 
     def test_api_spec_mentions_case_collaboration_and_training_rule(self):
-        text = (DOCS_DIR / "references" / "api_specs.md").read_text(encoding="utf-8")
+        text = read_docs(
+            "contracts/api.md",
+            "contracts/event-package.md",
+            "contracts/case-collaboration.md",
+        )
         lowered = text.lower()
 
         self.assertIn("/api/v1/events", text)
@@ -319,7 +334,7 @@ class ContractGovernanceTests(unittest.TestCase):
         self.assertIn("export reserved", lowered)
 
     def test_api_spec_case_detail_examples_use_runtime_review_shapes(self):
-        text = (DOCS_DIR / "references" / "api_specs.md").read_text(encoding="utf-8")
+        text = read_docs("contracts/case-collaboration.md")
 
         self.assertIn('"decision": "request_more_context"', text)
         self.assertIn('"entry_type": "edge_action_dispatched"', text)
@@ -330,7 +345,7 @@ class ContractGovernanceTests(unittest.TestCase):
     def test_docs_only_claim_action_dispatch_when_runtime_supports_it(self):
         edge_client_text = (CENTRAL_APP_DIR / "edge_client.py").read_text(encoding="utf-8")
         main_text = (CENTRAL_APP_DIR / "main.py").read_text(encoding="utf-8")
-        api_text = (DOCS_DIR / "references" / "api_specs.md").read_text(encoding="utf-8")
+        api_text = read_docs("contracts/api.md", "contracts/case-collaboration.md")
 
         self.assertIn("dispatch_action", edge_client_text)
         self.assertIn("review_case_with_runner", main_text)
@@ -341,7 +356,7 @@ class ContractGovernanceTests(unittest.TestCase):
         self.assertIn("由 review / investigation loop 按需触发", api_text)
 
     def test_deployment_doc_mentions_cache_ttl_connectivity_and_retention(self):
-        text = (DOCS_DIR / "references" / "deployment.md").read_text(encoding="utf-8")
+        text = read_docs("operations/deployment.md", "operations/verification.md")
         lowered = text.lower()
 
         self.assertIn("EVIDENCE_CACHE_TTL_SECONDS", text)
@@ -362,15 +377,17 @@ class ContractGovernanceTests(unittest.TestCase):
         self.assertIn("deferred", lowered)
 
     def test_deployment_doc_mentions_wp9_validation_sequence(self):
-        text = (DOCS_DIR / "references" / "deployment.md").read_text(encoding="utf-8")
+        text = read_docs("operations/deployment.md", "operations/verification.md")
 
-        self.assertIn("rtk python3 -m unittest central-agent.tests.test_central_agent_api", text)
-        self.assertIn("rtk python3 -m unittest console.backend.tests.test_control_plane", text)
+        self.assertIn(".\\scripts\\test.ps1", text)
+        self.assertIn("bash ./scripts/test.sh", text)
+        self.assertIn("central-agent", text)
+        self.assertIn("console/backend", text)
         self.assertIn("payload", text.lower())
-        self.assertIn("TD-012", text)
+        self.assertIn("forbidden-field", text.lower())
 
     def test_api_spec_documents_cross_edge_correlation_shape(self):
-        text = (DOCS_DIR / "references" / "api_specs.md").read_text(encoding="utf-8")
+        text = read_docs("contracts/case-collaboration.md")
 
         self.assertIn("cross_edge_signal_count", text)
         self.assertIn("cross_edge_signals", text)

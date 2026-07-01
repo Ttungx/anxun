@@ -1,75 +1,81 @@
 ---
 name: active-plan
-description: 当前执行计划（项目深度优化进行中）
+description: 探微 2.0.0 当前基线与后续开发方向
 type: project
 status: active
-updated_at: 2026-06-29
+updated_at: 2026-07-01
 ---
 
-# 探微 (Tanwei) — 当前执行计划
+# 当前执行计划
 
-## 状态：端侧优先架构重构准备中
+## 状态：2.0.0 基线已合并
 
-端云协同多 Agent 平台已完成 P0-P7 交付并收口。当前进入端侧优先架构重构阶段：edge 负责单 pcap / 单边缘节点内可就地完成的行为融合，central 负责结构化情报消费、轻量二次研判与跨 edge 关联。
+当前主线已经进入“Windows-first 多 Agent 协作基线”阶段。edge 行为融合、central 结构化记忆/关联检索、case review runner、cross-edge correlation、observability、console case/correlation 展示已经合入主分支。
 
-### 已完成
+## 当前架构基线
 
-| Workstream | 完成日期 | 核心改动 |
-|-----------|----------|----------|
-| SVM 特征统一 + RBF 重训 | 2026-06-18 | 统一特征提取器，异常召回率 63% → 93%，准确率 75% → 93% |
-| SVM confidence 语义修复 | 2026-06-18 | 修复 abs(sigmoid) bug，guardrail 决策不再被污染 |
-| 文档系统重构 | 2026-06-18 | 合并 core-beliefs/traffic-tokenization 入 architecture.md，精简 AGENTS.md 为路书 |
-| central-agent 工具调用型重构 | 2026-06-21 | `/review` 已迁移到 `CentralAgentRunner` adjudicate intent；LangGraph runtime 已删除，Branch A 确定性快路径保留 |
-| edge-agent 拆分前置清理 | 2026-06-29 | 抽出 `task_manager.py` / `api_routes.py`；context retrieval 收口为结构化层级，删除 `raw_window` 暴露 |
+| 层 | 当前职责 |
+|----|----------|
+| `console` | 操作入口、任务发起、case/correlation/observability/chat 展示 |
+| `edge-agent` | 本地检测闭环、窗口化、行为融合、证据缓存、结构化上报、动作执行 |
+| `svm-filter-service` | 轻量 SVM 初筛 |
+| `central-edge-model-service` | 共享 edge 分类模型代理 |
+| `central-agent` | event ingest、case assignment、memory/correlation、LLM tool runner、review/correction/action |
 
-### 进行中
+## 已完成
 
-| Workstream | 目标 |
+| Workstream | 结果 |
 |-----------|------|
-| edge 行为融合层 | 在 edge 本地把多条单流威胁融合为行为级 incident，计算 interval distribution / burst score / topology features，并用确定性规则给出 refined label（C2 / Scan / ...） |
-| edge-agent 架构拆分 | 继续收口 `detection_pipeline`，让 `main.py` 只保留 FastAPI 装配与少量兼容导出 |
-| Harness 机制化落地 | 把 edge 行为融合契约、context retrieval allowlist、端云边界纳入可执行契约测试 |
+| SVM 特征统一与质量修复 | 统一特征真源，修复 confidence 语义 |
+| edge-agent 拆分 | `task_manager.py`、`api_routes.py` 等边界已建立 |
+| edge 行为融合 | incident 聚合、行为特征、refined label、local_context 上报 |
+| central agent runner | advise/investigate/adjudicate intents 与工具白名单 |
+| central 结构化记忆 | cases、case_events、timeline、corrections、assignment audit |
+| central 关联检索 | attach/merge/new assignment，case view bundle，cross-edge signals |
+| central-edge action loop | context retrieval、action dispatch、ack 状态机 |
+| console 协同视图 | case detail、correlation summary、action ledger、observability |
+| Windows-first 验证入口 | `scripts/test.ps1` 与 bash 兼容入口并存 |
 
-### 下一阶段优先级
+## 下一步优先级
 
-1. **Plan A：edge behavior fusion**
-   - 新增 `behavior_features.py`：从 `flow_metadata.start_time/end_time` 计算时间间隔分布、源爆发度、流量聚合特征。
-   - 新增 `behavior_classifier.py`：用轻量确定性规则识别 C2 Beacon / Scan 等行为级标签。
-   - 改造 `incident_aggregator.py`：将 incident 从 `(label,dst_ip,dst_port)` 的浅分组升级为带 `behavior_features` / `refined_label` / `classification_reason` 的行为级结论。
-   - 改造 `report_mapper.py`：用 incident 行为特征填充 `event.local_context`，替代 `similar_event_count=1` / `source_burst_score=None` 等占位值。
+1. **Windows 原生开发体验收口**
+   - 确保 README/文档、脚本、测试输出都以 PowerShell 为主路径。
+   - 保留 bash 入口作为兼容路径，但不让 WSL 假设重新进入核心文档。
 
-2. **Plan B：central batch second opinion**
-   - central 在 ingest 后按批次消费 enriched event，不同步阻塞 edge 检测。
-   - central 只基于结构化情报做轻量 second opinion / case timeline 写回。
-   - central 重点做跨 edge / 跨 case 关联，而不是重做单 pcap 深度分析。
+2. **Central memory 效果评估**
+   - 为 attach/merge/new assignment 增加更系统的样本集。
+   - 评估 host、IOC、五元组、时间窗口、edge 分布等信号的误合并/漏合并。
+   - 将关键误判样本写入 central-agent 回归测试。
 
-### 本轮增量（2026-06-29）
+3. **LLM harness 稳定性**
+   - 继续让 Runner 通过结构化 case bundle 和 tools 构造上下文。
+   - 避免把长上下文当作跨调用记忆；跨调用真源仍是数据库。
+   - 增加超时、降级、空结果和工具异常的端到端测试。
 
-- `TaskStage` / `Task` / `TaskStatus` / `tasks` / 进度快照逻辑迁入 `services/edge-agent/app/task_manager.py`，`app.main` 继续兼容导出。
-- status / result / context / action 的响应构造迁入 `services/edge-agent/app/api_routes.py`，FastAPI 路由仍在 `main.py` 注册。
-- central-to-edge context retrieval 收口为 `summary_plus | evidence_plus | correlated_flows`，删除对 `raw_window` / `max_raw_window_seconds` 的上云契约暴露。
-- `tests/test_harness_contracts.py` 增加 edge-agent 拆分边界与 context retrieval allowlist 回归检查。
+4. **Console 操作闭环**
+   - 强化人工复核队列、action 状态、correction 浏览和 observability 的工作流效率。
+   - UI 文案以安全运营工作台为基准，不做营销式页面。
 
-### Deferred（暂不动）
+## 暂不做
 
-- LLM adapter 训练（纳入计划但不实际更改）
-- ~~langgraph 运行时去留~~ → 已删除（Task 17，删除 LangGraph workflows/runtime；`/review` 已迁移到 Runner adjudicate intent，Branch A 确定性快路径保留）
+- 不引入自动训练/自动微调闭环。
+- training deferred：correction record 可以导出为训练候选，但运行时不自动训练。
+- 不把 raw pcap/payload 作为 central 默认输入。
+- 不把旧的固定带宽压降展示指标作为全局验收指标。
+- 不把 WSL 作为主开发环境。
 
-### 维护期守则
+## 完成标准
 
-- case collaboration、context retrieval、console 统一入口等既有契约必须守住。
-- training 流水线继续作为 deferred operational work。
-- edge 侧优先完成能就地完成的分析；central 不重跑边缘检测，只消费结构化情报并做横向关联。
+涉及代码或契约变更时，最终验证优先使用：
 
-## 回归验证
-
-```bash
-./scripts/test.sh
+```powershell
+.\scripts\test.ps1
 ```
 
-## 红线提醒
+兼容验证：
 
-- 禁止原始 pcap/payload/完整 packet window 上云。
-- 每个 Edge 必须可独立检测、独立查询、独立上报。
-- central 自动研判只能消费结构化情报，不阻塞 edge 本地闭环。
-- console 是唯一统一控制台入口。
+```bash
+bash ./scripts/test.sh
+```
+
+涉及单服务的开发可以先运行局部测试，但合并前必须说明全量验证结果或明确无法运行的原因。

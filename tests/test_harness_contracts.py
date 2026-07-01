@@ -14,6 +14,7 @@ into executable checks that fail the build when violated.  They cover:
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -157,6 +158,116 @@ class TestArchitectureBoundaries:
         )
 
 
+# ── 2.1 Verification entrypoints ──────────────────────────────────────
+
+class TestVerificationEntrypoints:
+    """Windows is the primary development host; bash remains a compatibility path."""
+
+    def test_windows_full_regression_entrypoint_exists(self):
+        script = ROOT / "scripts" / "test.ps1"
+        assert script.exists(), (
+            "Windows-first development requires scripts/test.ps1 as the native "
+            "full-regression entrypoint"
+        )
+
+        content = script.read_text(encoding="utf-8")
+        required_fragments = [
+            'Set-StrictMode -Version Latest',
+            'Resolve-ProjectPython',
+            'Invoke-Native',
+            'Command failed with exit code',
+            'services\\central-agent',
+            'services\\edge-agent',
+            'services\\console\\backend',
+            'services\\central-edge-model-service',
+            'Invoke-Native -FilePath "npm" -Arguments @("--prefix", $frontendDir, "test", "--", "--run")',
+            'Invoke-Native -FilePath "npm" -Arguments @("--prefix", $frontendDir, "run", "build")',
+        ]
+        missing = [fragment for fragment in required_fragments if fragment not in content]
+        assert not missing, (
+            "scripts/test.ps1 must cover the same Python services and frontend "
+            f"checks as the full regression path. Missing: {missing}"
+        )
+
+
+# ── 2.2 Documentation harness ─────────────────────────────────────────
+
+class TestDocumentationHarness:
+    """Documentation should be a compact map plus split, versioned truth files."""
+
+    def test_agents_md_keeps_map_and_hard_constraints(self):
+        text = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        lines = text.splitlines()
+
+        assert len(lines) <= 120, "AGENTS.md should stay a compact entry map"
+        for required in (
+            "校园",
+            "园区",
+            "科研机构",
+            "政企",
+            ".\\scripts\\test.ps1",
+            "raw bytes",
+            "packet hex",
+            "central-agent` 不重跑边缘检测",
+            "docs/harness/doc-gardening.md",
+        ):
+            assert required in text
+
+    def test_claude_md_points_to_agents_md_in_git_index(self):
+        """CLAUDE.md is a compatibility alias; AGENTS.md is the single entry map."""
+        result = subprocess.run(
+            ["git", "ls-files", "-s", "CLAUDE.md"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        parts = result.stdout.strip().split()
+        assert parts[:1] == ["120000"], "CLAUDE.md must stay a symlink entry"
+
+        target = subprocess.run(
+            ["git", "show", ":CLAUDE.md"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        assert target == "AGENTS.md", "CLAUDE.md must point at AGENTS.md"
+
+    def test_split_documentation_truth_files_exist(self):
+        required_paths = [
+            "docs/product/positioning.md",
+            "docs/architecture/overview.md",
+            "docs/architecture/edge.md",
+            "docs/architecture/central.md",
+            "docs/architecture/data-boundary.md",
+            "docs/contracts/api.md",
+            "docs/contracts/event-package.md",
+            "docs/contracts/case-collaboration.md",
+            "docs/operations/windows-dev.md",
+            "docs/operations/verification.md",
+            "docs/operations/deployment.md",
+            "docs/harness/agent-operating-model.md",
+            "docs/harness/doc-gardening.md",
+        ]
+        missing = [path for path in required_paths if not (ROOT / path).exists()]
+        assert not missing, f"Missing documentation truth files: {missing}"
+
+    def test_legacy_reference_docs_are_short_indexes(self):
+        legacy_paths = [
+            ROOT / "docs" / "design-docs" / "architecture.md",
+            ROOT / "docs" / "references" / "api_specs.md",
+            ROOT / "docs" / "references" / "deployment.md",
+        ]
+        for path in legacy_paths:
+            text = path.read_text(encoding="utf-8")
+            assert "兼容入口" in text
+            assert len(text.splitlines()) <= 20, (
+                f"{path.relative_to(ROOT)} should stay a compatibility index, "
+                "not become a long truth document again"
+            )
+
+
 # ── 3. Feature consistency ────────────────────────────────────────────
 
 class TestFeatureConsistency:
@@ -254,7 +365,7 @@ class TestModelHealth:
 # The pipeline stages declared in the API contract. Parsed from
 # ``docs/references/api_specs.md`` so the spec stays the single source of
 # truth — if the contract changes, these tests follow automatically.
-_API_SPECS = ROOT / "docs" / "references" / "api_specs.md"
+_API_SPECS = ROOT / "docs" / "contracts" / "api.md"
 _FRONTEND_PIPELINE = ROOT / "services" / "console" / "frontend" / "src" / "lib" / "view-models.ts"
 
 # Terminal stages that wrap the pipeline (not rendered as chain nodes).
