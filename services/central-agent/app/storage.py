@@ -130,6 +130,29 @@ class ReportStore:
             )
             self._ensure_column(connection, "corrections", "review_notes", "TEXT")
             connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS case_relations (
+                    relation_id TEXT PRIMARY KEY,
+                    relation_type TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    target_id TEXT NOT NULL,
+                    confidence REAL NOT NULL,
+                    evidence_paths_json TEXT NOT NULL,
+                    explanation TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_case_relations_source ON case_relations(source_id, created_at DESC)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_case_relations_target ON case_relations(target_id, created_at DESC)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_case_relations_type ON case_relations(relation_type, created_at DESC)"
+            )
+            connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_case_events_case_id ON case_events(case_id, reported_at DESC)"
             )
             connection.execute(
@@ -314,6 +337,97 @@ class ReportStore:
                 (case_id, limit),
             ).fetchall()
         return [self._decode_case_event_row(row) for row in rows]
+
+    def list_recent_events(self, hours: int = 24) -> list[dict[str, Any]]:
+        if hours <= 0:
+            raise ValueError("hours must be a positive integer.")
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+        with self._lock, self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT event_id, case_id, edge_id, reported_at, received_at, event_json
+                FROM case_events
+                ORDER BY reported_at ASC, received_at ASC, event_id ASC
+                """
+            ).fetchall()
+
+        events: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                reported_at = self._parse_iso_datetime(row["reported_at"])
+            except (AttributeError, ValueError):
+                continue
+            if reported_at < cutoff:
+                continue
+            events.append(self._decode_recent_event_row(row))
+        return events
+
+    def has_been_reviewed(self, case_id: str) -> bool:
+        normalized_case_id = self._validate_identifier(case_id, field_name="case_id")
+        with self._lock, self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT 1
+                FROM case_timeline
+                WHERE case_id = ? AND entry_type = 'case_reviewed'
+                LIMIT 1
+                """,
+                (normalized_case_id,),
+            ).fetchone()
+        return row is not None
+
+    def merge_case_into(self, source_case_id: str, target_case_id: str) -> int:
+        normalized_source = self._validate_identifier(source_case_id, field_name="source_case_id")
+        normalized_target = self._validate_identifier(target_case_id, field_name="target_case_id")
+        if normalized_source == normalized_target:
+            return 0
+
+        updated_at = self._normalize_timestamp(utc_now_iso())
+        with self._lock, self._connect() as connection:
+            source_row = self._case_row(connection, normalized_source)
+            target_row = self._case_row(connection, normalized_target)
+            if not source_row:
+                raise ValueError(f"source_case_id `{normalized_source}` does not exist.")
+            if not target_row:
+                raise ValueError(f"target_case_id `{normalized_target}` does not exist.")
+
+            migrated_count = connection.execute(
+                "SELECT COUNT(*) AS count FROM case_events WHERE case_id = ?",
+                (normalized_source,),
+            ).fetchone()["count"]
+            source_edge_ids = self._decode_edge_ids_json(source_row["edge_ids_json"])
+            target_edge_ids = self._decode_edge_ids_json(target_row["edge_ids_json"])
+            merged_edge_ids = self._normalize_edge_ids([*target_edge_ids, *source_edge_ids])
+
+            connection.execute(
+                "UPDATE case_events SET case_id = ? WHERE case_id = ?",
+                (normalized_target, normalized_source),
+            )
+            for table in ("case_timeline", "case_actions", "corrections"):
+                connection.execute(
+                    f"UPDATE {table} SET case_id = ? WHERE case_id = ?",
+                    (normalized_target, normalized_source),
+                )
+            connection.execute(
+                "UPDATE cases SET edge_ids_json = ?, updated_at = ? WHERE case_id = ?",
+                (self._encode_json(merged_edge_ids), updated_at, normalized_target),
+            )
+            connection.execute(
+                """
+                UPDATE cases
+                SET status = ?, final_label = ?, resolution_reason = ?, updated_at = ?
+                WHERE case_id = ?
+                """,
+                (
+                    "merged",
+                    "merged_into_case",
+                    f"Merged into case {normalized_target}",
+                    updated_at,
+                    normalized_source,
+                ),
+            )
+            connection.commit()
+        return int(migrated_count)
 
     def search_threat_history(
         self,
@@ -575,6 +689,325 @@ class ReportStore:
             "first_reported_at": first_ts,
             "last_reported_at": last_ts,
             "window_seconds": max(0, window_seconds),
+        }
+
+    # ------------------------------------------------------------------
+    # 结构化记忆 / 关联检索支持 — case_relations 与候选召回
+    # ------------------------------------------------------------------
+
+    def insert_relation(self, record: dict[str, Any]) -> None:
+        """持久化一条可审计的关系边。
+
+        对应设计文档 §6.4。source_id / target_id 可以是 case_id 或 event_id，
+        但二者必须不同。重复 relation_id 会触发主键冲突（由调用方负责幂等）。
+        """
+        relation_id = self._require_identifier(record, "relation_id")
+        relation_type = self._require_identifier(record, "relation_type")
+        source_id = self._require_identifier(record, "source_id")
+        target_id = self._require_identifier(record, "target_id")
+        if source_id == target_id:
+            raise ValueError("source_id and target_id must differ.")
+        confidence = record.get("confidence", 0.0)
+        if isinstance(confidence, int):
+            confidence = float(confidence)
+        if not isinstance(confidence, float):
+            raise ValueError("confidence must be numeric.")
+        confidence = max(0.0, min(1.0, confidence))
+        evidence_paths = record.get("evidence_paths") or []
+        if not isinstance(evidence_paths, list):
+            evidence_paths = []
+        explanation = record.get("explanation") or ""
+        if not isinstance(explanation, str):
+            explanation = str(explanation)
+        created_at = self._normalize_timestamp(record.get("created_at"))
+
+        with self._lock, self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO case_relations(
+                    relation_id, relation_type, source_id, target_id,
+                    confidence, evidence_paths_json, explanation, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    relation_id,
+                    relation_type,
+                    source_id,
+                    target_id,
+                    confidence,
+                    self._encode_json(evidence_paths),
+                    explanation,
+                    created_at,
+                ),
+            )
+            connection.commit()
+
+    def list_case_relations(
+        self,
+        case_id: str,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        """列出涉及某个 case 的所有关系边（双向）。
+
+        对应设计文档 §9.4：审计保留 — 合并前后都要保留关系与来源痕迹。
+        """
+        normalized_case_id = self._validate_identifier(case_id, field_name="case_id")
+        if not isinstance(limit, int) or limit <= 0:
+            raise ValueError("limit must be a positive integer.")
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT
+                    relation_id, relation_type, source_id, target_id,
+                    confidence, evidence_paths_json, explanation, created_at
+                FROM case_relations
+                WHERE source_id = ? OR target_id = ?
+                ORDER BY created_at DESC, relation_id DESC
+                LIMIT ?
+                """,
+                (normalized_case_id, normalized_case_id, limit),
+            ).fetchall()
+        return [self._decode_relation_row(row) for row in rows]
+
+    def recall_strong_rule_candidates(
+        self,
+        recall_keys: list[tuple[str, str]],
+        *,
+        exclude_event_id: str | None = None,
+        top_k: int = 10,
+    ) -> list[dict[str, Any]]:
+        """强规则召回：扫描历史事件，找出与给定 recall_keys 命中的候选。
+
+        对应设计文档 §7.1 优先级 1。v1 采用全表扫描 + 内存聚合（见 spec §11），
+        通过 top_k 限制返回规模。结果按 case_id 去重（每案保留命中最多的代表事件）。
+        """
+        if not isinstance(recall_keys, list):
+            return []
+        if not isinstance(top_k, int) or top_k <= 0:
+            top_k = 10
+        # 规范化 recall_keys，丢弃非法项。
+        normalized_keys: list[tuple[str, str]] = []
+        for item in recall_keys:
+            if not isinstance(item, tuple) or len(item) != 2:
+                continue
+            key_type, key_value = item
+            if not isinstance(key_type, str) or not isinstance(key_value, str):
+                continue
+            key_type = key_type.strip()
+            key_value = key_value.strip()
+            if key_type and key_value:
+                normalized_keys.append((key_type, key_value))
+        if not normalized_keys:
+            return []
+
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT event_id, case_id, edge_id, session_id, reported_at, received_at, event_json
+                FROM case_events
+                ORDER BY reported_at DESC, received_at DESC, event_id DESC
+                """
+            ).fetchall()
+
+        # 按 case_id 聚合：每案保留命中最多的代表事件。
+        per_case: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            event_id = row["event_id"]
+            if exclude_event_id and event_id == exclude_event_id:
+                continue
+            try:
+                event_payload = json.loads(row["event_json"]) if isinstance(row["event_json"], str) else {}
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(event_payload, dict):
+                continue
+            session_id = row["session_id"] if isinstance(row["session_id"], str) else ""
+            matched = self._match_recall_keys(event_payload, normalized_keys, session_id=session_id)
+            if not matched:
+                continue
+            case_id = row["case_id"]
+            existing = per_case.get(case_id)
+            if existing is None or len(matched) > len(existing["matched_keys"]):
+                per_case[case_id] = {
+                    "case_id": case_id,
+                    "event_id": event_id,
+                    "edge_id": row["edge_id"],
+                    "reported_at": row["reported_at"],
+                    "received_at": row["received_at"],
+                    "matched_keys": matched,
+                    "signal_summary": self._build_signal_summary(event_payload, matched),
+                    "event_payload": event_payload,
+                }
+
+        # 排序：命中数降序 → reported_at 降序，取 top_k。
+        candidates = sorted(
+            per_case.values(),
+            key=lambda c: (-len(c["matched_keys"]), c["reported_at"]),
+        )[:top_k]
+        # 返回时移除 event_payload（不外泄给召回层）。
+        for c in candidates:
+            c.pop("event_payload", None)
+        return candidates
+
+    def recall_behavior_candidates(
+        self,
+        behavior_signature: dict[str, Any],
+        *,
+        exclude_event_id: str | None = None,
+        top_k: int = 10,
+    ) -> list[dict[str, Any]]:
+        """行为召回：按 edge_label + protocol + dst_port 匹配。
+
+        对应设计文档 §7.1 优先级 2。仅当 label + (protocol 或 port) 同时命中才算匹配，
+        避免误召回。
+        """
+        if not isinstance(behavior_signature, dict):
+            return []
+        if not isinstance(top_k, int) or top_k <= 0:
+            top_k = 10
+        label = behavior_signature.get("edge_label")
+        protocol = behavior_signature.get("protocol")
+        port = behavior_signature.get("dst_port")
+        if not isinstance(label, str) or not label.strip():
+            return []
+        label_needle = label.strip().lower()
+        need_protocol = isinstance(protocol, str) and protocol.strip()
+        need_port = isinstance(port, int) and port > 0
+        if not need_protocol and not need_port:
+            return []
+
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT event_id, case_id, edge_id, reported_at, received_at, event_json
+                FROM case_events
+                ORDER BY reported_at DESC, received_at DESC, event_id DESC
+                """
+            ).fetchall()
+
+        candidates: list[dict[str, Any]] = []
+        for row in rows:
+            event_id = row["event_id"]
+            if exclude_event_id and event_id == exclude_event_id:
+                continue
+            try:
+                event_payload = json.loads(row["event_json"]) if isinstance(row["event_json"], str) else {}
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(event_payload, dict):
+                continue
+            assessment = event_payload.get("edge_assessment")
+            if not isinstance(assessment, dict):
+                continue
+            event_label = str(assessment.get("edge_label", "")).strip().lower()
+            if event_label != label_needle:
+                continue
+            flow_summary = event_payload.get("flow_summary")
+            if not isinstance(flow_summary, dict):
+                continue
+            if need_protocol:
+                event_protocol = str(flow_summary.get("protocol", "")).strip().lower()
+                if event_protocol != str(protocol).strip().lower():
+                    continue
+            if need_port:
+                event_port = flow_summary.get("dst_port")
+                try:
+                    if int(event_port) != int(port):
+                        continue
+                except (TypeError, ValueError):
+                    continue
+            candidates.append({
+                "case_id": row["case_id"],
+                "event_id": event_id,
+                "edge_id": row["edge_id"],
+                "reported_at": row["reported_at"],
+                "received_at": row["received_at"],
+                "matched_keys": [("behavior", f"{label_needle}:{protocol}:{port}")],
+                "signal_summary": self._build_signal_summary(event_payload, [("behavior", label)]),
+            })
+            if len(candidates) >= top_k:
+                break
+        return candidates
+
+    @staticmethod
+    def _match_recall_keys(
+        event_payload: dict[str, Any],
+        recall_keys: list[tuple[str, str]],
+        *,
+        session_id: str = "",
+    ) -> list[tuple[str, str]]:
+        """对单个事件 payload 匹配 recall_keys，返回命中的 (key_type, key_value) 列表。"""
+        matched: list[tuple[str, str]] = []
+        identity = event_payload.get("identity")
+        identity = identity if isinstance(identity, dict) else {}
+        flow_summary = event_payload.get("flow_summary")
+        flow_summary = flow_summary if isinstance(flow_summary, dict) else {}
+        evidence = event_payload.get("lightweight_evidence")
+        evidence = evidence if isinstance(evidence, dict) else {}
+
+        candidate_map: dict[str, list[str]] = {
+            "host_id": [str(v) for v in [identity.get("host_id")] if isinstance(v, str) and v.strip()],
+            "asset_id": [str(v) for v in [identity.get("asset_id")] if isinstance(v, str) and v.strip()],
+            "user_id": [str(v) for v in [identity.get("user_id")] if isinstance(v, str) and v.strip()],
+            "src_ip": [str(v) for v in [flow_summary.get("src_ip")] if isinstance(v, str) and v.strip()],
+            "dst_ip": [str(v) for v in [flow_summary.get("dst_ip")] if isinstance(v, str) and v.strip()],
+            "domain": [str(v) for v in [flow_summary.get("domain")] if isinstance(v, str) and v.strip()],
+        }
+        # session_id 来自 case_events 行（不在 event_json 中）。
+        if session_id and session_id.strip():
+            candidate_map["session_id"] = [session_id.strip()]
+        # IOC 可能是列表。
+        raw_iocs = evidence.get("iocs")
+        if isinstance(raw_iocs, list):
+            candidate_map["ioc"] = [
+                str(v).strip() for v in raw_iocs
+                if isinstance(v, str) and v.strip()
+            ]
+
+        for key_type, key_value in recall_keys:
+            candidates = candidate_map.get(key_type, [])
+            if key_value in candidates:
+                matched.append((key_type, key_value))
+        return matched
+
+    @staticmethod
+    def _build_signal_summary(
+        event_payload: dict[str, Any],
+        matched_keys: list[tuple[str, str]],
+    ) -> dict[str, Any]:
+        """构建 compact signal summary（不含 raw payload）。"""
+        assessment = event_payload.get("edge_assessment")
+        label = ""
+        confidence = None
+        if isinstance(assessment, dict):
+            label = str(assessment.get("edge_label", ""))
+            raw_conf = assessment.get("edge_confidence")
+            if isinstance(raw_conf, (int, float)):
+                confidence = float(raw_conf)
+        summary: dict[str, Any] = {"edge_label": label}
+        if confidence is not None:
+            summary["edge_confidence"] = confidence
+        for key_type, key_value in matched_keys:
+            summary[key_type] = key_value
+        return summary
+
+    def _decode_relation_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        try:
+            evidence_paths = json.loads(row["evidence_paths_json"])
+        except json.JSONDecodeError:
+            evidence_paths = []
+        if not isinstance(evidence_paths, list):
+            evidence_paths = []
+        return {
+            "relation_id": row["relation_id"],
+            "relation_type": row["relation_type"],
+            "source_id": row["source_id"],
+            "target_id": row["target_id"],
+            "confidence": row["confidence"],
+            "evidence_paths": evidence_paths,
+            "explanation": row["explanation"],
+            "created_at": row["created_at"],
         }
 
     def has_pending_context_request(
@@ -1318,6 +1751,22 @@ class ReportStore:
             "event": json.loads(row["event_json"]),
         }
 
+    def _decode_recent_event_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        try:
+            event = json.loads(row["event_json"]) if isinstance(row["event_json"], str) else {}
+        except json.JSONDecodeError:
+            event = {}
+        if not isinstance(event, dict):
+            event = {}
+        return {
+            "event_id": row["event_id"],
+            "case_id": row["case_id"],
+            "edge_id": row["edge_id"],
+            "reported_at": row["reported_at"],
+            "received_at": row["received_at"],
+            "event": event,
+        }
+
     def _decode_timeline_row(self, row: sqlite3.Row) -> dict[str, Any]:
         keys = row.keys()
         agent_role = row["agent_role"] if "agent_role" in keys else None
@@ -1402,6 +1851,13 @@ class ReportStore:
             seen.add(edge_id)
             normalized.append(edge_id)
         return normalized
+
+    def _decode_edge_ids_json(self, value: str) -> list[str]:
+        try:
+            decoded = json.loads(value)
+        except json.JSONDecodeError:
+            decoded = []
+        return self._normalize_edge_ids(decoded if isinstance(decoded, list) else [])
 
     def _encode_json(self, payload: Any) -> str:
         return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))

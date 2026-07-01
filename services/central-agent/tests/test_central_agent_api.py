@@ -370,6 +370,59 @@ class CentralAgentApiTests(unittest.TestCase):
 
         asyncio.run(run_test())
 
+    def test_create_event_writes_assignment_decision_audit(self):
+        """Task 4: ingest 路径自动写 assignment_decision timeline 审计条目。"""
+        async def run_test():
+            payload = build_event_payload("edge1", "event-audit-001")
+            created = await self.main.create_event(self.main.EventPackageIn(**payload))
+            case_id = created.case_id
+
+            timeline = self.main.store.list_case_timeline(case_id, limit=50)
+            decision_entries = [
+                e for e in timeline if e["entry_type"] == "assignment_decision"
+            ]
+            self.assertEqual(len(decision_entries), 1)
+            entry = decision_entries[0]
+            self.assertEqual(entry["payload"]["event_id"], "event-audit-001")
+            self.assertIn("decision", entry["payload"])
+            self.assertIn("degraded", entry["payload"])
+            self.assertIn("relations_written", entry["payload"])
+
+        import asyncio
+
+        asyncio.run(run_test())
+
+    def test_create_event_attaches_related_event_to_existing_case(self):
+        async def run_test():
+            first = build_event_payload("edge1", "event-attach-001")
+            first["event"]["identity"]["host_id"] = "host-shared-001"
+            first_created = await self.main.create_event(self.main.EventPackageIn(**first))
+
+            second = build_event_payload("edge2", "event-attach-002")
+            second["event"]["identity"]["host_id"] = "host-shared-001"
+            second_created = await self.main.create_event(self.main.EventPackageIn(**second))
+
+            self.assertEqual(second_created.case_id, first_created.case_id)
+            detail = await self.main.get_case(first_created.case_id)
+            self.assertEqual(
+                {event["event_id"] for event in detail.events},
+                {"event-attach-001", "event-attach-002"},
+            )
+            self.assertEqual(sorted(detail.edge_ids), ["edge1", "edge2"])
+
+            assignment_entries = [
+                entry
+                for entry in detail.timeline
+                if entry["entry_type"] == "assignment_decision"
+                and entry["payload"].get("event_id") == "event-attach-002"
+            ]
+            self.assertEqual(len(assignment_entries), 1)
+            self.assertEqual(assignment_entries[0]["payload"]["decision"], "attach")
+
+        import asyncio
+
+        asyncio.run(run_test())
+
     def test_review_case_correction_is_listed_in_corrections_endpoint(self):
         async def run_test():
             payload = build_event_payload("edge1", "event-200", edge_label="Botnet")
@@ -398,8 +451,10 @@ class CentralAgentApiTests(unittest.TestCase):
             runner_mock = MagicMock()
 
             async def runner_side_effect(intent, payload, *, case_id):
-                case = payload["case"]
+                # review 路径现在传 CaseViewBundle（spec Task 3）。
+                case_id = payload["case_header"]["case_id"]
                 primary_event = self.main.store.list_case_events(case_id, limit=1)[0]
+                case = self.main.store.get_case(case_id)
                 analysis = {
                     "final_label": "C2",
                     "confidence": 0.92,

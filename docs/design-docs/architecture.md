@@ -32,7 +32,7 @@ central-agent ──► edge-agent   (按需回拉 context，下发 investigatio
 1. `console` 是唯一统一控制台，不允许旁路调用 `svm-filter-service` / `central-edge-model-service`。
 2. `edge-agent` 必须可独立完成边缘检测闭环。
 3. `central-agent` 消费结构化情报、编排案件复核，不重跑边缘检测。
-4. 全网综合研判必须由管理员手动触发。
+4. 全网综合研判由 `central-agent` 后台自动攒批触发，可通过环境变量关闭降级；管理员仍可手动复核单案。
 5. 端云链路永远优先带宽与隐私安全——**禁止原始 pcap/payload/完整十六进制包上云**。
 
 **技术栈红线**：禁止 torch/tensorflow/transformers 进 `edge-agent`；禁止 pandas 进运行时；`central-agent` 不本地常驻巨型模型（仅外部 LLM API）。
@@ -57,6 +57,9 @@ central-agent 由 `CentralAgentRunner`（agent loop）驱动：LLM 经原生 fun
 - **resolve**：产出最终标签、置信度、理由，写入 correction record；每次 tool call 写 `tool_executed` timeline（可审计、可回放）
 
 > 当前状态：`/review` 已迁移到 Runner 的 adjudicate intent；Branch A 低信号场景仍保留确定性 request_more_context 快路径。
+> `central-agent` 另含两条后台自动链路：
+> - **攒批研判**：周期扫描 `status='new'` 案件，按 case 锁 + 并发上限做轻量第二意见。
+> - **跨 edge 关联**：事件上云后按 `flow_summary.dst_ip` 归并命中同一境外 IP 的跨 edge 事件。
 
 机制约束：`max_iter`（默认 8）兜底防 LLM 死循环；`context_budget`（默认 3）限制端云回拉次数；工具参数双重校验（Pydantic + edge_client SSRF/正则）；LLM 只在确定性情报解读（`get_flow_intel` 的特征阈值规则）之上推理，不接触原始 pcap/payload。
 
@@ -72,7 +75,7 @@ central-agent 由 `CentralAgentRunner`（agent loop）驱动：LLM 经原生 fun
 | `console → central-agent` | ✅ 查询、复核、分析、chat |
 | `console → svm/model-service` | ❌ 绕过边缘治理边界 |
 | `central-agent ← raw pcap/payload` | ❌ 隐私与带宽红线 |
-| `central-agent` 自动触发全网分析 | ❌ 必须手动触发 |
+| `central-agent` 后台攒批研判 / 跨 edge 关联 | ✅ 自动触发（可配置关闭） |
 
 ## 6. 端云契约：Event Package
 
@@ -102,7 +105,17 @@ central-agent 由 `CentralAgentRunner`（agent loop）驱动：LLM 经原生 fun
 
 ### central-agent case state
 
-`new | resolved`，通过 `case_timeline` 补充 `event_ingested`、`context_requested`、`edge_action_dispatched`、`case_reviewed`、`tool_executed`（agent loop 工具调用审计）语义。
+`new | resolved | merged`，通过 `case_timeline` 补充 `event_ingested`、`context_requested`、`edge_action_dispatched`、`case_reviewed`、`tool_executed`（agent loop 工具调用审计）语义。
+
+### 10.1 central-agent 环境变量
+
+| 环境变量 | 默认 | 说明 |
+|----------|------|------|
+| `CENTRAL_AGENT_BATCH_ADJUDICATOR_ENABLED` | `true` | 攒批自动研判开关 |
+| `CENTRAL_AGENT_BATCH_ADJUDICATOR_INTERVAL` | `30` | 研判扫描周期（秒） |
+| `CENTRAL_AGENT_BATCH_ADJUDICATOR_CONCURRENCY` | `3` | 最大并发研判数 |
+| `CENTRAL_AGENT_CROSS_EDGE_CORRELATION_ENABLED` | `true` | 跨 edge 关联开关 |
+| `CENTRAL_AGENT_CROSS_EDGE_CORRELATION_HOURS` | `24` | 跨 edge 回看窗口（小时） |
 
 ## 9. 失败隔离
 
