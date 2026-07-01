@@ -24,11 +24,38 @@ def _as_float(value: Any) -> float | None:
         return None
 
 
+def _as_finite_float(value: Any) -> float | None:
+    numeric = _as_float(value)
+    if numeric is None or not math.isfinite(numeric):
+        return None
+    return numeric
+
+
 def _as_non_negative_int(value: Any, *, fallback: int) -> int:
     numeric = _as_float(value)
     if numeric is None or not math.isfinite(numeric):
         return max(fallback, 0)
     return max(int(numeric), 0)
+
+
+def _as_optional_non_negative_int(value: Any) -> int | None:
+    numeric = _as_float(value)
+    if numeric is None or not math.isfinite(numeric) or numeric < 0:
+        return None
+    return int(numeric)
+
+
+def _as_optional_bool(value: Any) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    return None
+
+
+def _as_non_empty_str(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip()
+    return normalized or None
 
 
 def _normalize_label(value: Any, *, fallback: str = "Unknown") -> str:
@@ -52,6 +79,23 @@ def _as_mapping(value: Any) -> dict[str, Any]:
     if isinstance(value, Mapping):
         return dict(value)
     return {}
+
+
+def _select_primary_incident(incidents: Any, flow_id: str) -> dict[str, Any]:
+    if not isinstance(incidents, list):
+        return {}
+
+    first_incident: dict[str, Any] | None = None
+    for incident in incidents:
+        incident_data = _as_mapping(incident)
+        if not incident_data:
+            continue
+        if first_incident is None:
+            first_incident = incident_data
+        if flow_id in (incident_data.get("supporting_threat_ids") or []):
+            return incident_data
+
+    return first_incident or {}
 
 
 def build_edge_report_payload(
@@ -175,6 +219,23 @@ def build_event_package(
     llm_label = _normalize_label(classification.get("secondary_label"), fallback=edge_label)
     edge_confidence = _as_float(classification.get("confidence"))
     normalized_available_levels = _normalize_available_levels(available_levels)
+    primary_incident = _select_primary_incident(result.get("incidents"), flow_id)
+    behavior_features = _as_mapping(primary_incident.get("behavior_features"))
+    interval_distribution = _as_mapping(behavior_features.get("interval_distribution"))
+    local_context = {
+        "similar_event_count": _as_non_negative_int(primary_incident.get("supporting_threat_count"), fallback=1),
+        "source_burst_score": _as_finite_float(behavior_features.get("source_burst_score")),
+        "unique_source_port_count": _as_optional_non_negative_int(behavior_features.get("unique_source_port_count")),
+        "is_behaviorally_periodic": _as_optional_bool(interval_distribution.get("is_periodic")),
+        "interval_median_seconds": _as_finite_float(interval_distribution.get("median_seconds")),
+        "refined_label": _normalize_label(primary_incident.get("final_label"), fallback=edge_label),
+        "refined_confidence": _as_finite_float(primary_incident.get("refined_confidence")),
+        "classification_reason": _as_non_empty_str(primary_incident.get("classification_reason")),
+        "destination_burst_score": None,
+        "is_first_seen": True,
+        "impacted_host_count": 1,
+        "recent_neighbor_events": [],
+    }
 
     return {
         "edge_id": edge_id,
@@ -215,14 +276,7 @@ def build_event_package(
                 "sanitized_snippets": list(token_info.get("sanitized_snippets") or []),
                 "statistical_features": flow_metadata,
             },
-            "local_context": {
-                "similar_event_count": 1,
-                "source_burst_score": None,
-                "destination_burst_score": None,
-                "is_first_seen": True,
-                "impacted_host_count": 1,
-                "recent_neighbor_events": [],
-            },
+            "local_context": local_context,
             "retrieval_handle": {
                 "evidence_id": evidence_id,
                 "cache_ttl_seconds": 900,

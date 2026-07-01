@@ -531,8 +531,14 @@ edge 接收 central 的调查动作。当前由 central 的 review / investigati
       "statistical_features": {}
     },
     "local_context": {
-      "similar_event_count": 1,
-      "source_burst_score": null,
+      "similar_event_count": 48,
+      "source_burst_score": 1.0,
+      "unique_source_port_count": 48,
+      "is_behaviorally_periodic": true,
+      "interval_median_seconds": 16.5,
+      "refined_label": "C2",
+      "refined_confidence": 0.86,
+      "classification_reason": "behavior_rule: c2_beacon periodic flow_count=48 source_burst_score=1.0 total_packet_count=288 total_byte_count=38400",
       "destination_burst_score": null,
       "is_first_seen": true,
       "impacted_host_count": 1,
@@ -585,6 +591,9 @@ edge 接收 central 的调查动作。当前由 central 的 review / investigati
 - `event.local_context`
 - `event.retrieval_handle`
 - 兼容归档时的 `intel.summary/threats/statistics/metrics/tags/context`
+
+`event.local_context` 只承载端侧行为融合后的结构化标量摘要，例如相似事件数、源端口爆发度、周期性、融合后标签、置信度与规则理由。不得上传完整 `behavior_features` 对象、原始包窗口、payload、pcap 或等价 raw 字段。
+生成 event package 时，`local_context` 优先来自 `supporting_threat_ids` 包含当前 `flow_id` 的 incident；无匹配时回退到首个合法 incident。
 
 ### 4.4 禁止字段
 

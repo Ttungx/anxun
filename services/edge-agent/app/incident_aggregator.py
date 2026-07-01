@@ -9,13 +9,17 @@ traceable link to its supporting threats via ``supporting_threat_ids``.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping
 from typing import Any
+
+from app.behavior_classifier import classify_behavior
+from app.behavior_features import extract_behavior_features
 
 
 def aggregate_incidents(threats: list[dict]) -> list[dict]:
     """Group related threats into incidents.
 
-    Aggregation key: ``(final_label, dst_ip, dst_port)``.
+    Aggregation key: base ``(final_label, dst_ip, dst_port)``.
 
     Each produced incident includes:
     - incident_id
@@ -26,12 +30,16 @@ def aggregate_incidents(threats: list[dict]) -> list[dict]:
     - supporting_threat_ids   (traceability)
     - top_evidence_signals
     - primary_five_tuples
+    - base_label
+    - refined_confidence
+    - classification_reason
+    - behavior_features
     - rationale
 
     Args:
-        threats: List of threat dicts as produced by the edge detection
-            pipeline.  Each must have at least ``id``, ``five_tuple``,
-            and ``classification`` keys.
+        threats: List of threat mappings as produced by the edge detection
+            pipeline. Malformed items and malformed nested ``five_tuple`` or
+            ``classification`` values are normalized to empty mappings.
 
     Returns:
         A list of incident dicts, sorted by supporting_threat_count
@@ -40,27 +48,40 @@ def aggregate_incidents(threats: list[dict]) -> list[dict]:
     buckets: dict[tuple[str, str, int], list[dict]] = {}
 
     for threat in threats:
-        five_tuple = threat.get("five_tuple") or {}
-        classification = threat.get("classification") or {}
+        threat_data = _as_mapping(threat)
+        five_tuple = _as_mapping(threat_data.get("five_tuple"))
+        classification = _as_mapping(threat_data.get("classification"))
 
         label = str(classification.get("final_label") or "Suspicious")
         dst_ip = str(five_tuple.get("dst_ip") or "")
-        dst_port = int(five_tuple.get("dst_port") or 0)
+        dst_port = _coerce_port(five_tuple.get("dst_port"))
+
+        normalized_threat = dict(threat_data)
+        normalized_threat["five_tuple"] = five_tuple
+        normalized_threat["classification"] = classification
 
         bucket_key = (label, dst_ip, dst_port)
-        buckets.setdefault(bucket_key, []).append(threat)
+        buckets.setdefault(bucket_key, []).append(normalized_threat)
 
     incidents: list[dict[str, Any]] = []
-    for index, ((label, dst_ip, dst_port), grouped) in enumerate(
-        sorted(buckets.items()), start=1
-    ):
+    for (label, dst_ip, dst_port), grouped in sorted(buckets.items()):
+        behavior_features = extract_behavior_features(grouped)
+        behavior_classification = classify_behavior(behavior_features, base_label=label)
+        final_label = str(behavior_classification.get("refined_label") or label)
+        refined_confidence = behavior_classification.get("refined_confidence")
+        classification_reason = str(
+            behavior_classification.get("classification_reason")
+            or "behavior_rule: no_refinement"
+        )
+
         # Collect unique evidence signals across all grouped threats
         all_signals: set[str] = set()
         for t in grouped:
             classification = t.get("classification") or {}
             for signal in classification.get("evidence_signals") or []:
-                if signal.strip():
-                    all_signals.add(signal.strip())
+                signal_text = str(signal).strip()
+                if signal_text:
+                    all_signals.add(signal_text)
 
         # Primary five-tuples: up to 3 representative flows
         primary_five_tuples = []
@@ -69,10 +90,10 @@ def aggregate_incidents(threats: list[dict]) -> list[dict]:
             if ft:
                 primary_five_tuples.append(ft)
 
-        # Derive risk level from label
-        risk_level = _derive_risk_level(label, len(grouped))
+        # Derive risk level from refined label
+        risk_level = _derive_risk_level(final_label, len(grouped))
 
-        # Stable incident_id derived from bucket key for idempotency
+        # Stable incident_id derived from the base bucket key for idempotency.
         key_str = f"{label}:{dst_ip}:{dst_port}"
         short_hash = hashlib.md5(key_str.encode()).hexdigest()[:8]
         incident_id = f"incident-{short_hash}"
@@ -80,15 +101,19 @@ def aggregate_incidents(threats: list[dict]) -> list[dict]:
         incidents.append(
             {
                 "incident_id": incident_id,
-                "headline": f"{label} activity toward {dst_ip}:{dst_port}",
-                "final_label": label,
+                "headline": f"{final_label} activity toward {dst_ip}:{dst_port}",
+                "base_label": label,
+                "final_label": final_label,
                 "risk_level": risk_level,
                 "supporting_threat_count": len(grouped),
                 "supporting_threat_ids": [t.get("id") for t in grouped],
                 "top_evidence_signals": sorted(all_signals)[:5],
                 "primary_five_tuples": primary_five_tuples,
+                "refined_confidence": refined_confidence,
+                "classification_reason": classification_reason,
+                "behavior_features": behavior_features,
                 "rationale": (
-                    f"{len(grouped)} related anomalous flows "
+                    f"{len(grouped)} related {final_label} flows "
                     f"were grouped into one incident."
                 ),
             }
@@ -98,6 +123,19 @@ def aggregate_incidents(threats: list[dict]) -> list[dict]:
     incidents.sort(key=lambda inc: inc["supporting_threat_count"], reverse=True)
 
     return incidents
+
+
+def _as_mapping(value: Any) -> dict[str, Any]:
+    if isinstance(value, Mapping):
+        return dict(value)
+    return {}
+
+
+def _coerce_port(value) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def _derive_risk_level(label: str, count: int) -> str:
