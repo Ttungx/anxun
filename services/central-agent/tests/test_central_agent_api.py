@@ -370,6 +370,28 @@ class CentralAgentApiTests(unittest.TestCase):
 
         asyncio.run(run_test())
 
+    def test_create_event_writes_assignment_decision_audit(self):
+        """Task 4: ingest 路径自动写 assignment_decision timeline 审计条目。"""
+        async def run_test():
+            payload = build_event_payload("edge1", "event-audit-001")
+            created = await self.main.create_event(self.main.EventPackageIn(**payload))
+            case_id = created.case_id
+
+            timeline = self.main.store.list_case_timeline(case_id, limit=50)
+            decision_entries = [
+                e for e in timeline if e["entry_type"] == "assignment_decision"
+            ]
+            self.assertEqual(len(decision_entries), 1)
+            entry = decision_entries[0]
+            self.assertEqual(entry["payload"]["event_id"], "event-audit-001")
+            self.assertIn("decision", entry["payload"])
+            self.assertIn("degraded", entry["payload"])
+            self.assertIn("relations_written", entry["payload"])
+
+        import asyncio
+
+        asyncio.run(run_test())
+
     def test_review_case_correction_is_listed_in_corrections_endpoint(self):
         async def run_test():
             payload = build_event_payload("edge1", "event-200", edge_label="Botnet")

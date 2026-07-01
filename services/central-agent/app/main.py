@@ -39,7 +39,12 @@ from .adjudication_helpers import (
 from .batch_adjudicator import BatchAdjudicator
 from .case_view import build_case_view_bundle
 from .cross_edge_correlator import correlate_cross_edge
-from .memory_schema import CaseViewBundle
+from .memory_schema import CaseViewBundle, extract_memory_fingerprint
+from .retrieval import (
+    extract_behavior_signature,
+    recall_and_decide,
+    record_assignment_decision,
+)
 from .models import (
     ActionAckRequest,
     AnalysisResponse,
@@ -361,6 +366,56 @@ async def create_report(request: EdgeReportIn) -> ReportStoredResponse:
     )
 
 
+def _record_ingest_assignment_decision(
+    record: dict[str, Any],
+    case_id: str,
+) -> dict[str, Any] | None:
+    """Ingest-time structured recall + assignment-decision audit (Task 4).
+
+    Builds a fingerprint from the freshly-stored event, recalls historical
+    candidates (excluding self), and writes relation edges + a timeline entry
+    via ``record_assignment_decision``. Every failure is logged but never
+    raised — ingest must always succeed for the edge closed-loop (spec §9.3).
+
+    Returns the audit summary dict, or ``None`` if the audit could not run.
+    """
+    event_id = record.get("event_id")
+    if not isinstance(event_id, str) or not event_id:
+        return None
+    event_payload = record.get("event")
+    if not isinstance(event_payload, dict):
+        event_payload = {}
+    try:
+        fingerprint = extract_memory_fingerprint(
+            event_id=event_id,
+            edge_id=record.get("edge_id") or "",
+            flow_id=record.get("flow_id") or "",
+            session_id=record.get("session_id") or "",
+            event_payload=event_payload,
+        )
+        behavior_signature = extract_behavior_signature(event_payload) or None
+        decision, _recalled, meta = recall_and_decide(
+            store,
+            fingerprint,
+            exclude_event_id=event_id,
+            behavior_signature=behavior_signature,
+        )
+        return record_assignment_decision(
+            store,
+            case_id=case_id,
+            event_id=event_id,
+            decision=decision,
+            retrieval_meta=meta,
+        )
+    except Exception:
+        logger.exception(
+            "ingest assignment-decision audit failed for event %s; "
+            "ingest continues (edge closed-loop protected)",
+            event_id,
+        )
+        return None
+
+
 @app.post("/api/v1/events", response_model=EventStoredResponse, status_code=201)
 async def create_event(request: EventPackageIn) -> EventStoredResponse:
     record = request.to_record()
@@ -404,6 +459,17 @@ async def create_event(request: EventPackageIn) -> EventStoredResponse:
                 )
         except Exception:
             logger.exception("cross-edge correlation failed")
+    # Task 4: ingest-time structured recall + assignment-decision audit.
+    # Records relation edges + timeline entry for replayability. Runs in a
+    # worker thread (synchronous DB I/O) and never blocks ingest.
+    try:
+        await asyncio.to_thread(
+            _record_ingest_assignment_decision,
+            record,
+            stored["case_id"],
+        )
+    except Exception:
+        logger.exception("ingest-time assignment decision audit failed")
     return EventStoredResponse(**stored)
 
 
