@@ -519,7 +519,7 @@ edge 接收 central 的调查动作。当前由 central 的 review / investigati
       "rule_hits": [],
       "feature_summary": {},
       "model_versions": {
-        "edge_agent": "1.0.0",
+        "edge_agent": "2.0.0",
         "llm_model": "Qwen3.5-0.8B"
       }
     },

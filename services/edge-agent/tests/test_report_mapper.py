@@ -49,7 +49,7 @@ class ReportMapperTests(unittest.TestCase):
             "meta": {
                 "task_id": "task-123",
                 "timestamp": "2026-04-08T09:30:00+00:00",
-                "agent_version": "1.0.0",
+                "agent_version": "2.0.0",
                 "processing_time_ms": 812,
             },
             "statistics": {
@@ -286,7 +286,7 @@ class ReportMapperTests(unittest.TestCase):
             "meta": {
                 "task_id": "task-inc-001",
                 "timestamp": "2026-04-17T10:00:00Z",
-                "agent_version": "1.0.0",
+                "agent_version": "2.0.0",
             },
             "statistics": {
                 "total_packets": 100,

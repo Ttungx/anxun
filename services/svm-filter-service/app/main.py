@@ -60,7 +60,7 @@ logger = setup_logger()
 app = FastAPI(
     title="SVM Filter Service",
     description="First-stage traffic filter - filters 99% normal traffic with microsecond latency",
-    version="1.0.0"
+    version="2.0.0"
 )
 
 # Model paths
@@ -138,7 +138,7 @@ class HealthResponse(BaseModel):
     """Health check response per API_SPEC.md"""
     status: str
     service: str = "svm-filter-service"
-    version: str = "1.0.0"
+    version: str = "2.0.0"
     uptime_seconds: float
 
 
@@ -353,7 +353,7 @@ async def health_check():
     return HealthResponse(
         status="healthy" if svm_model is not None else "degraded",
         service="svm-filter-service",
-        version="1.0.0",
+        version="2.0.0",
         uptime_seconds=uptime
     )
 

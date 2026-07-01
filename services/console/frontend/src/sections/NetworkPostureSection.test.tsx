@@ -30,7 +30,7 @@ function makeReport(threatCount: number): DetectionResult {
     token_info: { token_count: 100, truncated: false },
   }))
   return {
-    meta: { task_id: 'task-1', timestamp: '2026-01-01T00:00:00Z', agent_version: '1.0.0', processing_time_ms: 1000 },
+    meta: { task_id: 'task-1', timestamp: '2026-01-01T00:00:00Z', agent_version: '2.0.0', processing_time_ms: 1000 },
     statistics: {
       total_packets: 1000,
       total_flows: 100,

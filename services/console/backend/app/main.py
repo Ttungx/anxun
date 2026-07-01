@@ -126,7 +126,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     title="Console",
     description="项目控制台后端服务",
-    version="1.0.0",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -769,7 +769,7 @@ def generate_mock_result(task_id: str, original_size: int) -> Dict[str, Any]:
 
 @app.get("/health")
 async def health_check() -> Dict[str, str]:
-    return {"status": "healthy", "service": "console", "version": "1.0.0"}
+    return {"status": "healthy", "service": "console", "version": "2.0.0"}
 
 
 @app.get("/api/edges")

@@ -132,7 +132,7 @@ EVIDENCE_CACHE_TTL_SECONDS = int(os.environ.get("EVIDENCE_CACHE_TTL_SECONDS", "9
 GUARDRAIL_POLICY = GuardrailPolicy.from_env()
 
 # 版本信息
-AGENT_VERSION = "1.0.0"
+AGENT_VERSION = "2.0.0"
 
 START_TIME = time.time()
 central_reporter = CentralReporter(

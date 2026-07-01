@@ -14,7 +14,7 @@ from .openapi import build_health_payload
 
 settings = get_settings()
 
-app = FastAPI(title="Central Edge Model Service", version="1.0.0")
+app = FastAPI(title="Central Edge Model Service", version="2.0.0")
 
 
 @app.get("/health")

@@ -311,7 +311,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     title="Tanwei Central Agent",
     description="Cloud-side structured intelligence archive and analysis service",
-    version="1.0.0",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -321,7 +321,7 @@ async def health() -> dict[str, object]:
     return {
         "status": "healthy",
         "service": "central-agent",
-        "version": "1.0.0",
+        "version": "2.0.0",
         "external_llm_configured": llm_client.configured,
     }
 

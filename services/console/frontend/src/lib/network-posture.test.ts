@@ -76,7 +76,7 @@ function makeReport(
     meta: {
       task_id: 'task-1',
       timestamp: '2026-01-01T00:00:00Z',
-      agent_version: '1.0.0',
+      agent_version: '2.0.0',
       processing_time_ms: 1000,
     },
     statistics: {
