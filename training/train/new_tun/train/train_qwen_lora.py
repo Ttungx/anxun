@@ -553,7 +553,10 @@ def build_trainer_init_kwargs(
 
 
 def build_data_collator(tokenizer: Any) -> Any:
-    import torch
+    try:
+        import torch
+    except ModuleNotFoundError:
+        torch = None
 
     pad_token_id = tokenizer.pad_token_id
     if pad_token_id is None:
@@ -587,13 +590,29 @@ def build_data_collator(tokenizer: Any) -> Any:
                 attention_mask.append(row_attention_mask + ([0] * pad_width))
                 labels.append(row_labels + ([-100] * pad_width))
 
+        if torch is not None:
+            return {
+                "input_ids": torch.tensor(input_ids, dtype=torch.long),
+                "attention_mask": torch.tensor(attention_mask, dtype=torch.long),
+                "labels": torch.tensor(labels, dtype=torch.long),
+            }
         return {
-            "input_ids": torch.tensor(input_ids, dtype=torch.long),
-            "attention_mask": torch.tensor(attention_mask, dtype=torch.long),
-            "labels": torch.tensor(labels, dtype=torch.long),
+            "input_ids": _ListTensor(input_ids),
+            "attention_mask": _ListTensor(attention_mask),
+            "labels": _ListTensor(labels),
         }
 
     return collate_fn
+
+
+class _ListTensor:
+    def __init__(self, rows: list[list[int]]) -> None:
+        self._rows = rows
+        width = len(rows[0]) if rows else 0
+        self.shape = (len(rows), width)
+
+    def tolist(self) -> list[list[int]]:
+        return [list(row) for row in self._rows]
 
 
 def _iter_target_module_names(model: Any) -> list[str]:

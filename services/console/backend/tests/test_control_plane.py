@@ -1,6 +1,7 @@
 import importlib
 import logging
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -981,9 +982,11 @@ class HttpStatusErrorFallbackTests(unittest.TestCase):
         import asyncio
 
         task_id = "test-http-status-fallback"
-        file_path = Path("/tmp/test-pcap-dummy.pcap")
         original_size = 1024
 
+        tmpdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tmpdir.cleanup)
+        file_path = Path(tmpdir.name) / "test-pcap-dummy.pcap"
         file_path.write_text("dummy")
 
         main.tasks[task_id] = {

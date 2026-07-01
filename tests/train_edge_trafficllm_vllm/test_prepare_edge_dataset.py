@@ -1,5 +1,6 @@
 import json
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -60,7 +61,7 @@ def test_prepare_edge_dataset_writes_balanced_manifest(tmp_path):
     output_dir = tmp_path / "prepared"
     result = subprocess.run(
         [
-            "python3",
+            sys.executable,
             "training/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
             "--plan",
             str(plan_path),
@@ -142,7 +143,7 @@ def test_prepare_edge_dataset_emits_runtime_metadata_for_packet_rows(tmp_path):
     output_dir = tmp_path / "prepared"
     result = subprocess.run(
         [
-            "python3",
+            sys.executable,
             "training/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
             "--plan",
             str(plan_path),
@@ -255,7 +256,7 @@ def test_prepare_edge_dataset_preserves_preexisting_runtime_metadata(tmp_path):
     output_dir = tmp_path / "prepared"
     result = subprocess.run(
         [
-            "python3",
+            sys.executable,
             "training/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
             "--plan",
             str(plan_path),
@@ -321,7 +322,7 @@ def test_prepare_edge_dataset_fails_for_empty_source_file(tmp_path):
 
     result = subprocess.run(
         [
-            "python3",
+            sys.executable,
             "training/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
             "--plan",
             str(plan_path),
@@ -374,7 +375,7 @@ def test_prepare_edge_dataset_fails_for_missing_source_file(tmp_path):
 
     result = subprocess.run(
         [
-            "python3",
+            sys.executable,
             "training/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
             "--plan",
             str(plan_path),
@@ -449,7 +450,7 @@ def test_prepare_edge_dataset_resolves_worktree_relative_dataset_paths(tmp_path)
     output_dir = tmp_path / "prepared"
     result = subprocess.run(
         [
-            "python3",
+            sys.executable,
             "training/train/edge_trafficllm_vllm/scripts/prepare_edge_dataset.py",
             "--plan",
             str(plan_path),

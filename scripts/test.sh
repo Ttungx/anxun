@@ -5,17 +5,33 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # 跨平台定位项目 venv 的 python。
 # uv/venv 在 Linux/macOS 创建 .venv/bin/python，在 Windows 创建 .venv/Scripts/python(.exe)。
-# 优先用项目 venv，其次 PATH 上的 python3/python。
-PYTHON_BIN=""
-for candidate in \
-  "${ROOT_DIR}/.venv/bin/python" \
-  "${ROOT_DIR}/.venv/Scripts/python.exe" \
-  "${ROOT_DIR}/.venv/Scripts/python"; do
-  if [ -x "${candidate}" ]; then
-    PYTHON_BIN="${candidate}"
-    break
+# WSL 下不能调用 Windows venv，否则子进程里的 bash/python3 路径会退化成 Windows 语义。
+# 优先用当前 OS 可执行的项目 venv，其次 PATH 上的 python3/python。
+PYTHON_BIN="${PYTHON_BIN:-}"
+PYTHON_CANDIDATES=("${ROOT_DIR}/.venv/bin/python")
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    PYTHON_CANDIDATES+=(
+      "${ROOT_DIR}/.venv/Scripts/python.exe"
+      "${ROOT_DIR}/.venv/Scripts/python"
+    )
+    ;;
+esac
+if [ -z "${PYTHON_BIN}" ]; then
+  for candidate in "${PYTHON_CANDIDATES[@]}"; do
+    if [ -x "${candidate}" ]; then
+      PYTHON_BIN="${candidate}"
+      break
+    fi
+  done
+fi
+if [ -n "${PYTHON_BIN}" ]; then
+  if [ ! -x "${PYTHON_BIN}" ]; then
+    echo "Configured PYTHON_BIN is not executable: ${PYTHON_BIN}" >&2
+    exit 1
   fi
-done
+  PYTHON_BIN="$(cd "$(dirname "${PYTHON_BIN}")" && pwd)/$(basename "${PYTHON_BIN}")"
+fi
 if [ -z "${PYTHON_BIN}" ]; then
   PYTHON_BIN="$(command -v python3 || command -v python || true)"
 fi
