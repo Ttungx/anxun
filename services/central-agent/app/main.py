@@ -37,7 +37,9 @@ from .adjudication_helpers import (
     runner_recorded_correction,
 )
 from .batch_adjudicator import BatchAdjudicator
+from .case_view import build_case_view_bundle
 from .cross_edge_correlator import correlate_cross_edge
+from .memory_schema import CaseViewBundle
 from .models import (
     ActionAckRequest,
     AnalysisResponse,
@@ -655,9 +657,11 @@ async def review_case_with_runner(case_id: str) -> dict[str, Any]:
 
     analysis = await _adjudicate_with_runner(
         case_id=case_id,
-        case=case,
-        events=events,
-        correlation=correlation,
+        bundle=build_case_view_bundle(
+            store,
+            case_id,
+            exclude_event_id=primary_event.get("event_id"),
+        ),
         edge_label=edge_label,
         edge_confidence=edge_assessment.get("edge_confidence"),
     )
@@ -1121,24 +1125,19 @@ def _latest_review_entry(timeline: list[dict[str, Any]]) -> dict[str, Any]:
 async def _adjudicate_with_runner(
     *,
     case_id: str,
-    case: dict[str, Any],
-    events: list[dict[str, Any]],
-    correlation: dict[str, Any],
+    bundle: CaseViewBundle,
     edge_label: str,
     edge_confidence: Any,
 ) -> dict[str, Any]:
-    payload = {
-        "case_id": case_id,
-        "case": case,
-        "events": [event.get("event", {}) for event in events],
-        "correlation": correlation,
-    }
+    # review 路径只消费结构化 CaseViewBundle（spec Task 3）。
+    # 不再裸传全量 events，避免长上下文堆叠与隐式 prompt 拼接顺序依赖。
+    payload = bundle.to_dict()
     result = await get_runner().run("adjudicate", payload, case_id=case_id)
     return extract_adjudication(
         result=result,
         edge_label=edge_label,
         edge_confidence=edge_confidence,
-        correlation=correlation,
+        correlation=bundle.correlation_summary,
     )
 
 

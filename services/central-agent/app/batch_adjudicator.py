@@ -12,6 +12,7 @@ from .adjudication_helpers import (
     extract_adjudication,
     runner_recorded_correction,
 )
+from .case_view import build_case_view_bundle
 from .cross_edge_correlator import correlate_cross_edge
 
 
@@ -125,17 +126,25 @@ class BatchAdjudicator:
         if not events:
             return
 
-        correlation = await asyncio.to_thread(self._store.build_correlation_summary, case_id)
-        primary_event = events[0]
-        event_payload = primary_event.get("event", {})
-        edge_assessment = event_payload.get("edge_assessment", {})
+        primary_event_id = case.get("primary_event_id")
+        primary_event = next(
+            (event for event in events if event.get("event_id") == primary_event_id),
+            events[0],
+        )
+        event_payload = primary_event.get("event", {}) if isinstance(primary_event, dict) else {}
+        edge_assessment = event_payload.get("edge_assessment", {}) if isinstance(event_payload, dict) else {}
         edge_label = str(edge_assessment.get("edge_label", "Unknown"))
 
-        payload = {
-            "case": case,
-            "events": [event.get("event", {}) for event in events],
-            "correlation": correlation,
-        }
+        # 后台裁决路径同样只消费结构化 CaseViewBundle（spec Task 3：
+        # review 路径只消费结构化 case view，不裸传全量 events）。
+        bundle = await asyncio.to_thread(
+            build_case_view_bundle,
+            self._store,
+            case_id,
+            exclude_event_id=primary_event.get("event_id") if isinstance(primary_event, dict) else None,
+        )
+        correlation = bundle.correlation_summary
+        payload = bundle.to_dict()
         runner = self._runner_factory()
         result = await runner.run("adjudicate", payload, case_id=case_id)
         analysis = extract_adjudication(

@@ -57,8 +57,17 @@ class StoreStub:
     def list_case_events(self, case_id: str):
         return list(self.events.get(case_id, []))
 
+    def list_case_timeline(self, case_id: str, limit: int = 200):
+        return []
+
     def build_correlation_summary(self, case_id: str):
         return self.correlations.get(case_id, {"edge_ids": [], "cross_edge_signal_count": 0})
+
+    def recall_strong_rule_candidates(self, recall_keys, *, exclude_event_id=None, top_k=10):
+        return []
+
+    def recall_behavior_candidates(self, behavior_signature, *, exclude_event_id=None, top_k=10):
+        return []
 
     def resolve_case(self, case_id: str, *, final_label, final_confidence, resolution_reason):
         self.resolutions.append(
@@ -231,9 +240,17 @@ class BatchAdjudicatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entry["kwargs"]["runtime"], "runner")
         self.assertEqual(len(store.corrections), 1)
         self.assertEqual(store.corrections[0]["central_label"], "Phishing")
-        self.assertEqual(runner.calls[0]["payload"]["case"], store.cases["case-1"])
-        self.assertEqual(runner.calls[0]["payload"]["events"], [build_event("case-1")["event"]])
-        self.assertEqual(runner.calls[0]["payload"]["correlation"], store.correlations["case-1"])
+        # 后台裁决路径现在消费 CaseViewBundle（spec Task 3）。
+        payload = runner.calls[0]["payload"]
+        self.assertEqual(payload["bundle_version"], "case-view/v1")
+        self.assertEqual(payload["case_header"]["case_id"], "case-1")
+        self.assertEqual(payload["case_header"]["primary_event_id"], "event-case-1")
+        self.assertEqual(
+            payload["current_event"]["edge_assessment"]["edge_label"], "Botnet"
+        )
+        self.assertEqual(payload["correlation_summary"], store.correlations["case-1"])
+        self.assertNotIn("events", payload)
+        self.assertNotIn("case", payload)
 
     async def test_same_case_cannot_be_adjudicated_concurrently_twice(self):
         store = StoreStub()

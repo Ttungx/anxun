@@ -398,8 +398,10 @@ class CentralAgentApiTests(unittest.TestCase):
             runner_mock = MagicMock()
 
             async def runner_side_effect(intent, payload, *, case_id):
-                case = payload["case"]
+                # review 路径现在传 CaseViewBundle（spec Task 3）。
+                case_id = payload["case_header"]["case_id"]
                 primary_event = self.main.store.list_case_events(case_id, limit=1)[0]
+                case = self.main.store.get_case(case_id)
                 analysis = {
                     "final_label": "C2",
                     "confidence": 0.92,
