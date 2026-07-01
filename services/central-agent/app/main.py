@@ -39,7 +39,13 @@ from .adjudication_helpers import (
 from .batch_adjudicator import BatchAdjudicator
 from .case_view import build_case_view_bundle
 from .cross_edge_correlator import correlate_cross_edge
-from .memory_schema import CaseViewBundle, extract_memory_fingerprint
+from .memory_schema import (
+    ATTACH_DECISION,
+    MERGE_DECISION,
+    CaseAssignmentDecision,
+    CaseViewBundle,
+    extract_memory_fingerprint,
+)
 from .retrieval import (
     extract_behavior_signature,
     recall_and_decide,
@@ -366,18 +372,17 @@ async def create_report(request: EdgeReportIn) -> ReportStoredResponse:
     )
 
 
-def _record_ingest_assignment_decision(
+def _build_ingest_assignment_decision(
     record: dict[str, Any],
-    case_id: str,
-) -> dict[str, Any] | None:
-    """Ingest-time structured recall + assignment-decision audit (Task 4).
+) -> tuple[CaseAssignmentDecision, dict[str, Any]] | None:
+    """Build the ingest-time recall decision without mutating storage.
 
-    Builds a fingerprint from the freshly-stored event, recalls historical
-    candidates (excluding self), and writes relation edges + a timeline entry
-    via ``record_assignment_decision``. Every failure is logged but never
-    raised — ingest must always succeed for the edge closed-loop (spec §9.3).
+    This runs before insert so attach/merge can affect the actual case
+    assignment, not just write an audit entry after a new case is already made.
+    Every failure is logged but never raised — ingest must always succeed for
+    the edge closed-loop (spec §9.3).
 
-    Returns the audit summary dict, or ``None`` if the audit could not run.
+    Returns ``(decision, retrieval_meta)``, or ``None`` if recall could not run.
     """
     event_id = record.get("event_id")
     if not isinstance(event_id, str) or not event_id:
@@ -400,6 +405,36 @@ def _record_ingest_assignment_decision(
             exclude_event_id=event_id,
             behavior_signature=behavior_signature,
         )
+        return decision, meta
+    except Exception:
+        logger.exception(
+            "ingest assignment-decision recall failed for event %s; "
+            "ingest continues (edge closed-loop protected)",
+            event_id,
+        )
+        return None
+
+
+def _assignment_target_case_id(decision: CaseAssignmentDecision) -> str | None:
+    if decision.decision in {ATTACH_DECISION, MERGE_DECISION}:
+        return decision.target_case_id
+    return None
+
+
+def _record_ingest_assignment_decision(
+    record: dict[str, Any],
+    case_id: str,
+    assignment: tuple[CaseAssignmentDecision, dict[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    """Write ingest-time assignment audit after the event is stored."""
+    event_id = record.get("event_id")
+    if not isinstance(event_id, str) or not event_id:
+        return None
+    try:
+        assignment = assignment or _build_ingest_assignment_decision(record)
+        if assignment is None:
+            return None
+        decision, meta = assignment
         return record_assignment_decision(
             store,
             case_id=case_id,
@@ -419,6 +454,13 @@ def _record_ingest_assignment_decision(
 @app.post("/api/v1/events", response_model=EventStoredResponse, status_code=201)
 async def create_event(request: EventPackageIn) -> EventStoredResponse:
     record = request.to_record()
+    assignment = await asyncio.to_thread(_build_ingest_assignment_decision, record)
+    target_case_id = (
+        _assignment_target_case_id(assignment[0]) if assignment is not None else None
+    )
+    if target_case_id and not record.get("case_id"):
+        record = dict(record)
+        record["case_id"] = target_case_id
     try:
         stored = store.insert_event(record)
     except sqlite3.IntegrityError as exc:
@@ -467,6 +509,7 @@ async def create_event(request: EventPackageIn) -> EventStoredResponse:
             _record_ingest_assignment_decision,
             record,
             stored["case_id"],
+            assignment,
         )
     except Exception:
         logger.exception("ingest-time assignment decision audit failed")

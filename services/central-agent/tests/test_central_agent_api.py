@@ -392,6 +392,37 @@ class CentralAgentApiTests(unittest.TestCase):
 
         asyncio.run(run_test())
 
+    def test_create_event_attaches_related_event_to_existing_case(self):
+        async def run_test():
+            first = build_event_payload("edge1", "event-attach-001")
+            first["event"]["identity"]["host_id"] = "host-shared-001"
+            first_created = await self.main.create_event(self.main.EventPackageIn(**first))
+
+            second = build_event_payload("edge2", "event-attach-002")
+            second["event"]["identity"]["host_id"] = "host-shared-001"
+            second_created = await self.main.create_event(self.main.EventPackageIn(**second))
+
+            self.assertEqual(second_created.case_id, first_created.case_id)
+            detail = await self.main.get_case(first_created.case_id)
+            self.assertEqual(
+                {event["event_id"] for event in detail.events},
+                {"event-attach-001", "event-attach-002"},
+            )
+            self.assertEqual(sorted(detail.edge_ids), ["edge1", "edge2"])
+
+            assignment_entries = [
+                entry
+                for entry in detail.timeline
+                if entry["entry_type"] == "assignment_decision"
+                and entry["payload"].get("event_id") == "event-attach-002"
+            ]
+            self.assertEqual(len(assignment_entries), 1)
+            self.assertEqual(assignment_entries[0]["payload"]["decision"], "attach")
+
+        import asyncio
+
+        asyncio.run(run_test())
+
     def test_review_case_correction_is_listed_in_corrections_endpoint(self):
         async def run_test():
             payload = build_event_payload("edge1", "event-200", edge_label="Botnet")
