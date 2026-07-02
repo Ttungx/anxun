@@ -92,3 +92,29 @@
     padding-left: 0;
   }
 }
+
+@media (max-width: 1600px), (max-height: 900px) {
+  .bar {
+    min-height: 34px;
+    padding: 4px 8px;
+  }
+
+  .brand {
+    min-height: 24px;
+    padding: 0 8px;
+  }
+
+  .metric {
+    min-height: 24px;
+    padding: 0 6px;
+  }
+
+  .metricLabel,
+  .clock {
+    font-size: 11px;
+  }
+
+  .metric strong {
+    font-size: 13px;
+  }
+}

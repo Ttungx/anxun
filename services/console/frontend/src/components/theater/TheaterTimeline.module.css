@@ -130,5 +130,43 @@
   }
 }
 
-@media (max-width: 560px) {
+@media (max-width: 1600px), (max-height: 900px) {
+  .panel {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .header h2 {
+    font-size: 18px;
+  }
+
+  .header p {
+    font-size: 13px;
+  }
+
+  .tableHead,
+  .lane {
+    grid-template-columns: 132px minmax(160px, 1.1fr) minmax(160px, 1fr) 86px;
+  }
+
+  .tableHead {
+    min-height: 36px;
+  }
+
+  .lane {
+    min-height: 58px;
+  }
+
+  .tableHead span,
+  .lane h3,
+  .event strong,
+  .event span,
+  .event small {
+    padding: 10px;
+    font-size: 13px;
+  }
+
+  .event small {
+    font-size: 12px;
+  }
 }

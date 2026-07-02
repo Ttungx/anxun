@@ -1,6 +1,6 @@
 .page {
   display: grid;
-  gap: 28px;
+  gap: var(--console-page-gap);
 }
 
 .filterBar,
@@ -8,10 +8,10 @@
 .detailPanel,
 .caseReviewShell {
   display: grid;
-  gap: 20px;
-  padding: 30px;
+  gap: var(--console-panel-gap);
+  padding: var(--console-panel-pad);
   border: 1px solid var(--border-subtle);
-  border-radius: 28px;
+  border-radius: var(--console-panel-radius);
   background: var(--surface-panel);
   box-shadow: 0 10px 30px rgb(70 50 20 / 0.05);
 }
@@ -52,8 +52,10 @@
 
 .splitLayout {
   display: grid;
-  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
-  gap: 24px;
+  grid-template-columns:
+    minmax(var(--console-archive-list-min), var(--console-archive-list-max))
+    minmax(0, 1fr);
+  gap: var(--space-lg);
   align-items: start;
 }
 
@@ -126,6 +128,23 @@
   .filterBar,
   .splitLayout {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 1600px), (max-height: 900px) {
+  .sectionLead {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .filterChip {
+    min-height: 26px;
+    padding: 0 10px;
+  }
+
+  .archiveRow,
+  .emptyState {
+    padding: 12px;
   }
 }
 

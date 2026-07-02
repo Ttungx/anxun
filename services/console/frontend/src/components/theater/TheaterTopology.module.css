@@ -38,7 +38,7 @@
 .svgCanvas {
   width: 100%;
   height: auto;
-  min-height: 340px;
+  min-height: var(--console-topology-min-height);
   display: block;
 }
 
@@ -157,5 +157,29 @@
 @media (max-width: 760px) {
   .svgCanvas {
     min-height: 560px;
+  }
+}
+
+@media (max-width: 1600px), (max-height: 900px) {
+  .panel {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .header h2 {
+    font-size: 17px;
+  }
+
+  .header p {
+    max-width: 480px;
+    font-size: 12px;
+  }
+
+  .card {
+    padding: 8px 10px;
+  }
+
+  .cardTitle {
+    font-size: 13px;
   }
 }

@@ -1,12 +1,14 @@
 .page {
   display: grid;
-  gap: 28px;
+  gap: var(--console-page-gap);
 }
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(360px, 420px) minmax(0, 1fr);
-  gap: 24px;
+  grid-template-columns:
+    minmax(var(--console-workspace-left-min), var(--console-workspace-left-max))
+    minmax(0, 1fr);
+  gap: var(--space-lg);
 }
 
 .column {
@@ -17,10 +19,10 @@
 
 .sectionBlock {
   display: grid;
-  gap: 20px;
-  padding: 30px;
+  gap: var(--console-panel-gap);
+  padding: var(--console-panel-pad);
   border: 1px solid var(--border-subtle);
-  border-radius: 28px;
+  border-radius: var(--console-panel-radius);
   background: var(--surface-panel);
   box-shadow: 0 10px 30px rgb(70 50 20 / 0.05);
 }
@@ -270,6 +272,35 @@
 
   .assignmentRow {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 1600px), (max-height: 900px) {
+  .sectionLead,
+  .sourceSwitchHeader p,
+  .sourceTabNote {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .sourceSwitch {
+    padding: 14px;
+  }
+
+  .sourceTab {
+    min-height: 74px;
+    padding: 12px;
+  }
+
+  .assignmentPanel {
+    gap: 12px;
+    padding: 14px;
+  }
+
+  .assignmentRow {
+    gap: 10px;
+    min-height: 50px;
+    padding: 10px;
   }
 }
 

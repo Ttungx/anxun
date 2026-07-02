@@ -59,7 +59,7 @@
   gap: 10px;
   padding: 16px;
   border: 1px solid var(--border-subtle);
-  border-radius: 20px;
+  border-radius: var(--console-panel-radius);
   background: var(--surface-raised);
   box-shadow: 0 10px 24px rgb(70 50 20 / 0.05);
 }
@@ -139,6 +139,40 @@
 
   .contentGrid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 1600px), (max-height: 900px) {
+  .panel {
+    gap: 14px;
+  }
+
+  .summaryGrid {
+    gap: 10px;
+  }
+
+  .summaryCard,
+  .stageCard,
+  .clusterCard,
+  .nodeCard {
+    padding: 12px;
+  }
+
+  .summaryCard span,
+  .metricRow span,
+  .clusterCard span,
+  .nodeHeader span,
+  .nodeHint {
+    font-size: 12px;
+  }
+
+  .summaryCard strong {
+    font-size: 16px;
+  }
+
+  .stageCard p {
+    font-size: 14px;
+    line-height: 1.5;
   }
 }
 

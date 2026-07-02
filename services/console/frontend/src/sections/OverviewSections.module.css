@@ -1,9 +1,9 @@
 .section {
   display: grid;
-  gap: 20px;
-  padding: 30px;
+  gap: var(--console-panel-gap);
+  padding: var(--console-panel-pad);
   border: 1px solid var(--border-subtle);
-  border-radius: 28px;
+  border-radius: var(--console-panel-radius);
   background: var(--surface-panel);
   box-shadow: 0 10px 30px rgb(70 50 20 / 0.05);
 }
@@ -335,6 +335,22 @@
   .activityGrid,
   .healthBand {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 1600px), (max-height: 900px) {
+  .sectionLead {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .insightCard,
+  .edgeCard,
+  .metricTile,
+  .networkEdgeCard,
+  .healthItem,
+  .activityItem {
+    padding: 12px;
   }
 }
 

@@ -1,14 +1,14 @@
 .page {
   display: grid;
-  gap: 28px;
+  gap: var(--console-page-gap);
 }
 
 .hero {
   position: relative;
   overflow: hidden;
-  padding: 30px;
+  padding: var(--console-panel-pad);
   border: 1px solid var(--border-subtle);
-  border-radius: 28px;
+  border-radius: var(--console-panel-radius);
   background:
     radial-gradient(circle at 18% 16%, rgb(124 97 70 / 0.16), transparent 44%),
     radial-gradient(circle at 80% 20%, rgb(150 133 108 / 0.14), transparent 42%),
@@ -131,7 +131,7 @@
 .contentGrid {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  gap: 24px;
+  gap: var(--space-lg);
 }
 
 .spanBoth {
@@ -140,10 +140,10 @@
 
 .section {
   display: grid;
-  gap: 20px;
-  padding: 30px;
+  gap: var(--console-panel-gap);
+  padding: var(--console-panel-pad);
   border: 1px solid var(--border-subtle);
-  border-radius: 28px;
+  border-radius: var(--console-panel-radius);
   background: var(--surface-panel);
   box-shadow: 0 10px 30px rgb(70 50 20 / 0.05);
 }
@@ -411,6 +411,37 @@
 
   .networkEdgeGrid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 1600px), (max-height: 900px) {
+  .heroTitle {
+    font-size: 22px;
+  }
+
+  .heroLead,
+  .sectionLead {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .heroMetrics,
+  .summaryMetrics,
+  .networkEdgeGrid {
+    gap: 12px;
+  }
+
+  .metricCard,
+  .edgeCard,
+  .insightCard,
+  .metricTile,
+  .networkEdgeCard,
+  .activityItem {
+    padding: 12px;
+  }
+
+  .metricValue {
+    font-size: 19px;
   }
 }
 

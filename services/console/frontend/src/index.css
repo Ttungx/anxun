@@ -50,8 +50,70 @@
   --space-lg: 24px;
   --space-xl: 32px;
   --space-2xl: 48px;
+  --console-sidebar-width: 248px;
+  --console-main-pad: 24px;
+  --console-page-gap: 28px;
+  --console-panel-gap: 20px;
+  --console-panel-pad: 30px;
+  --console-panel-radius: 28px;
+  --console-header-title-size: 2.35rem;
+  --console-theater-stage-min: 520px;
+  --console-theater-timeline-min: 250px;
+  --console-theater-side-min: 328px;
+  --console-topology-min-height: 340px;
+  --console-chat-min-height: 320px;
+  --console-workspace-left-min: 360px;
+  --console-workspace-left-max: 420px;
+  --console-archive-list-min: 280px;
+  --console-archive-list-max: 340px;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --font-mono: "SFMono-Regular", "Consolas", "Liberation Mono", monospace;
+}
+
+@media (max-width: 1600px), (max-height: 900px) {
+  :root {
+    --space-md: 14px;
+    --space-lg: 18px;
+    --space-xl: 24px;
+    --space-2xl: 36px;
+    --console-sidebar-width: 220px;
+    --console-main-pad: 16px;
+    --console-page-gap: 18px;
+    --console-panel-gap: 16px;
+    --console-panel-pad: 22px;
+    --console-panel-radius: 16px;
+    --console-header-title-size: 1.85rem;
+    --console-theater-stage-min: 400px;
+    --console-theater-timeline-min: 210px;
+    --console-theater-side-min: 284px;
+    --console-topology-min-height: 280px;
+    --console-chat-min-height: 250px;
+    --console-workspace-left-min: 300px;
+    --console-workspace-left-max: 360px;
+    --console-archive-list-min: 250px;
+    --console-archive-list-max: 300px;
+  }
+}
+
+@media (max-width: 1280px), (max-height: 760px) {
+  :root {
+    --space-md: 12px;
+    --space-lg: 16px;
+    --space-xl: 20px;
+    --console-sidebar-width: 204px;
+    --console-main-pad: 14px;
+    --console-page-gap: 16px;
+    --console-panel-gap: 14px;
+    --console-panel-pad: 18px;
+    --console-header-title-size: 1.65rem;
+    --console-theater-stage-min: 340px;
+    --console-theater-timeline-min: 180px;
+    --console-theater-side-min: 260px;
+    --console-topology-min-height: 240px;
+    --console-chat-min-height: 220px;
+    --console-workspace-left-min: 280px;
+    --console-workspace-left-max: 320px;
+  }
 }
 
 html {

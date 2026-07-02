@@ -2,12 +2,12 @@
   position: static;
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.85fr);
-  gap: 24px;
+  gap: var(--space-lg);
   align-items: start;
   width: 100%;
-  padding: 30px;
+  padding: var(--console-panel-pad);
   border: 1px solid var(--border-subtle);
-  border-radius: 28px;
+  border-radius: var(--console-panel-radius);
   background:
     linear-gradient(135deg, rgb(150 133 108 / 0.08), transparent 38%),
     var(--surface-panel);
@@ -36,7 +36,7 @@
 
 .title {
   color: var(--ink-strong);
-  font-size: clamp(2rem, 3vw, 2.6rem);
+  font-size: var(--console-header-title-size);
   line-height: 1;
 }
 
@@ -80,6 +80,25 @@
 @media (max-width: 860px) {
   .header {
     grid-template-columns: 1fr;
-    padding: 24px;
+  }
+}
+
+@media (max-width: 1600px), (max-height: 900px) {
+  .header {
+    grid-template-columns: minmax(0, 1.25fr) minmax(220px, 0.75fr);
+  }
+
+  .statusCard {
+    padding: 12px 14px;
+  }
+
+  .statusLabel {
+    font-size: 1rem;
+  }
+
+  .detail,
+  .statusDetail {
+    font-size: 14px;
+    line-height: 1.5;
   }
 }
