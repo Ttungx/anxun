@@ -10,10 +10,9 @@
   display: grid;
   gap: var(--console-panel-gap);
   padding: var(--console-panel-pad);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border);
   border-radius: var(--console-panel-radius);
-  background: var(--surface-panel);
-  box-shadow: 0 10px 30px rgb(70 50 20 / 0.05);
+  background: var(--surface);
 }
 
 .filterBar {
@@ -23,31 +22,31 @@
 
 .filterBlock {
   display: grid;
-  gap: 4px;
-  color: var(--ink-soft);
+  gap: var(--space-1);
+  color: var(--muted);
 }
 
 .filterBlock strong {
-  color: var(--ink-strong);
+  color: var(--text);
 }
 
 .filterChips {
   display: flex;
-  gap: 10px;
+  gap: var(--space-2);
   flex-wrap: wrap;
 }
 
 .filterChip {
   display: inline-flex;
   align-items: center;
-  min-height: 30px;
-  padding: 0 12px;
-  border: 1px solid var(--border-subtle);
+  min-height: 26px;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-pill);
-  background: var(--surface-raised);
-  color: var(--ink-muted);
-  font-size: 12px;
-  font-weight: 700;
+  background: var(--raised);
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
 }
 
 .splitLayout {
@@ -55,73 +54,74 @@
   grid-template-columns:
     minmax(var(--console-archive-list-min), var(--console-archive-list-max))
     minmax(0, 1fr);
-  gap: var(--space-lg);
+  gap: var(--space-5);
   align-items: start;
 }
 
 .sectionHeader {
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .eyebrow {
-  color: var(--ink-muted);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .sectionTitle {
-  color: var(--ink-strong);
-  font-size: 20px;
-  line-height: 1.2;
+  color: var(--text);
+  font-size: var(--text-title);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
 }
 
 .sectionLead {
-  color: var(--ink-soft);
-  line-height: 1.6;
+  color: var(--muted);
+  line-height: var(--leading-body);
 }
 
 .archiveList {
   display: grid;
-  gap: 10px;
+  gap: var(--space-2);
 }
 
 .archiveRow {
   display: grid;
-  gap: 6px;
-  padding: 14px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
   text-align: left;
-  color: var(--ink-soft);
-  transition: border-color 160ms ease, transform 160ms ease, background-color 160ms ease;
+  color: var(--muted);
+  transition: background var(--motion-fast), border-color var(--motion-fast);
 }
 
 .archiveRow strong {
-  color: var(--ink-strong);
+  color: var(--text);
 }
 
 .archiveRow:hover {
-  border-color: var(--border-strong);
-  transform: translateY(-1px);
+  border-color: var(--faint);
+  background: var(--raised-hover);
 }
 
 .archiveRowActive {
-  border-color: var(--accent-border);
-  background: var(--surface-accent);
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+  background: var(--accent-soft);
 }
 
 .emptyState {
   display: grid;
-  gap: 6px;
-  padding: 14px;
-  border: 1px dashed var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: rgb(255 253 250 / 0.7);
-  color: var(--ink-soft);
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+  color: var(--muted);
 }
 
 @media (max-width: 980px) {
@@ -132,19 +132,9 @@
 }
 
 @media (max-width: 1600px), (max-height: 900px) {
-  .sectionLead {
-    font-size: 14px;
-    line-height: 1.5;
-  }
-
-  .filterChip {
-    min-height: 26px;
-    padding: 0 10px;
-  }
-
   .archiveRow,
   .emptyState {
-    padding: 12px;
+    padding: var(--space-2);
   }
 }
 

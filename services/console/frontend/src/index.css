@@ -1,137 +1,334 @@
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
+/*
+ * 探微 Console — 视觉真源（index.css）
+ *
+ * 设计契约：design-system/tanwei-console/MASTER.md
+ * 参考（只读）：docs/references/opencodex/gui/src/styles.css
+ * 原则：角色先于数值；4px 网格；状态用语义色；主操作 monochrome；原生 CSS 优先。
+ *
+ * 任何新视觉值必须引用本文件 token；禁止页面/module 内写角色 hex/字号/圆角。
+ */
+
+/* ============================================================
+ * 1. Semantic color tokens（与 OpenCodex 同名同值，light-dark()）
+ * ============================================================ */
+:root {
+  /* default: follow OS; [data-theme] below pins color-scheme so light-dark() obeys it */
+  color-scheme: light dark;
+
+  --bg:           light-dark(#ffffff, #212121);
+  --rail:         light-dark(#f9f9f9, #171717);
+  --surface:      light-dark(#ffffff, #262626);
+  --raised:       light-dark(#f4f4f4, #303030);
+  --raised-hover: light-dark(#ececec, #3a3a3a);
+  --border:       light-dark(#e6e6e6, #3d3d3d);
+  --border-soft:  light-dark(#f0f0f0, #333333);
+  --hover:        light-dark(rgba(13, 13, 13, 0.03), rgba(255, 255, 255, 0.03));
+
+  --text:  light-dark(#0d0d0d, #ececec);
+  --muted: light-dark(#6e6e6e, #a6a6a6);
+  --faint: light-dark(#707070, #9a9a9a);
+
+  /* monochrome primary: black actions on light, white actions on dark */
+  --accent:       light-dark(#0d0d0d, #ececec);
+  --accent-hover: light-dark(#3d3d3d, #ffffff);
+  --accent-ink:   light-dark(#ffffff, #0d0d0d);
+  --accent-soft:  light-dark(rgba(13, 13, 13, 0.06), rgba(255, 255, 255, 0.09));
+  --accent-ring:  light-dark(rgba(0, 0, 0, 0.5), rgba(255, 255, 255, 0.38));
+
+  --green:      light-dark(#0a7d5c, #4ecb9d);
+  --green-soft: light-dark(rgba(16, 163, 127, 0.10), rgba(78, 203, 157, 0.13));
+  --red:        light-dark(#b91c1c, #f87171);
+  --red-soft:   light-dark(rgba(185, 28, 28, 0.09), rgba(248, 113, 113, 0.13));
+  --amber:      light-dark(#9a4a08, #fbbf24);
+  --amber-soft: light-dark(rgba(180, 83, 9, 0.10), rgba(251, 191, 36, 0.13));
+  --blue:       light-dark(#1d4ed8, #7aa2ff);
+  --blue-soft:  light-dark(rgba(29, 78, 216, 0.10), rgba(122, 162, 255, 0.16));
+
+  /* toggle switch（二期控件用，token 先就位） */
+  --toggle-w: 36px;
+  --toggle-h: 20px;
+  --toggle-dot: 14px;
+  --toggle-off-bg: light-dark(#d4d4d4, #4a4a4a);
+  --toggle-on-bg:  light-dark(#0d0d0d, #4ecb9d);
+  --toggle-dot-color: light-dark(#ffffff, #0d0d0d);
 }
 
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+
+/* ============================================================
+ * 2. Glass tokens（克制玻璃：中性单色光晕，去暖色化）
+ * ============================================================ */
 :root {
-  color-scheme: light;
-  --surface-app: #f3eee7;
-  --surface-sidebar: #ece6de;
-  --surface-panel: #f8f4ee;
-  --surface-raised: #fffdfa;
-  --surface-accent: #f1e6d7;
-  --ink-strong: #2f2923;
-  --ink-soft: #6d6257;
-  --ink-muted: #9b8873;
-  --border-subtle: #ddd2c4;
-  --border-strong: #c8b39a;
-  --accent-strong: #7c6146;
-  --accent-border: #8d7153;
-  --accent-contrast: #fffdf9;
-  --warning-color: #c65746;
-  --shadow-panel: 0 10px 24px rgb(70 54 40 / 0.08);
-  --bg-secondary: var(--surface-app);
-  --bg-primary: var(--surface-panel);
-  --bg-tertiary: var(--surface-sidebar);
-  --bg-hover: var(--surface-accent);
-  --bg-quinary: var(--surface-raised);
-  --floating-surface: var(--surface-raised);
-  --floating-border: var(--border-subtle);
-  --floating-shadow: var(--shadow-panel);
-  --text-primary: var(--ink-strong);
-  --text-secondary: var(--ink-soft);
-  --text-tertiary: var(--ink-muted);
-  --border-color: var(--border-subtle);
-  --border-hover: var(--border-strong);
-  --primary-color: var(--accent-strong);
-  --primary-hover: var(--accent-border);
-  --primary-contrast: var(--accent-contrast);
-  --shadow: 0 1px 2px 0 rgb(70 54 40 / 0.08);
-  --shadow-lg: var(--shadow-panel);
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-pill: 999px;
+  --glass-rail:  light-dark(rgba(249, 249, 249, 0.66), rgba(23, 23, 23, 0.62));
+  --glass-blur:  saturate(1.6) blur(22px);
+}
+
+/* ============================================================
+ * 3. Geometry tokens（4px 网格 / radius / control / icon / motion / z）
+ * ============================================================ */
+:root {
+  --space-0-5: 2px;
+  --space-1:   4px;
+  --space-1-5: 6px;
+  --space-2:   8px;
+  --space-3:   12px;
+  --space-4:   16px;
+  --space-5:   20px;
+  --space-6:   24px;
+  --space-8:   32px;
+  --space-10:  40px;
+  --space-12:  48px;
+  --space-16:  64px;
+
+  --prose-measure: 70ch;
+
+  --radius-2xs:  4px;
+  --radius-xs:   6px;
+  --radius-sm:   8px;
+  --radius:      12px;   /* 默认面板/卡片 */
+  --radius-lg:   16px;   /* 模态 */
+  --radius-round: 50%;
+  --radius-pill: 999px;  /* 按钮/badge/segmented */
+
+  --control-sm: 28px;
+  --control-md: 34px;
+  --control-lg: 40px;
+  --control-touch: 44px;
+
+  --icon-sm: 14px;
+  --icon-md: 16px;
+  --icon-lg: 20px;
+
+  --motion-fast: 120ms;
+  --motion-normal: 180ms;
+
+  --z-sticky: 20;
+  --z-overlay: 30;
+  --z-popover: 40;
+  --z-modal: 50;
+
+  --shadow:    0 1px 2px light-dark(rgba(16, 24, 40, 0.06), rgba(0, 0, 0, 0.5)),
+               0 10px 28px light-dark(rgba(16, 24, 40, 0.07), rgba(0, 0, 0, 0.30));
+  --shadow-sm: 0 1px 2px light-dark(rgba(16, 24, 40, 0.06), rgba(0, 0, 0, 0.4));
+}
+
+/* ============================================================
+ * 4. Typography tokens + utility classes
+ * ============================================================ */
+:root {
+  --font-ui: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+             "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+             "Source Han Sans SC", "Noto Sans CJK SC", Roboto,
+             "Helvetica Neue", Arial, sans-serif;
+  --font-code: ui-monospace, "SFMono-Regular", "Cascadia Code", "JetBrains Mono",
+               Consolas, "Liberation Mono", Menlo, monospace;
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-code);
+
+  --text-micro:    10px;
+  --text-caption:  11px;
+  --text-label:    12px;
+  --text-control:  13px;
+  --text-body:     14px;
+  --text-subtitle: 16px;
+  --text-title:    20px;
+  --text-display:  24px;
+
+  --weight-regular: 400;
+  --weight-medium:  500;
+  --weight-semibold: 600;
+  --weight-bold:    700;
+
+  --leading-tight:   1.2;
+  --leading-ui:      1.35;
+  --leading-body:    1.5;
+  --leading-relaxed: 1.6;
+}
+
+/* ============================================================
+ * 5. 旧变量兼容别名（迁移期保留；新代码必须直接写新名）
+ * ============================================================ */
+:root {
+  --surface-app: var(--bg);
+  --surface-sidebar: var(--rail);
+  --surface-panel: var(--surface);
+  --surface-card: var(--surface);
+  --surface-raised: var(--raised);
+  --surface-accent: var(--accent-soft);
+
+  --ink-strong: var(--text);
+  --ink-soft: var(--muted);
+  --ink-muted: var(--faint);
+
+  --border-subtle: var(--border);
+  --border-strong: var(--border);
+  --border-color: var(--border);
+  --border-hover: var(--raised-hover);
+
+  --accent-strong: var(--accent);
+  --accent-primary: var(--accent);
+  --accent-border: var(--accent);
+  --accent-contrast: var(--accent-ink);
+  --primary-color: var(--accent);
+  --primary-hover: var(--accent-hover);
+  --primary-contrast: var(--accent-ink);
+  --warning-color: var(--red);
+
+  --text-primary: var(--text);
+  --text-secondary: var(--muted);
+  --text-tertiary: var(--faint);
+
+  --bg-primary: var(--surface);
+  --bg-secondary: var(--bg);
+  --bg-tertiary: var(--rail);
+  --bg-hover: var(--hover);
+  --bg-quinary: var(--raised);
+
+  --floating-surface: var(--surface);
+  --floating-border: var(--border);
+  --floating-shadow: var(--shadow-sm);
+
+  --shadow-panel: var(--shadow-sm);
+  --shadow-lg: var(--shadow);
+
   --radius-full: var(--radius-pill);
-  --space-xs: 4px;
-  --space-sm: 8px;
-  --space-md: 16px;
-  --space-lg: 24px;
-  --space-xl: 32px;
-  --space-2xl: 48px;
-  --console-sidebar-width: 248px;
-  --console-main-pad: 24px;
-  --console-page-gap: 28px;
-  --console-panel-gap: 20px;
-  --console-panel-pad: 30px;
-  --console-panel-radius: 28px;
-  --console-header-title-size: 2.35rem;
-  --console-theater-stage-min: 520px;
-  --console-theater-timeline-min: 250px;
-  --console-theater-side-min: 328px;
-  --console-topology-min-height: 340px;
-  --console-chat-min-height: 320px;
-  --console-workspace-left-min: 360px;
-  --console-workspace-left-max: 420px;
-  --console-archive-list-min: 280px;
-  --console-archive-list-max: 340px;
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "SFMono-Regular", "Consolas", "Liberation Mono", monospace;
+
+  --space-xs: var(--space-1);
+  --space-sm: var(--space-2);
+  --space-md: var(--space-4);
+  --space-lg: var(--space-6);
+  --space-xl: var(--space-8);
+  --space-2xl: var(--space-12);
+}
+
+/* ============================================================
+ * 6. 探微布局常量（dense 运营台，对齐 MASTER §4.4）
+ * ============================================================ */
+:root {
+  --console-sidebar-width: 220px;
+  --console-main-pad: 20px 24px 32px;
+  --console-page-gap: 16px;
+  --console-panel-gap: 14px;
+  --console-panel-pad: 16px;
+  --console-panel-radius: var(--radius);
+  --console-header-title-size: var(--text-title);
+
+  --console-theater-stage-min: 460px;
+  --console-theater-timeline-min: 220px;
+  --console-theater-side-min: 300px;
+  --console-topology-min-height: 300px;
+  --console-chat-min-height: 280px;
+  --console-workspace-left-min: 300px;
+  --console-workspace-left-max: 360px;
+  --console-archive-list-min: 260px;
+  --console-archive-list-max: 320px;
 }
 
 @media (max-width: 1600px), (max-height: 900px) {
   :root {
-    --space-md: 14px;
-    --space-lg: 18px;
-    --space-xl: 24px;
-    --space-2xl: 36px;
-    --console-sidebar-width: 220px;
-    --console-main-pad: 16px;
-    --console-page-gap: 18px;
-    --console-panel-gap: 16px;
-    --console-panel-pad: 22px;
-    --console-panel-radius: 16px;
-    --console-header-title-size: 1.85rem;
+    --console-sidebar-width: 208px;
+    --console-main-pad: 18px 20px 28px;
+    --console-page-gap: 14px;
+    --console-panel-gap: 12px;
+    --console-panel-pad: 14px;
     --console-theater-stage-min: 400px;
-    --console-theater-timeline-min: 210px;
-    --console-theater-side-min: 284px;
+    --console-theater-timeline-min: 200px;
+    --console-theater-side-min: 280px;
     --console-topology-min-height: 280px;
     --console-chat-min-height: 250px;
-    --console-workspace-left-min: 300px;
-    --console-workspace-left-max: 360px;
-    --console-archive-list-min: 250px;
+    --console-workspace-left-min: 280px;
+    --console-workspace-left-max: 340px;
+    --console-archive-list-min: 240px;
     --console-archive-list-max: 300px;
   }
 }
 
 @media (max-width: 1280px), (max-height: 760px) {
   :root {
-    --space-md: 12px;
-    --space-lg: 16px;
-    --space-xl: 20px;
-    --console-sidebar-width: 204px;
-    --console-main-pad: 14px;
-    --console-page-gap: 16px;
-    --console-panel-gap: 14px;
-    --console-panel-pad: 18px;
-    --console-header-title-size: 1.65rem;
+    --console-sidebar-width: 196px;
+    --console-main-pad: 16px 16px 24px;
+    --console-page-gap: 12px;
+    --console-panel-gap: 10px;
+    --console-panel-pad: 12px;
     --console-theater-stage-min: 340px;
     --console-theater-timeline-min: 180px;
     --console-theater-side-min: 260px;
     --console-topology-min-height: 240px;
     --console-chat-min-height: 220px;
-    --console-workspace-left-min: 280px;
+    --console-workspace-left-min: 260px;
     --console-workspace-left-max: 320px;
+    --console-archive-list-min: 220px;
+    --console-archive-list-max: 280px;
   }
+}
+
+/* ============================================================
+ * 7. Reset + base
+ * ============================================================ */
+* {
+  box-sizing: border-box;
 }
 
 html {
   min-height: 100%;
-  background: var(--surface-app);
+  overflow-x: hidden;
+  background: var(--bg);
 }
 
 body {
   min-height: 100vh;
-  font-family: var(--font-sans);
-  color: var(--ink-strong);
-  background:
-    radial-gradient(circle at top left, rgb(124 97 70 / 0.08), transparent 20%),
-    linear-gradient(180deg, rgb(255 253 250 / 0.6), rgb(243 238 231 / 0.94)),
-    var(--surface-app);
+  margin: 0;
+  overflow-x: hidden;
+  /* 真正的底色由 html 承担；body 透明让 body::before 光晕透出 */
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* 单一环境光晕（克制玻璃源头）：OpenAI 有机模糊语法 —— 冷蓝/冷青绿/暖橙三色呼吸，
+   是「精致感/大气感」的灵魂，也是 sidebar/modal 玻璃折射的光源。
+   注：UI 控件/文字保持 monochrome；只有环境光是多彩的，才有人味而非死平。
+   值与 OpenCodex styles.css:181-183 1:1 对齐。 */
+body::before {
+  content: "";
+  position: fixed;
+  inset: -20%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(42% 38% at 12% 6%,  light-dark(rgba(164, 196, 255, 0.42), rgba(96, 130, 200, 0.16)), transparent 70%),
+    radial-gradient(46% 42% at 88% 18%, light-dark(rgba(168, 226, 197, 0.38), rgba(88, 160, 130, 0.13)), transparent 70%),
+    radial-gradient(40% 36% at 70% 92%, light-dark(rgba(255, 224, 194, 0.30), rgba(180, 140, 100, 0.08)), transparent 72%);
+  filter: blur(70px);
+}
+
+h1, h2, h3, h4, h5, h6 {
+  margin: 0;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0;
+  line-height: var(--leading-tight);
+  color: var(--text);
+}
+
+p { margin: 0; }
+
+a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--faint);
+  text-underline-offset: 2px;
+}
+a:hover { text-decoration-color: var(--text); }
+
+code {
+  font-family: var(--font-code);
+  font-size: var(--text-label);
 }
 
 button,
@@ -146,15 +343,336 @@ button {
 }
 
 button:focus-visible,
-input:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px rgb(141 113 83 / 0.18);
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-2xs);
 }
 
 ::selection {
-  background: rgb(141 113 83 / 0.18);
+  background: var(--accent-soft);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
 }
 
 #root {
   min-height: 100vh;
 }
+
+/* scrollbars（对齐 OpenCodex：10px thumb + 2px 透明边） */
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--bg);
+}
+*::-webkit-scrollbar-thumb:hover { background: var(--faint); }
+
+/* ============================================================
+ * 8. Typography utility classes（对齐 OpenCodex，带 !important 覆盖内联）
+ * ============================================================ */
+.text-micro    { font-size: var(--text-micro)    !important; line-height: var(--leading-ui); }
+.text-caption  { font-size: var(--text-caption)  !important; line-height: var(--leading-ui); }
+.text-label    { font-size: var(--text-label)    !important; line-height: var(--leading-ui); }
+.text-control  { font-size: var(--text-control)  !important; line-height: var(--leading-ui); }
+.text-body     { font-size: var(--text-body)     !important; line-height: var(--leading-body); }
+.text-subtitle { font-size: var(--text-subtitle) !important; line-height: var(--leading-tight); }
+.text-title    { font-size: var(--text-title)    !important; line-height: var(--leading-tight); }
+.text-display  { font-size: var(--text-display)  !important; line-height: var(--leading-tight); }
+
+.font-regular  { font-weight: var(--weight-regular)  !important; }
+.font-medium   { font-weight: var(--weight-medium)   !important; }
+.font-semibold { font-weight: var(--weight-semibold) !important; }
+.font-bold     { font-weight: var(--weight-bold)     !important; }
+
+.mono  { font-family: var(--font-code); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.faint { color: var(--faint); }
+
+/* ============================================================
+ * 9. Accessibility：reduced-motion / reduced-transparency / glass 兜底
+ * ============================================================ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  /* 不支持 blur 时降级为实色（具体选择器由 module 引用时补充 body 级兜底在此） */
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  body::before { display: none; }
+}
+
+/* ============================================================
+ * 10. 全局 primitive class（与 OpenCodex 同名，全站复用）
+ * ============================================================ */
+
+/* ---- buttons ---- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 16px;
+  border-radius: var(--radius-pill);
+  font: inherit;
+  font-size: var(--text-control);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-ui);
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background var(--motion-fast), border-color var(--motion-fast), opacity var(--motion-fast);
+  white-space: nowrap;
+}
+a.btn,
+a.btn:hover { text-decoration: none; }
+.btn svg { width: 15px; height: 15px; }
+.btn:disabled { opacity: 0.55; cursor: default; }
+
+.btn-primary { background: var(--accent); color: var(--accent-ink); }
+.btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+
+.btn-ghost { background: var(--bg); color: var(--text); border-color: var(--border); }
+.btn-ghost:hover:not(:disabled) { background: var(--raised); }
+
+.btn-danger {
+  background: transparent;
+  color: var(--red);
+  border-color: rgba(248, 113, 113, 0.3);
+}
+.btn-danger:hover:not(:disabled) { background: var(--red-soft); }
+
+.btn-sm { padding: 4px 12px; font-size: var(--text-label); border-radius: var(--radius-pill); }
+
+.btn-icon {
+  appearance: none;
+  border: none;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--muted);
+  border-radius: var(--radius-sm);
+  transition: background var(--motion-fast), color var(--motion-fast);
+}
+.btn-icon:hover { background: var(--raised-hover); color: var(--text); }
+.btn-icon svg { width: 16px; height: 16px; display: block; }
+
+/* ---- cards / panels ---- */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--console-panel-pad);
+}
+.panel-accent {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+}
+.panel-title {
+  margin: 0 0 12px;
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.panel-head .panel-title { margin: 0; }
+
+/* ---- badges / status dot ---- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-ui);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  font-family: var(--font-code);
+  letter-spacing: 0;
+}
+.badge-accent { background: var(--accent-soft); color: var(--text); }
+.badge-green  { background: var(--green-soft); color: var(--green); }
+.badge-amber  { background: var(--amber-soft); color: var(--amber); }
+.badge-red    { background: var(--red-soft); color: var(--red); }
+.badge-muted  { background: var(--raised); color: var(--muted); border: 1px solid var(--border); }
+
+.dot { width: 7px; height: 7px; border-radius: var(--radius-round); flex-shrink: 0; }
+.dot-green  { background: var(--green); box-shadow: 0 0 0 3px var(--green-soft); }
+.dot-red    { background: var(--red);   box-shadow: 0 0 0 3px var(--red-soft); }
+.dot-amber  { background: var(--amber); box-shadow: 0 0 0 3px var(--amber-soft); }
+.dot-muted  { background: var(--muted); }
+
+/* ---- tables ---- */
+.tbl { width: 100%; border-collapse: collapse; font-size: var(--text-control); }
+.tbl thead th {
+  text-align: left;
+  padding: 9px 12px;
+  color: var(--muted);
+  font-weight: var(--weight-medium);
+  font-size: var(--text-label);
+  border-bottom: 1px solid var(--border);
+}
+.tbl tbody td { padding: 10px 12px; border-bottom: 1px solid var(--border-soft); }
+.tbl tbody tr:last-child td { border-bottom: none; }
+.tbl tbody tr:hover td { background: var(--hover); }
+.tbl .num { text-align: right; font-family: var(--font-code); font-variant-numeric: tabular-nums; }
+.tbl-wrap {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow-x: auto;
+  background: var(--surface);
+  padding: var(--space-3);
+}
+
+/* ---- inputs ---- */
+.input,
+textarea.input {
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-control);
+  line-height: var(--leading-ui);
+  transition: border-color var(--motion-fast);
+}
+.input::placeholder { color: var(--faint); }
+.input:focus {
+  border-color: var(--faint);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+textarea.input {
+  resize: vertical;
+  font-family: var(--font-code);
+  line-height: var(--leading-relaxed);
+}
+.field-label {
+  font-size: var(--text-label);
+  color: var(--muted);
+  font-weight: var(--weight-medium);
+  margin-bottom: 5px;
+  display: block;
+}
+
+/* ---- notice ---- */
+.notice {
+  font-size: var(--text-control);
+  line-height: var(--leading-body);
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: var(--prose-measure);
+}
+.notice svg { width: 15px; height: 15px; flex-shrink: 0; }
+.notice-ok {
+  background: light-dark(#ecfdf5, color-mix(in oklab, var(--green) 18%, var(--surface)));
+  color: light-dark(#065f46, #d1fae5);
+  border: 1px solid color-mix(in srgb, var(--green) 32%, transparent);
+}
+.notice-ok svg { color: var(--green); }
+.notice-err {
+  background: light-dark(#fef2f2, color-mix(in oklab, var(--red) 18%, var(--surface)));
+  color: light-dark(#991b1b, #fee2e2);
+  border: 1px solid color-mix(in srgb, var(--red) 32%, transparent);
+}
+.notice-err svg { color: var(--red); }
+.notice-warn {
+  font-size: var(--text-label);
+  line-height: var(--leading-body);
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: light-dark(#fffbeb, color-mix(in oklab, var(--amber) 20%, var(--surface)));
+  color: light-dark(#92400e, #fef3c7);
+  border: 1px solid color-mix(in srgb, var(--amber) 32%, transparent);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  max-width: var(--prose-measure);
+}
+.notice-warn svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--amber); }
+
+/* ---- segmented filter ---- */
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  padding: 2px;
+  gap: 2px;
+  background: var(--surface);
+}
+.segmented-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-control);
+  white-space: nowrap;
+  transition: background var(--motion-fast), color var(--motion-fast);
+}
+.segmented-btn:hover { color: var(--text); }
+.segmented-btn.active {
+  background: var(--raised);
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+
+/* ---- page-head（OpenCodex .page-head 思想，非卡片英雄） ---- */
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 6px;
+}
+.page-head h2 { font-size: var(--text-title); }
+.page-sub {
+  color: var(--muted);
+  font-size: var(--text-body);
+  margin: 4px 0 22px;
+  max-width: var(--prose-measure);
+}
+.page-sub b { color: var(--text); font-weight: var(--weight-semibold); }

@@ -1,104 +1,103 @@
+/* 非卡片英雄：无 border/bg/shadow，对齐 OpenCodex .page-head 思想 */
 .header {
-  position: static;
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.85fr);
-  gap: var(--space-lg);
-  align-items: start;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-4);
   width: 100%;
-  padding: var(--console-panel-pad);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--console-panel-radius);
-  background:
-    linear-gradient(135deg, rgb(150 133 108 / 0.08), transparent 38%),
-    var(--surface-panel);
-  box-shadow: 0 10px 30px rgb(70 50 20 / 0.05);
+  margin-bottom: var(--space-4);
 }
 
 .copy {
   display: grid;
-  gap: 10px;
+  gap: 4px;
   min-width: 0;
 }
 
-.eyebrow,
-.statusEyebrow {
-  color: var(--ink-muted);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+/* eyebrow 降级为普通 caption，删除 uppercase tracking 营销装饰 */
+.eyebrow {
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .titleBlock {
   display: grid;
-  gap: 10px;
+  gap: 4px;
 }
 
 .title {
-  color: var(--ink-strong);
-  font-size: var(--console-header-title-size);
-  line-height: 1;
+  color: var(--text);
+  font-size: var(--text-title);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  letter-spacing: 0;
 }
 
-.detail,
-.statusDetail {
-  color: var(--ink-soft);
-  line-height: 1.6;
+.detail {
+  color: var(--muted);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  max-width: var(--prose-measure);
 }
 
 .meta {
-  display: grid;
-  gap: 12px;
-  justify-items: stretch;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: flex-end;
 }
 
+/* statusCard 从暖渐变大卡 → 紧凑扁条 */
 .statusCard {
-  display: grid;
-  gap: 6px;
-  padding: 16px 18px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background:
-    linear-gradient(135deg, rgb(150 133 108 / 0.08), transparent 45%),
-    var(--surface-panel);
-  box-shadow: var(--shadow-panel);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+}
+
+.statusEyebrow {
+  color: var(--faint);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .statusLabel {
-  color: var(--ink-strong);
-  font-size: 1.125rem;
-  line-height: 1.25;
+  color: var(--text);
+  font-size: var(--text-control);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-ui);
+}
+
+.statusDetail {
+  color: var(--muted);
+  font-size: var(--text-caption);
+  line-height: var(--leading-ui);
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--space-2);
   justify-content: flex-start;
 }
 
 @media (max-width: 860px) {
   .header {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 1600px), (max-height: 900px) {
-  .header {
-    grid-template-columns: minmax(0, 1.25fr) minmax(220px, 0.75fr);
+    flex-direction: column;
+    align-items: stretch;
   }
 
-  .statusCard {
-    padding: 12px 14px;
-  }
-
-  .statusLabel {
-    font-size: 1rem;
-  }
-
-  .detail,
-  .statusDetail {
-    font-size: 14px;
-    line-height: 1.5;
+  .meta {
+    justify-content: flex-start;
   }
 }

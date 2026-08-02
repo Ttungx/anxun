@@ -1,109 +1,112 @@
 .card {
   display: grid;
-  gap: 16px;
-  padding: 24px;
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  background: var(--bg-primary);
-  box-shadow: var(--shadow);
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
 }
 
 .topline {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .tag,
 .tagMuted {
   display: inline-flex;
   align-items: center;
-  min-height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
+  gap: var(--space-1);
+  min-height: 22px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  border: 1px solid transparent;
 }
 
 .tag {
-  background: rgb(139 134 128 / 0.14);
-  color: var(--text-primary);
+  background: var(--accent-soft);
+  color: var(--text);
 }
 
 .tagMuted {
-  border: 1px solid var(--border-color);
-  color: var(--text-secondary);
+  border-color: var(--border);
+  background: var(--raised);
+  color: var(--muted);
 }
 
 .copy {
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .copy h3 {
-  color: var(--text-primary);
+  color: var(--text);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
 }
 
 .copy p,
 .status,
 .emptyState p,
 .filename {
-  color: var(--text-secondary);
-  line-height: 1.6;
+  color: var(--muted);
+  line-height: var(--leading-body);
 }
 
 .error {
-  color: var(--warning-color);
+  color: var(--red);
 }
 
 .emptyState {
   display: grid;
-  gap: 6px;
-  padding: 18px;
-  border: 1px dashed var(--border-color);
-  border-radius: 10px;
-  background: var(--bg-secondary);
+  gap: var(--space-1);
+  padding: var(--space-4);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
 }
 
 .emptyState strong,
 .sampleCard strong {
-  color: var(--text-primary);
+  color: var(--text);
 }
 
 .list {
   display: grid;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .sampleCard {
   display: grid;
-  gap: 10px;
-  padding: 16px;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--bg-secondary);
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
   text-align: left;
-  transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
+  transition: background var(--motion-fast), border-color var(--motion-fast);
 }
 
 .sampleCard:hover:not(:disabled),
 .sampleCardSelected {
-  border-color: rgb(139 134 128 / 0.45);
-  background: rgb(139 134 128 / 0.12);
-  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+  background: var(--accent-soft);
 }
 
 .sampleCard:disabled {
-  opacity: 0.72;
-  cursor: not-allowed;
+  opacity: 0.55;
+  cursor: default;
 }
 
 .sampleCardHeader {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .actions {
@@ -111,17 +114,24 @@
   justify-content: flex-end;
 }
 
+/* 主按钮对齐全局 .btn-primary */
 .primaryButton {
-  min-height: 44px;
-  padding: 0 18px;
+  min-height: var(--control-lg);
+  padding: 0 var(--space-4);
   border: 1px solid transparent;
-  border-radius: 10px;
-  background: linear-gradient(135deg, var(--primary-color), var(--primary-hover));
-  color: white;
-  font-weight: 700;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: var(--text-control);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-ui);
+}
+
+.primaryButton:hover:not(:disabled) {
+  background: var(--accent-hover);
 }
 
 .primaryButton:disabled {
-  opacity: 0.48;
-  cursor: not-allowed;
+  opacity: 0.55;
+  cursor: default;
 }

@@ -12,7 +12,7 @@ export function TaskSummary({ stateLabel, stageLabel, stageDetail, metrics }: Ta
   return (
     <section className={styles.panel}>
       <div className={styles.panelHeader}>
-        <span className={styles.panelEyebrow}>Task Status</span>
+        <span className={styles.panelEyebrow}>任务状态</span>
         <h3>当前任务</h3>
       </div>
 

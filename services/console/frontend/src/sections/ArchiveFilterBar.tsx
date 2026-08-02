@@ -16,7 +16,7 @@ export function ArchiveFilterBar({
   return (
     <section className={styles.filterBar} data-section-block="true" aria-label="归档筛选概览">
       <div className={styles.filterBlock}>
-        <span className={styles.eyebrow}>Archive Scope</span>
+        <span className={styles.eyebrow}>归档范围</span>
         <strong>归档统计</strong>
         <span>{reportCount} 份历史报告 · {caseCount} 个案件</span>
       </div>

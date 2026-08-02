@@ -1,41 +1,43 @@
 .panel {
   display: grid;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  background: var(--surface-panel);
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
 }
 
 .header {
   display: grid;
-  gap: 3px;
+  gap: var(--space-1);
 }
 
 .header span {
-  color: var(--ink-muted);
-  font-size: 13px;
-  font-weight: 800;
+  color: var(--muted);
+  font-size: var(--text-control);
+  font-weight: var(--weight-semibold);
   letter-spacing: 0;
 }
 
 .header h2 {
-  color: var(--ink-strong);
-  font-size: 22px;
+  color: var(--text);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
 }
 
 .header p {
-  color: var(--ink-soft);
-  font-size: 15px;
-  line-height: 1.45;
+  color: var(--muted);
+  font-size: var(--text-control);
+  line-height: var(--leading-ui);
 }
 
+/* table：去暖白 #fbfcf8 → raised；表头对齐 .tbl 语法 */
 .table {
   display: grid;
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
   overflow: hidden;
-  background: #fbfcf8;
+  background: var(--raised);
 }
 
 .tableHead,
@@ -46,35 +48,40 @@
 }
 
 .tableHead {
-  min-height: 42px;
-  background: color-mix(in srgb, var(--surface-raised) 86%, #e9eee7);
+  min-height: 38px;
+  background: var(--surface);
 }
 
 .tableHead span {
   display: flex;
   align-items: center;
-  padding: 0 12px;
-  border-right: 1px solid var(--border-subtle);
-  color: var(--ink-muted);
-  font-size: 14px;
-  font-weight: 800;
+  padding: 0 var(--space-3);
+  border-right: 1px solid var(--border-soft);
+  color: var(--muted);
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
   letter-spacing: 0;
 }
 
 .lane {
-  min-height: 68px;
-  border-top: 1px solid var(--border-subtle);
-  background: var(--surface-panel);
+  min-height: 60px;
+  border-top: 1px solid var(--border-soft);
+  background: var(--raised);
+}
+
+.lane:hover {
+  background: var(--hover);
 }
 
 .lane h3 {
   display: flex;
   align-items: center;
   margin: 0;
-  padding: 14px;
-  border-right: 1px solid var(--border-subtle);
-  color: var(--ink-strong);
-  font-size: 16px;
+  padding: var(--space-3);
+  border-right: 1px solid var(--border-soft);
+  color: var(--text);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
   letter-spacing: 0;
 }
 
@@ -89,27 +96,28 @@
 .event strong {
   display: flex;
   align-items: center;
-  padding: 14px;
-  border-right: 1px solid var(--border-subtle);
-  color: var(--ink-strong);
-  font-size: 16px;
+  padding: var(--space-3);
+  border-right: 1px solid var(--border-soft);
+  color: var(--text);
+  font-size: var(--text-body);
 }
 
 .event span,
 .event small {
   display: flex;
   align-items: center;
-  padding: 14px;
-  border-right: 1px solid var(--border-subtle);
-  color: var(--ink-soft);
-  font-size: 15px;
-  line-height: 1.35;
+  padding: var(--space-3);
+  border-right: 1px solid var(--border-soft);
+  color: var(--muted);
+  font-size: var(--text-control);
+  line-height: var(--leading-ui);
 }
 
 .event small {
   border-right: 0;
-  color: var(--ink-muted);
-  font-size: 14px;
+  color: var(--faint);
+  font-size: var(--text-label);
+  font-family: var(--font-code);
   font-variant-numeric: tabular-nums;
 }
 
@@ -132,16 +140,8 @@
 
 @media (max-width: 1600px), (max-height: 900px) {
   .panel {
-    gap: 10px;
-    padding: 12px;
-  }
-
-  .header h2 {
-    font-size: 18px;
-  }
-
-  .header p {
-    font-size: 13px;
+    gap: var(--space-2);
+    padding: var(--space-3);
   }
 
   .tableHead,
@@ -150,11 +150,11 @@
   }
 
   .tableHead {
-    min-height: 36px;
+    min-height: 34px;
   }
 
   .lane {
-    min-height: 58px;
+    min-height: 52px;
   }
 
   .tableHead span,
@@ -162,11 +162,6 @@
   .event strong,
   .event span,
   .event small {
-    padding: 10px;
-    font-size: 13px;
-  }
-
-  .event small {
-    font-size: 12px;
+    padding: var(--space-2);
   }
 }

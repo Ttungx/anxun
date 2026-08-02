@@ -46,7 +46,7 @@ export function ObservabilitySection({
       aria-labelledby="overview-observability-title"
     >
       <div className={styles.sectionHeader}>
-        <span className={styles.eyebrow}>P6 Observability</span>
+        <span className={styles.eyebrow}>可观测性</span>
         <div className={styles.sectionTitleRow}>
           <h2 id="overview-observability-title" className={styles.sectionTitle}>
             P6 观测摘要

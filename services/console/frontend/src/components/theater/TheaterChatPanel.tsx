@@ -27,7 +27,7 @@ export function TheaterChatPanel({
   return (
     <aside className={styles.panel} aria-labelledby="theater-chat-title">
       <div className={styles.header}>
-        <span>Analysis Query</span>
+        <span>研判问答</span>
         <h2 id="theater-chat-title">中心研判问答</h2>
       </div>
       <div className={styles.messages} aria-live="polite">

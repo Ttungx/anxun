@@ -36,3 +36,4 @@ central-agent -> external LLM API
 - edge 本地闭环：`docs/architecture/edge.md`
 - central 记忆与 agent loop：`docs/architecture/central.md`
 - 数据边界：`docs/architecture/data-boundary.md`
+- console 前端重构（视觉真源 + token 体系）：`docs/architecture/console-frontend-refactor.md`

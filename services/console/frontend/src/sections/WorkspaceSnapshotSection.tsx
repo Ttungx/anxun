@@ -22,7 +22,7 @@ export function WorkspaceSnapshotSection({ result }: WorkspaceSnapshotSectionPro
       aria-labelledby="workspace-snapshot-title"
     >
       <div className={styles.sectionHeader}>
-        <span className={styles.eyebrow}>Detection Snapshot</span>
+        <span className={styles.eyebrow}>检测快照</span>
         <h2 id="workspace-snapshot-title" className={styles.sectionTitle}>
           结果快照
         </h2>

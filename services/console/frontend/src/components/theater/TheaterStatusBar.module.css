@@ -2,49 +2,52 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-2);
   min-height: 38px;
-  padding: 5px 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 18px;
-  background: color-mix(in srgb, var(--surface-panel) 91%, #eef4ef);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
-  min-height: 28px;
-  padding: 0 10px;
-  border: 1px solid rgb(54 109 100 / 0.14);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.58);
+  min-height: 26px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--raised);
 }
 
 .brand > div {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   white-space: nowrap;
 }
 
 .brand span:last-child {
-  color: var(--ink-muted);
-  font-size: 11px;
+  color: var(--muted);
+  font-size: var(--text-caption);
 }
 
 .brandName {
-  color: var(--ink-strong);
-  font-size: 13px;
+  color: var(--text);
+  font-size: var(--text-control);
+  font-weight: var(--weight-medium);
 }
 
+/* 在线点：去旧绿 #2f8f5b → green token + green-soft 外晕 */
 .statusDot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: #2f8f5b;
-  box-shadow: 0 0 0 4px rgb(47 143 91 / 0.12);
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-round);
+  background: var(--green);
+  box-shadow: 0 0 0 3px var(--green-soft);
+  flex-shrink: 0;
 }
 
 .metrics {
@@ -52,32 +55,35 @@
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .metric {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
-  min-height: 26px;
-  padding: 0 7px;
-  border-left: 1px solid var(--border-subtle);
+  gap: var(--space-1);
+  min-height: 24px;
+  padding: 0 var(--space-2);
+  border-left: 1px solid var(--border-soft);
 }
 
 .metricLabel,
 .clock {
-  color: var(--ink-muted);
-  font-size: 12px;
+  color: var(--muted);
+  font-size: var(--text-label);
 }
 
 .metric strong {
-  color: var(--ink-strong);
-  font-size: 15px;
+  color: var(--text);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
 }
 
 .clock {
   min-width: 150px;
   text-align: right;
+  font-family: var(--font-code);
 }
 
 @media (max-width: 760px) {
@@ -96,25 +102,16 @@
 @media (max-width: 1600px), (max-height: 900px) {
   .bar {
     min-height: 34px;
-    padding: 4px 8px;
+    padding: var(--space-1) var(--space-2);
   }
 
   .brand {
-    min-height: 24px;
-    padding: 0 8px;
+    min-height: 22px;
+    padding: 0 var(--space-2);
   }
 
   .metric {
-    min-height: 24px;
-    padding: 0 6px;
-  }
-
-  .metricLabel,
-  .clock {
-    font-size: 11px;
-  }
-
-  .metric strong {
-    font-size: 13px;
+    min-height: 22px;
+    padding: 0 var(--space-1);
   }
 }

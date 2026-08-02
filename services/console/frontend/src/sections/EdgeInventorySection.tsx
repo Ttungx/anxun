@@ -44,7 +44,7 @@ export function EdgeInventorySection({
       aria-labelledby="overview-edge-title"
     >
       <div className={styles.sectionHeader}>
-        <span className={styles.eyebrow}>Edge Inventory</span>
+        <span className={styles.eyebrow}>边缘节点</span>
         <div className={styles.sectionTitleRow}>
           <h2 id="overview-edge-title" className={styles.sectionTitle}>
             边缘节点列表
@@ -99,7 +99,7 @@ export function EdgeInventorySection({
 
         <div className={styles.insightCard}>
           <div className={styles.sectionHeader}>
-            <span className={styles.eyebrow}>Selected Edge</span>
+            <span className={styles.eyebrow}>所选节点</span>
             <div className={styles.sectionTitleRow}>
               <h3 className={styles.sectionTitle}>最新情报</h3>
               <span className={styles.sectionMeta}>

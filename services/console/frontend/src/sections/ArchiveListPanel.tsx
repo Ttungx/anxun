@@ -20,7 +20,7 @@ export function ArchiveListPanel({
   return (
     <section className={styles.listPanel} data-section-block="true" aria-label="归档列表">
       <div className={styles.sectionHeader}>
-        <span className={styles.eyebrow}>Archive List</span>
+        <span className={styles.eyebrow}>归档目录</span>
         <h2 className={styles.sectionTitle}>归档列表</h2>
         <p className={styles.sectionLead}>
           左侧保持轻量列表视图，帮助用户在阅读详情前先建立时间线和风险分布感。

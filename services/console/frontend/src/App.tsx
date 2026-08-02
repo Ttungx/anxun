@@ -223,22 +223,22 @@ const STAGE_COPY: Record<PipelineStage, { label: string; detail: string }> = {
 
 const PAGE_COPY: Record<AppSection, { eyebrow: string; title: string; detail: string }> = {
   theater: {
-    eyebrow: 'Operations Surface',
+    eyebrow: '运营视图',
     title: '协同态势',
     detail: '汇聚边缘节点、中心研判与协同事件，形成实时运行视图。',
   },
   overview: {
-    eyebrow: 'Platform Overview',
+    eyebrow: '平台总览',
     title: '系统总览',
     detail: '查看平台运行状态、边缘节点态势、全网综合研判和最近任务摘要。',
   },
   workspace: {
-    eyebrow: 'Detection Workspace',
+    eyebrow: '检测工作台',
     title: '检测工作台',
     detail: '提交样本、切换演示源、跟踪检测链路，并观察本次任务结果快照。',
   },
   archive: {
-    eyebrow: 'Threat Archive',
+    eyebrow: '威胁归档',
     title: '威胁归档',
     detail: '阅读历史报告、查看威胁证据，并完成案件复核。',
   },

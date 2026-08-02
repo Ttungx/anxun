@@ -30,7 +30,7 @@ export function PageHeader({
 
       <div className={styles.meta}>
         <div className={styles.statusCard} aria-label="页面状态">
-          <span className={styles.statusEyebrow}>Status</span>
+          <span className={styles.statusEyebrow}>状态</span>
           <strong className={styles.statusLabel}>{statusLabel}</strong>
           <span className={styles.statusDetail}>{statusDetail}</span>
         </div>

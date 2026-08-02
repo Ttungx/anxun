@@ -100,7 +100,7 @@ export function WorkspacePage({
         aria-labelledby="workspace-compose-title"
       >
         <div className={styles.sectionHeader}>
-          <span className={styles.eyebrow}>Task Composer</span>
+          <span className={styles.eyebrow}>任务创建</span>
           <h2 id="workspace-compose-title" className={styles.sectionTitle}>
             任务创建区
           </h2>
@@ -264,7 +264,7 @@ export function WorkspacePage({
               aria-labelledby="workspace-stage-title"
             >
               <div className={styles.sectionHeader}>
-                <span className={styles.eyebrow}>Stage Tracking</span>
+                <span className={styles.eyebrow}>阶段链路</span>
                 <h2 id="workspace-stage-title" className={styles.sectionTitle}>
                   阶段链路区
                 </h2>

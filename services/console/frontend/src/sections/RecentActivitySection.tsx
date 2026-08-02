@@ -49,7 +49,7 @@ export function RecentActivitySection({
       aria-labelledby="overview-activity-title"
     >
       <div className={styles.sectionHeader}>
-        <span className={styles.eyebrow}>Recent Activity</span>
+        <span className={styles.eyebrow}>活动动态</span>
         <div className={styles.sectionTitleRow}>
           <h2 id="overview-activity-title" className={styles.sectionTitle}>
             最近活动

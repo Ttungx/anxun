@@ -88,7 +88,7 @@ export function OverviewPage({
       <section className={styles.hero} data-section-block="true">
         <div className={styles.heroTop}>
           <div>
-            <span className={styles.eyebrow}>Platform Summary</span>
+            <span className={styles.eyebrow}>总览</span>
             <h2 className={styles.heroTitle}>平台摘要</h2>
             <p className={styles.heroLead}>
               聚焦平台态势、节点健康与最近活动，减少和全局页头重复的标题信息，把第一屏留给判断全局状态最有用的摘要。

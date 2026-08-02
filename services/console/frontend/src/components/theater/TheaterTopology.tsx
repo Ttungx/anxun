@@ -71,7 +71,7 @@ export function TheaterTopology({ edges, activeTasks }: TheaterTopologyProps) {
   return (
     <section className={styles.panel} aria-labelledby="theater-topology-title">
       <div className={styles.header}>
-        <span>Runtime Topology</span>
+        <span>运行拓扑</span>
         <h2 id="theater-topology-title">中心协同拓扑</h2>
         <p>边缘检测节点、中心研判服务与结构化证据链路的实时状态。</p>
       </div>

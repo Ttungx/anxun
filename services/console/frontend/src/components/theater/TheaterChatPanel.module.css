@@ -1,135 +1,148 @@
 .panel {
   display: grid;
   grid-template-rows: auto minmax(var(--console-chat-min-height), 1fr) auto auto;
-  gap: 12px;
+  gap: var(--space-3);
   min-height: 100%;
-  padding: 16px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  background: #f8faf5;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
 }
 
 .header {
   display: grid;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .header span {
-  color: var(--ink-muted);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .header h2 {
-  color: var(--ink-strong);
-  font-size: 18px;
+  color: var(--text);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
 }
 
 .messages {
   display: grid;
   align-content: start;
-  gap: 9px;
+  gap: var(--space-2);
   overflow: auto;
 }
 
 .message {
   display: grid;
-  gap: 6px;
-  padding: 11px 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 6px;
-  background: var(--surface-panel);
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
 }
 
 .message strong {
-  color: var(--ink-strong);
-  font-size: 12px;
+  color: var(--text);
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
 }
 
 .message p {
-  color: var(--ink-soft);
-  font-size: 13px;
-  line-height: 1.55;
+  color: var(--muted);
+  font-size: var(--text-control);
+  line-height: var(--leading-body);
 }
 
 .message time {
-  color: var(--ink-muted);
-  font-size: 11px;
+  color: var(--faint);
+  font-size: var(--text-caption);
+  font-family: var(--font-code);
 }
 
+/* assistant：去青绿 #366d64 → text 左边线 */
 .assistant {
-  border-left: 3px solid #366d64;
+  border-left: 3px solid var(--text);
 }
 
 .user {
-  border-left: 3px solid #6d6a5f;
-  background: color-mix(in srgb, var(--surface-panel) 88%, #eef1ec);
+  border-left: 3px solid var(--faint);
+  background: var(--raised);
 }
 
 .error {
-  color: #b84f3c;
-  font-size: 13px;
+  color: var(--red);
+  font-size: var(--text-control);
 }
 
 .composer {
   display: grid;
-  gap: 10px;
+  gap: var(--space-2);
 }
 
 .inputLabel {
-  color: var(--ink-muted);
-  font-size: 12px;
-  font-weight: 800;
+  color: var(--muted);
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
 }
 
 .composer textarea {
   min-height: 96px;
   resize: vertical;
-  padding: 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 6px;
-  background: var(--surface-panel);
-  color: var(--ink-strong);
-  line-height: 1.5;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-control);
+  line-height: var(--leading-body);
+}
+
+.composer textarea:focus {
+  outline: none;
+  border-color: var(--faint);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* 发送按钮对齐 .btn-primary */
+.composer button {
+  min-height: var(--control-lg);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: var(--text-control);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-ui);
+}
+
+.composer button:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.composer button:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 @media (max-width: 1600px), (max-height: 900px) {
   .panel {
-    gap: 10px;
-    padding: 12px;
+    gap: var(--space-2);
+    padding: var(--space-3);
   }
 
   .message {
-    padding: 9px 10px;
-  }
-
-  .message p {
-    font-size: 12px;
-    line-height: 1.45;
+    padding: var(--space-1) var(--space-2);
   }
 
   .composer textarea {
     min-height: 72px;
-    padding: 10px;
   }
 
   .composer button {
-    min-height: 36px;
+    min-height: var(--control-md);
   }
-}
-
-.composer button {
-  min-height: 40px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: var(--ink-strong);
-  color: var(--surface-panel);
-  font-weight: 800;
-}
-
-.composer button:disabled {
-  opacity: 0.48;
-  cursor: not-allowed;
 }

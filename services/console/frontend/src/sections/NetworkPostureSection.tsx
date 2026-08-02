@@ -33,7 +33,7 @@ export function NetworkPostureSection({
       aria-labelledby="network-posture-title"
     >
       <div className={styles.sectionHeader}>
-        <span className={styles.eyebrow}>Network Posture</span>
+        <span className={styles.eyebrow}>网络态势</span>
         <div className={styles.sectionTitleRow}>
           <h2 id="network-posture-title" className={styles.sectionTitle}>
             全网态势总览

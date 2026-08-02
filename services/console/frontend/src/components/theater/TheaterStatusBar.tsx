@@ -19,7 +19,7 @@ export function TheaterStatusBar({
         <span className={styles.statusDot} aria-hidden="true" />
         <div>
           <strong className={styles.brandName}>探微协同态势</strong>
-          <span>Edge Evidence Operations</span>
+          <span>边缘证据运营</span>
         </div>
       </div>
 

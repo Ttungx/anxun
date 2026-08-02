@@ -30,7 +30,7 @@ export function NetworkInsightSection({
       aria-labelledby="overview-network-title"
     >
       <div className={styles.sectionHeader}>
-        <span className={styles.eyebrow}>Network Analysis</span>
+        <span className={styles.eyebrow}>网络研判</span>
         <div className={styles.sectionTitleRow}>
           <h2 id="overview-network-title" className={styles.sectionTitle}>
             全网综合研判
