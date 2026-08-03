@@ -4,13 +4,12 @@
 
 ## 系统定位
 
-探微面向校园、园区网络、科研机构、政企等场景，提供低成本、高质量、易维护的异常检测服务。
+探微面向校园、园区网络、科研机构、政企等场景，提供低成本、高质量、易维护的异常检测服务，研究向。
 
 核心价值：
 
 - 降低异常流量排查和复核的人力成本。
 - 在 edge 本地完成可靠检测闭环，在 central 沉淀可关联、可审计的结构化记忆。
-- 用清晰边界、短文档和可执行测试降低长期维护成本。
 
 ## 最短拓扑
 
@@ -23,19 +22,19 @@ central-agent -> edge-agent       structured context retrieval / action dispatch
 central-agent -> external LLM API configured by EXTERNAL_LLM_*
 ```
 
-## 必读路径
+## 项目文档路书
 
-| 任务 | 起点 |
-|------|------|
-| 了解产品定位 | `docs/product/positioning.md` |
-| 了解架构 | `docs/architecture/overview.md` |
-| 改 edge | `docs/architecture/edge.md` |
-| 改 central | `docs/architecture/central.md` |
-| 改数据边界 | `docs/architecture/data-boundary.md` |
-| 改 API/契约 | `docs/contracts/` |
-| 改开发/部署/验证 | `docs/operations/` |
-| 接手 agent 工作 | `docs/harness/agent-operating-model.md` |
-| 维护文档 | `docs/harness/doc-gardening.md` |
+| 任务             | 起点                                      |
+| ---------------- | ----------------------------------------- |
+| 了解产品定位     | `docs/product/positioning.md`           |
+| 了解架构         | `docs/architecture/overview.md`         |
+| 改 edge          | `docs/architecture/edge.md`             |
+| 改 central       | `docs/architecture/central.md`          |
+| 改数据边界       | `docs/architecture/data-boundary.md`    |
+| 改 API/契约      | `docs/contracts/`                       |
+| 改开发/部署/验证 | `docs/operations/`                      |
+| 接手 agent 工作  | `docs/harness/agent-operating-model.md` |
+| 维护文档         | `docs/harness/doc-gardening.md`         |
 
 ## 不可违反的开发约束
 
@@ -69,6 +68,10 @@ bash ./scripts/test.sh
 ```
 
 服务级变更可先跑局部测试，但完成声明不能只靠代码阅读。
+
+## 相关工具
+
+主语 codegraph mcp 的使用
 
 ## 文档维护红线
 

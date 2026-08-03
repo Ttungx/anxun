@@ -1,1 +1,81 @@
-AGENTS.md
+# 探微 (Tanwei) — Agent 入口地图
+
+> 先读这里，再按任务跳到对应真源文档。`AGENTS.md` 是地图和最小工作协议，不是百科。做判断时从第一性原理出发：目标、边界、事实、验证优先于历史文档。
+
+## 系统定位
+
+探微面向校园、园区网络、科研机构、政企等场景，提供低成本、高质量、易维护的异常检测服务，研究向。
+
+核心价值：
+
+- 降低异常流量排查和复核的人力成本。
+- 在 edge 本地完成可靠检测闭环，在 central 沉淀可关联、可审计的结构化记忆。
+
+## 最短拓扑
+
+```text
+operator -> console
+console -> edge-agent -> svm-filter-service / central-edge-model-service
+console -> central-agent
+edge-agent -> central-agent       structured event package / report archive
+central-agent -> edge-agent       structured context retrieval / action dispatch
+central-agent -> external LLM API configured by EXTERNAL_LLM_*
+```
+
+## 项目文档路书
+
+| 任务             | 起点                                      |
+| ---------------- | ----------------------------------------- |
+| 了解产品定位     | `docs/product/positioning.md`           |
+| 了解架构         | `docs/architecture/overview.md`         |
+| 改 edge          | `docs/architecture/edge.md`             |
+| 改 central       | `docs/architecture/central.md`          |
+| 改数据边界       | `docs/architecture/data-boundary.md`    |
+| 改 API/契约      | `docs/contracts/`                       |
+| 改开发/部署/验证 | `docs/operations/`                      |
+| 接手 agent 工作  | `docs/harness/agent-operating-model.md` |
+| 维护文档         | `docs/harness/doc-gardening.md`         |
+
+## 不可违反的开发约束
+
+1. Windows 是默认开发主机；WSL 只作为 Docker Desktop 后端或 bash 兼容层。
+2. 完成前优先运行 `.\scripts\test.ps1`；`bash ./scripts/test.sh` 是兼容入口。
+3. `edge-agent` 必须能在 `central-agent` 不可用时完成本地检测闭环，并把上报状态写入结果元数据。
+4. `central-agent` 不重跑边缘检测；它基于 event、case、memory、correlation 和按需补证做研判。
+5. `edge-agent -> central-agent` 默认禁止传原始 pcap、payload、raw bytes、完整 packet hex 或等价 raw 字段。
+6. `console` 不直接调用 `svm-filter-service` / `central-edge-model-service`；模型服务只通过 `edge-agent` 进入用户工作流。
+7. `edge-agent`、`console backend`、`svm-filter-service app` 运行时不得引入 torch/transformers/tensorflow/pandas 等重依赖。
+8. 修改 API 或跨服务契约时，必须同步测试、前端类型、后端适配和 `docs/contracts/`。
+9. 不回滚不相关改动；遇到工作树已有变化时先判断是否相关。
+
+## 开发流程
+
+- 小 bug：复现 -> 定位根因 -> 最小修改 -> 针对性测试。
+- 新功能：先明确目标、边界、数据契约、失败策略和验证命令。
+- 复杂改动：先列影响范围、服务边界、API 变化、迁移或兼容策略。
+- git 提交信息用中文，必要技术词可保留英文。
+
+## 验证
+
+```powershell
+.\scripts\test.ps1
+```
+
+兼容入口：
+
+```bash
+bash ./scripts/test.sh
+```
+
+服务级变更可先跑局部测试，但完成声明不能只靠代码阅读。
+
+## 相关工具
+
+主语 codegraph mcp 的使用
+
+## 文档维护红线
+
+- `AGENTS.md` 保持短入口，只写定位、路径和硬约束。
+- 细节必须进入 `docs/product`、`docs/architecture`、`docs/contracts`、`docs/operations` 或 `docs/harness`。
+- 旧路径 `docs/design-docs`、`docs/references` 只做兼容索引，不再承载长篇真源。
+- 行为改变必须同步测试；文档约束必须能被测试或代码契约保护。

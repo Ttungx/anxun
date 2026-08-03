@@ -2,6 +2,9 @@
 # Project-specific ignores
 # ============================================================
 
+# miscs
+docs/references/opencodex/
+
 # docs
 .zread
 .superpowers
@@ -19,17 +22,25 @@ archive/demo_story
 # CodeGraph tool data
 .codegraph/
 
+# Understand anything tool
+.understand-anything/
+
+# Temporary directories (all levels)
+**/tmp/
+
 # tracked project design and plan docs
 
-# Claude Code workspace %% codex
+# Coding Agents misc
 .claude/*
 .codex/*
 .serena/
 .worktrees/
 .windsurf/
+.zcode/
 
-# LLM model files (large binary files)
+# model files (large binary files)
 # Training assets consolidated under training/ (model/, TrafficLLM/, adapter/)
+svm_model.pkl
 qwen3.5-0.8b/
 *.gguf
 *.bin
@@ -133,6 +144,7 @@ pnpm-debug.log*
 
 .idea/
 .vscode/
+.trae/
 
 # ============================================================
 # OS generated files
