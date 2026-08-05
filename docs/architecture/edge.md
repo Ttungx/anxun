@@ -23,5 +23,11 @@ sense -> filter -> analyze -> fuse -> report -> act
 
 - 本地检测不依赖 central 成功。
 - 上报失败写入 `meta.central_reporting`，不阻断结果返回。
+- reporting failure 不改变 Edge 本地 terminal state；失败状态和 error code 保留在结果元数据。
 - 证据缓存是短期补证机制，不是长期归档。
 - edge 运行时保持轻量，不引入 torch/transformers/tensorflow/pandas。
+
+## Assessment provenance
+
+Event package 会保留 model raw label、guardrail/final label、parse status、final
+reason 和 behavior refinement 字段。解析失败可 fail-closed，但不能被解释为已证明恶意。

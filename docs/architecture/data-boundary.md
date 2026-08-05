@@ -31,3 +31,10 @@ central 只能通过 allowlist 请求结构化补证：
 - `correlated_flows`
 
 禁止回拉 raw packet window。
+
+## Central-to-external-LLM
+
+External LLM 只接收结构化消息。请求顶层 allowlist 为：
+`model`、`temperature`、`messages`、`tools`、`response_format`；消息角色和字段
+也有 allowlist。默认单消息上限为 16 KiB，总 payload 上限为 64 KiB，超限返回
+`EXTERNAL_LLM_EGRESS_REJECTED`，不会发出网络请求。

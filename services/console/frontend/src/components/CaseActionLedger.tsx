@@ -23,7 +23,7 @@ export function CaseActionLedger({ actions }: CaseActionLedgerProps) {
               </div>
               <p>{summarizePayload(action.payload)}</p>
               <p>{`派发: ${formatOptionalTimestamp(action.dispatched_at)}`}</p>
-              <p>{`确认: ${formatOptionalTimestamp(action.acknowledged_at)}`}</p>
+              <p>{`确认: ${formatOptionalTimestamp(action.ack_at)}`}</p>
               <p>{`生效: ${formatOptionalTimestamp(action.applied_at)}`}</p>
             </li>
           ))}

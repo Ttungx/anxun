@@ -16,7 +16,7 @@ describe('CaseActionLedger', () => {
             status: 'applied',
             payload: { entity: '10.0.0.5', action_type: 'track_entity' },
             dispatched_at: '2026-05-05T10:01:00Z',
-            acknowledged_at: '2026-05-05T10:02:00Z',
+            ack_at: '2026-05-05T10:02:00Z',
             applied_at: '2026-05-05T10:03:00Z',
             runtime: 'legacy',
           },

@@ -45,6 +45,9 @@ POST /api/v1/actions 由 review / investigation loop 按需触发，当前动作
 - `POST /api/v1/network/analyze`
 - `GET /api/v1/cases`
 - `GET /api/v1/cases/{case_id}`
+- `GET /api/v1/cases/{case_id}/timeline`
+- `GET /api/v1/cases/{case_id}/actions`
+- `POST /api/v1/cases/{case_id}/actions/{action_id}/ack`
 - `POST /api/v1/cases/{case_id}/review`
 - `GET /api/v1/corrections`
 - `GET /api/v1/observability/summary`
@@ -55,3 +58,7 @@ POST /api/v1/actions 由 review / investigation loop 按需触发，当前动作
 
 - event package：`docs/contracts/event-package.md`
 - case collaboration：`docs/contracts/case-collaboration.md`
+
+`/api/v1/chat` 在 External LLM 未配置时返回
+`503 EXTERNAL_LLM_NOT_CONFIGURED`，不伪造正常研判结论。External LLM 出境只发送
+显式 allowlist 字段，并受消息和总 payload 大小限制。

@@ -52,7 +52,7 @@ const caseDetail: CaseDetail = {
       status: 'applied',
       payload: { action_type: 'track_entity' },
       dispatched_at: '2026-05-05T10:02:00Z',
-      acknowledged_at: '2026-05-05T10:03:00Z',
+      ack_at: '2026-05-05T10:03:00Z',
       applied_at: '2026-05-05T10:04:00Z',
       runtime: 'langgraph',
     },

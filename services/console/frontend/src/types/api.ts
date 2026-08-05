@@ -270,7 +270,7 @@ export interface CaseActionRecord {
   payload: Record<string, unknown>
   response?: Record<string, unknown> | null
   dispatched_at?: string | null
-  acknowledged_at?: string | null
+  ack_at?: string | null
   applied_at?: string | null
   runtime?: string | null
 }

@@ -1,4 +1,6 @@
-from app.llm_client import ExternalLLMClient
+import json
+
+from app.llm_client import ExternalLLMClient, validate_llm_egress_payload
 
 
 def test_parse_content_accepts_fenced_json_object():
@@ -189,6 +191,107 @@ class TestExternalLLMChatWithTools(unittest.TestCase):
             with self.assertRaises(HTTPException) as ctx:
                 asyncio.run(client.chat(messages=[], tools=[]))
         self.assertEqual(ctx.exception.status_code, 503)
+
+    def test_egress_accepts_structured_json_message_content(self):
+        validate_llm_egress_payload(
+            {
+                "model": "synthetic-model",
+                "temperature": 0.1,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": json.dumps(
+                            {"summary": {"label": "Suspicious"}}
+                        ),
+                    }
+                ],
+            }
+        )
+
+    def test_egress_rejects_unknown_top_level_field(self):
+        with self.assertRaises(ValueError):
+            validate_llm_egress_payload(
+                {
+                    "model": "synthetic-model",
+                    "messages": [{"role": "user", "content": "status"}],
+                    "debug": "must not leave central",
+                }
+            )
+
+    def test_egress_rejects_unknown_message_field(self):
+        with self.assertRaises(ValueError):
+            validate_llm_egress_payload(
+                {
+                    "model": "synthetic-model",
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": "status",
+                            "private_context": "must not leave central",
+                        }
+                    ],
+                }
+            )
+
+    def test_egress_rejects_nested_raw_field(self):
+        with self.assertRaises(ValueError):
+            validate_llm_egress_payload(
+                {
+                    "model": "synthetic-model",
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": json.dumps(
+                                {"evidence": {"packet_hex": "synthetic-marker-only"}}
+                            ),
+                        }
+                    ],
+                }
+            )
+
+    def test_egress_rejects_message_and_total_size_limits(self):
+        oversized_message = {
+            "model": "synthetic-model",
+            "messages": [{"role": "user", "content": "x" * 17}],
+        }
+        with self.assertRaises(ValueError):
+            validate_llm_egress_payload(
+                oversized_message,
+                max_egress_bytes=4096,
+                max_message_bytes=16,
+            )
+
+        oversized_payload = {
+            "model": "synthetic-model",
+            "messages": [{"role": "user", "content": "x" * 40}],
+        }
+        with self.assertRaises(ValueError):
+            validate_llm_egress_payload(
+                oversized_payload,
+                max_egress_bytes=32,
+                max_message_bytes=1024,
+            )
+
+    def test_post_maps_egress_rejection_to_413_before_network(self):
+        from fastapi import HTTPException
+
+        client = self._client()
+        with self.assertRaises(HTTPException) as ctx:
+            asyncio.run(
+                client._post(
+                    "https://api.example.com/v1/chat/completions",
+                    {
+                        "model": "synthetic-model",
+                        "messages": [{"role": "user", "content": "status"}],
+                        "debug": "not allowed",
+                    },
+                )
+            )
+        self.assertEqual(ctx.exception.status_code, 413)
+        self.assertEqual(
+            ctx.exception.detail["error_code"],
+            "EXTERNAL_LLM_EGRESS_REJECTED",
+        )
 
 
 if __name__ == "__main__":

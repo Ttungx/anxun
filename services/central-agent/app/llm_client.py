@@ -8,6 +8,18 @@ from typing import Any
 import httpx
 from fastapi import HTTPException
 
+from .security import validate_egress_structured_intel
+
+
+DEFAULT_MAX_EGRESS_BYTES = 64 * 1024
+DEFAULT_MAX_MESSAGE_BYTES = 16 * 1024
+ALLOWED_EGRESS_FIELDS = frozenset(
+    {"model", "temperature", "messages", "tools", "response_format"}
+)
+ALLOWED_MESSAGE_FIELDS = frozenset(
+    {"role", "content", "name", "tool_calls", "tool_call_id"}
+)
+ALLOWED_MESSAGE_ROLES = frozenset({"system", "user", "assistant", "tool"})
 
 @dataclass
 class ToolCallFunction:
@@ -34,11 +46,32 @@ class ChatResult:
 
 
 class ExternalLLMClient:
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        max_egress_bytes: int | None = None,
+        max_message_bytes: int | None = None,
+    ) -> None:
         self.base_url = os.getenv("EXTERNAL_LLM_BASE_URL", "").strip()
         self.api_key = os.getenv("EXTERNAL_LLM_API_KEY", "").strip()
         self.model = os.getenv("EXTERNAL_LLM_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
         self.timeout_seconds = float(os.getenv("EXTERNAL_LLM_TIMEOUT_SECONDS", "45"))
+        self.max_egress_bytes = max(
+            int(
+                max_egress_bytes
+                if max_egress_bytes is not None
+                else os.getenv("EXTERNAL_LLM_MAX_EGRESS_BYTES", DEFAULT_MAX_EGRESS_BYTES)
+            ),
+            1,
+        )
+        self.max_message_bytes = max(
+            int(
+                max_message_bytes
+                if max_message_bytes is not None
+                else os.getenv("EXTERNAL_LLM_MAX_MESSAGE_BYTES", DEFAULT_MAX_MESSAGE_BYTES)
+            ),
+            1,
+        )
 
     @property
     def configured(self) -> bool:
@@ -168,6 +201,21 @@ class ExternalLLMClient:
         Centralizes the HTTP + error-mapping so both `analyze` and `chat` share
         one path. Raises HTTPException(503) on transport / HTTP-status errors.
         """
+        try:
+            validate_llm_egress_payload(
+                payload,
+                max_egress_bytes=self.max_egress_bytes,
+                max_message_bytes=self.max_message_bytes,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=413,
+                detail={
+                    "error_code": "EXTERNAL_LLM_EGRESS_REJECTED",
+                    "message": str(exc),
+                },
+            ) from exc
+
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
@@ -259,3 +307,68 @@ class ExternalLLMClient:
         if len(lines) >= 3 and lines[0].strip().lower() in {"```", "```json"} and lines[-1].strip() == "```":
             return "\n".join(lines[1:-1]).strip()
         return stripped
+
+
+def validate_llm_egress_payload(
+    payload: dict[str, Any],
+    *,
+    max_egress_bytes: int = DEFAULT_MAX_EGRESS_BYTES,
+    max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES,
+) -> None:
+    """Enforce the explicit, structured external-LLM egress contract."""
+    if not isinstance(payload, dict):
+        raise ValueError("External LLM request must be a JSON object.")
+
+    unknown = set(payload) - ALLOWED_EGRESS_FIELDS
+    if unknown:
+        raise ValueError(f"Unsupported external LLM egress fields: {sorted(unknown)}")
+
+    messages = payload.get("messages")
+    if not isinstance(messages, list) or not messages:
+        raise ValueError("External LLM egress requires a non-empty messages list.")
+
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(encoded) > max_egress_bytes:
+        raise ValueError(
+            f"External LLM egress exceeds {max_egress_bytes} bytes: {len(encoded)}."
+        )
+
+    for index, message in enumerate(messages):
+        if not isinstance(message, dict):
+            raise ValueError(f"messages[{index}] must be an object.")
+        unknown_message_fields = set(message) - ALLOWED_MESSAGE_FIELDS
+        if unknown_message_fields:
+            raise ValueError(
+                f"Unsupported messages[{index}] fields: {sorted(unknown_message_fields)}"
+            )
+
+        role = message.get("role")
+        if role not in ALLOWED_MESSAGE_ROLES:
+            raise ValueError(f"messages[{index}].role is not allowed.")
+
+        content = message.get("content")
+        if content is not None and not isinstance(content, str):
+            raise ValueError(f"messages[{index}].content must be a string or null.")
+        if isinstance(content, str):
+            content_bytes = len(content.encode("utf-8"))
+            if content_bytes > max_message_bytes:
+                raise ValueError(
+                    f"messages[{index}].content exceeds {max_message_bytes} bytes: {content_bytes}."
+                )
+            try:
+                parsed_content = json.loads(content)
+            except json.JSONDecodeError:
+                parsed_content = None
+            if parsed_content is not None:
+                validate_egress_structured_intel(
+                    parsed_content,
+                    path=f"messages[{index}].content",
+                )
+
+        tool_calls = message.get("tool_calls")
+        if tool_calls is not None and not isinstance(tool_calls, list):
+            raise ValueError(f"messages[{index}].tool_calls must be a list.")
+
+        tool_call_id = message.get("tool_call_id")
+        if tool_call_id is not None and not isinstance(tool_call_id, str):
+            raise ValueError(f"messages[{index}].tool_call_id must be a string.")

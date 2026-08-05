@@ -19,6 +19,7 @@
 
 - **低成本**：edge 热路径轻量化，central 只消费结构化情报，减少人工复核和重复分析。
 - **高质量**：结论带证据、case、timeline、correlation 和 correction，能被复核和改进。
+- 当前可重复验证的是结构化 event → case/timeline/action/correction 机械闭环；这不等于模型效果或真实环境有效性。
 - **易维护**：服务边界清晰，Windows-first 开发，文档短，约束由测试保护。
 
 ## 非目标

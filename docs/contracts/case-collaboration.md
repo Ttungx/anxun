@@ -17,6 +17,24 @@
 }
 ```
 
+## Action wire contract
+
+当前 Central 可派发动作集合为 `increase_observation`、`track_entity`，且必须是
+Edge `SUPPORTED_ACTION_TYPES` 的子集。动作记录使用后端真实字段：
+
+```json
+{
+  "action_type": "increase_observation",
+  "status": "sent|ack|applied",
+  "dispatched_at": "2026-07-01T10:01:00Z",
+  "ack_at": "2026-07-01T10:01:02Z",
+  "applied_at": null
+}
+```
+
+`acknowledged_at` 不是当前 wire field。确认或生效会追加
+`action_acknowledged` 或 `observation_adjusted` timeline entry。
+
 ## Correlation Summary
 
 ```json

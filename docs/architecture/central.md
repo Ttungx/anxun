@@ -23,6 +23,10 @@ ingest -> assign -> remember -> correlate -> investigate -> adjudicate -> advise
 | `advise` | 面向 console chat 的只读态势问答 |
 | `resolve` | 写入最终标签、置信度、理由和 correction |
 
+Event ingest 使用递归 raw-field guard 和 `EventPackageIn` 结构校验；重复
+`event_id` 返回冲突且不重复写入。Case 查询提供 detail、timeline、action ledger
+和 correction 记录。
+
 ## 记忆策略
 
 central 不依赖单次长 prompt 记忆历史。跨调用连续性来自数据库：
@@ -34,6 +38,10 @@ central 不依赖单次长 prompt 记忆历史。跨调用连续性来自数据�
 - report archive
 
 LLM 上下文由 retrieval/correlation/case view bundle 组装。长上下文模型可以容纳更完整的 bundle，但结构化 memory 才是系统真源。
+
+External LLM 未配置时显式返回 unavailable/degraded；已配置时只允许
+`model`、`temperature`、`messages`、`tools`、`response_format` 出境，单消息默认
+上限 16 KiB，总 payload 默认上限 64 KiB。
 
 ## 审计事件
 

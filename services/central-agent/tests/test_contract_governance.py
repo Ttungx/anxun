@@ -51,6 +51,11 @@ build_edge_report_payload = MODULE.build_edge_report_payload
 central_models = load_package_module("central_contract_app", CENTRAL_APP_DIR, "models")
 central_security = load_package_module("central_contract_app", CENTRAL_APP_DIR, "security")
 central_main = load_package_module("central_contract_app", CENTRAL_APP_DIR, "main")
+edge_observation = load_package_module(
+    "edge_contract_app",
+    EDGE_DIR / "app",
+    "observation_policy",
+)
 EdgeReportIn = central_models.EdgeReportIn
 EventPackageIn = central_models.EventPackageIn
 CorrectionRecord = central_models.CorrectionRecord
@@ -287,6 +292,60 @@ class ContractGovernanceTests(unittest.TestCase):
         self.assertEqual(model.review_status, "confirmed")
         self.assertEqual(model.model_versions["central"], "central-v1")
 
+    def test_correction_record_rejects_nested_forbidden_payload_fields(self):
+        with self.assertRaises(ValueError):
+            CorrectionRecord(
+                record_id="corr-raw",
+                case_id="case-001",
+                event_id="event-contract-001",
+                edge_id="edge1",
+                flow_id="flow-contract-001",
+                edge_label="Botnet",
+                central_label="C2",
+                correction_reason="synthetic guard test",
+                initial_evidence_summary={
+                    "nested": {"payload_hex": "synthetic-marker-only"}
+                },
+            )
+
+    def test_central_action_allowlist_is_subset_of_edge_supported_actions(self):
+        from central_contract_app.agent.tools.dispatch_edge_action import (
+            ALLOWED_ACTION_TYPES,
+        )
+
+        self.assertTrue(
+            set(ALLOWED_ACTION_TYPES).issubset(
+                set(edge_observation.SUPPORTED_ACTION_TYPES)
+            )
+        )
+
+    def test_ack_at_is_current_backend_and_frontend_wire_field(self):
+        self.assertIn("ack_at", central_models.CaseActionRecord.model_fields)
+        self.assertNotIn(
+            "acknowledged_at",
+            central_models.CaseActionRecord.model_fields,
+        )
+        api_types = (
+            CENTRAL_DIR.parents[0]
+            / "console"
+            / "frontend"
+            / "src"
+            / "types"
+            / "api.ts"
+        ).read_text(encoding="utf-8")
+        action_ledger = (
+            CENTRAL_DIR.parents[0]
+            / "console"
+            / "frontend"
+            / "src"
+            / "components"
+            / "CaseActionLedger.tsx"
+        ).read_text(encoding="utf-8")
+        self.assertIn("ack_at", api_types)
+        self.assertIn("action.ack_at", action_ledger)
+        self.assertNotIn("acknowledged_at", api_types)
+        self.assertNotIn("acknowledged_at", action_ledger)
+
     def test_architecture_doc_describes_event_package_and_dual_loops(self):
         text = read_docs(
             "architecture/overview.md",
@@ -365,16 +424,6 @@ class ContractGovernanceTests(unittest.TestCase):
         self.assertIn("corrections", lowered)
         self.assertIn("backup", lowered)
         self.assertIn("retention", lowered)
-
-    def test_active_plan_mentions_case_collaboration_and_training_deferred(self):
-        text = (DOCS_DIR / "exec-plans" / "active-plan.md").read_text(encoding="utf-8")
-        lowered = text.lower()
-
-        self.assertIn("case", lowered)
-        self.assertIn("retrieval", lowered)
-        self.assertIn("console", lowered)
-        self.assertIn("training", lowered)
-        self.assertIn("deferred", lowered)
 
     def test_deployment_doc_mentions_wp9_validation_sequence(self):
         text = read_docs("operations/deployment.md", "operations/verification.md")

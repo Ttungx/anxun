@@ -258,10 +258,26 @@ def build_event_package(
             },
             "edge_assessment": {
                 "edge_label": edge_label,
+                "final_label": _normalize_label(
+                    classification.get("final_label"),
+                    fallback=edge_label,
+                ),
+                "llm_raw_label": _normalize_label(
+                    classification.get("llm_raw_label"),
+                    fallback=edge_label,
+                ),
                 "edge_confidence": edge_confidence,
                 "svm_score": _as_float(threat.get("svm_score")),
                 "llm_label": llm_label,
                 "llm_confidence": _as_float(classification.get("llm_confidence")),
+                "parse_status": _normalize_label(
+                    classification.get("parse_status"),
+                    fallback="unknown",
+                ),
+                "final_reason": _as_non_empty_str(classification.get("final_reason")),
+                "guardrail_candidate": classification.get("guardrail_candidate") is True,
+                "guardrail_adjusted": classification.get("guardrail_adjusted") is True,
+                "evidence_signals": list(classification.get("evidence_signals") or []),
                 "rule_hits": list(threat.get("rule_hits") or []),
                 "feature_summary": _as_mapping(threat.get("feature_summary")),
                 "model_versions": {
