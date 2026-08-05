@@ -36,6 +36,10 @@ if [ -z "${PYTHON_BIN}" ]; then
   PYTHON_BIN="$(command -v python3 || command -v python || true)"
 fi
 
+echo "==> MS-00 System Scenario v0"
+"${PYTHON_BIN}" "${ROOT_DIR}/tests/system_scenarios/test_ms00_baseline.py" \
+  --output "${ROOT_DIR}/docs/exec-plans/validation/ms00-ss0-report.json"
+
 # Each service vendors its own `app` package and assumes pytest is run from
 # the service root, so we cd into them sequentially. Root-level contract tests
 # stay at ${ROOT_DIR}/tests.
@@ -43,6 +47,7 @@ PY_TEST_TARGETS=(
   ""                                # ROOT_DIR/tests
   "services/central-agent"
   "services/edge-agent"
+  "services/svm-filter-service"
   "services/console/backend"
   "services/central-edge-model-service"
 )

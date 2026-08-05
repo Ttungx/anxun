@@ -1,0 +1,260 @@
+{
+  "schema_version": "ms00-system-scenario/v1",
+  "milestone": "MS-00",
+  "scenario": "SS0-A/SS0-B",
+  "status": "passed",
+  "revision": "5427392b6083497165140fcd9a1e80ce2a2da97e",
+  "worktree": "dirty",
+  "command": "E:\\software\\AAATools\\MyRepos\\dev\\anxun\\.venv\\Scripts\\python.exe tests\\system_scenarios\\test_ms00_baseline.py --output docs\\exec-plans\\validation\\ms00-ss0-report.json",
+  "duration_ms": 429.016,
+  "steps": [
+    {
+      "id": "ss0-a-build-event-package",
+      "status": "passed",
+      "elapsed_ms": 0.056,
+      "evidence_level": "Mechanics-Only",
+      "result": {
+        "edge_id": "edge-ms00",
+        "event_id": "event-ms00-001",
+        "flow_id": "flow-ms00-001",
+        "session_id": "session-ms00-001",
+        "source": "edge-agent",
+        "reported_at": "2026-08-05T08:00:00+00:00",
+        "event": {
+          "identity": {
+            "event_id": "event-ms00-001",
+            "edge_id": "edge-ms00",
+            "flow_id": "flow-ms00-001",
+            "session_id": "session-ms00-001"
+          },
+          "flow_summary": {
+            "src_ip": "10.0.0.5",
+            "dst_ip": "8.8.8.8",
+            "src_port": 50123,
+            "dst_port": 443,
+            "protocol": "TCP",
+            "packet_count": 8,
+            "byte_count": 4120
+          },
+          "edge_assessment": {
+            "edge_label": "Unknown",
+            "final_label": "Suspicious",
+            "llm_raw_label": "malformed-output",
+            "edge_confidence": 0.61,
+            "svm_score": null,
+            "llm_label": "C2 Beaconing",
+            "llm_confidence": null,
+            "parse_status": "failed",
+            "final_reason": "LLM parse failure; fail-closed guardrail selected Suspicious.",
+            "guardrail_candidate": true,
+            "guardrail_adjusted": true,
+            "evidence_signals": [
+              "parse_failure",
+              "periodic_destination"
+            ],
+            "rule_hits": [],
+            "feature_summary": {},
+            "model_versions": {
+              "edge_agent": "ms00-synthetic-edge",
+              "llm_model": "synthetic-ms00"
+            }
+          },
+          "lightweight_evidence": {
+            "key_tokens": [
+              "dns"
+            ],
+            "protocol_anomalies": [
+              "periodic_callback"
+            ],
+            "behavior_summary": "synthetic periodic callback",
+            "sanitized_snippets": [],
+            "statistical_features": {
+              "packet_count": 8,
+              "byte_count": 4120
+            }
+          },
+          "local_context": {
+            "similar_event_count": 1,
+            "source_burst_score": null,
+            "unique_source_port_count": null,
+            "is_behaviorally_periodic": null,
+            "interval_median_seconds": null,
+            "refined_label": "Unknown",
+            "refined_confidence": null,
+            "classification_reason": null,
+            "destination_burst_score": null,
+            "is_first_seen": true,
+            "impacted_host_count": 1,
+            "recent_neighbor_events": []
+          },
+          "retrieval_handle": {
+            "evidence_id": "evidence-ms00-001",
+            "cache_ttl_seconds": 900,
+            "available_levels": [
+              "summary_plus",
+              "evidence_plus",
+              "correlated_flows"
+            ],
+            "supports_correlated_flows": true,
+            "supports_followup_tracking": true
+          }
+        }
+      }
+    },
+    {
+      "id": "ss0-b-parse-failure-provenance",
+      "status": "passed",
+      "elapsed_ms": 0.007,
+      "evidence_level": "Contract",
+      "result": {
+        "parse_status": "failed",
+        "llm_raw_label": "malformed-output",
+        "final_label": "Suspicious",
+        "guardrail_candidate": true,
+        "guardrail_adjusted": true
+      }
+    },
+    {
+      "id": "ss0-b-retrieval-allowlist",
+      "status": "passed",
+      "elapsed_ms": 0.002,
+      "evidence_level": "Contract",
+      "result": {
+        "available_levels": [
+          "summary_plus",
+          "evidence_plus",
+          "correlated_flows"
+        ]
+      }
+    },
+    {
+      "id": "ss0-a-event-package-validation",
+      "status": "passed",
+      "elapsed_ms": 0.148,
+      "evidence_level": "Contract",
+      "result": null
+    },
+    {
+      "id": "ss0-a-central-ingest-and-case-assignment",
+      "status": "passed",
+      "elapsed_ms": 24.685,
+      "evidence_level": "Mechanics-Only",
+      "result": null
+    },
+    {
+      "id": "ss0-a-case-query-and-timeline",
+      "status": "passed",
+      "elapsed_ms": 5.886,
+      "evidence_level": "Mechanics-Only",
+      "result": {
+        "case_id": "d580217e-f34a-431a-84c4-810479320718",
+        "case_count": 1,
+        "event_count": 1,
+        "timeline_types": [
+          "event_ingested",
+          "assignment_decision"
+        ]
+      }
+    },
+    {
+      "id": "ss0-b-nested-forbidden-key",
+      "status": "passed",
+      "elapsed_ms": 0.15,
+      "evidence_level": "Contract",
+      "result": {
+        "rejected": true,
+        "field": "nested.payload_hex"
+      }
+    },
+    {
+      "id": "ss0-a-action-persistence-and-ack-at",
+      "status": "passed",
+      "elapsed_ms": 49.614,
+      "evidence_level": "Mechanics-Only",
+      "result": {
+        "decision": "request_more_context",
+        "action_type": "increase_observation",
+        "action_status": "ack",
+        "ack_at_present": true,
+        "timeline_types": [
+          "event_ingested",
+          "assignment_decision",
+          "context_requested",
+          "edge_action_dispatched",
+          "action_acknowledged"
+        ]
+      }
+    },
+    {
+      "id": "ss0-b-duplicate-event-conflict-no-repeat-write",
+      "status": "passed",
+      "elapsed_ms": 6.735,
+      "evidence_level": "Mechanics-Only",
+      "result": {
+        "status_code": 409,
+        "error_code": "EVENT_ID_CONFLICT",
+        "event_count_after_conflict": 1
+      }
+    },
+    {
+      "id": "ss0-b-external-llm-unavailable",
+      "status": "passed",
+      "elapsed_ms": 0.012,
+      "evidence_level": "Contract",
+      "result": {
+        "status_code": 503,
+        "error_code": "EXTERNAL_LLM_NOT_CONFIGURED"
+      }
+    },
+    {
+      "id": "ss0-b-llm-egress-fields-and-size",
+      "status": "passed",
+      "elapsed_ms": 0.087,
+      "evidence_level": "Contract",
+      "result": {
+        "allowed_fields": [
+          "messages",
+          "model",
+          "response_format",
+          "temperature",
+          "tools"
+        ],
+        "max_egress_bytes": 65536,
+        "max_message_bytes": 16384
+      }
+    },
+    {
+      "id": "ss0-b-edge-terminal-state-on-reporting-failure",
+      "status": "passed",
+      "elapsed_ms": 39.159,
+      "evidence_level": "Mechanics-Only",
+      "result": {
+        "terminal_state": "completed",
+        "reporting_status": "failed",
+        "error_code": "CENTRAL_EVENT_UPLOAD_FAILED",
+        "report_calls": 1,
+        "event_calls": 1
+      }
+    }
+  ],
+  "failure_injection": [
+    "nested synthetic payload_hex in EventPackageIn",
+    "duplicate event_id submitted twice",
+    "injected central reporting failure in edge pipeline",
+    "External LLM base URL and API key cleared",
+    "malformed synthetic LLM label with fail-closed Suspicious label",
+    "unknown and oversized External LLM egress fields"
+  ],
+  "evidence_level": "Mechanics-Only",
+  "known_limits": [
+    "Synthetic result only; no detection-quality or generalization claim.",
+    "No GPU, Docker, vLLM, real pcap, model weight, or external LLM used.",
+    "Edge outage uses injected reporter failure; network transport is not exercised.",
+    "External LLM egress guard is field/key/size based; content-level DLP remains debt."
+  ],
+  "evidence_debt": [
+    "ED-00-05: no real external LLM baseline/evaluation report.",
+    "ED-00-06: content-level payload DLP is not implemented.",
+    "Historical model results without immutable hash/split/report remain unverified-history."
+  ]
+}

@@ -99,10 +99,18 @@ function Invoke-PytestTarget {
 $script:Python = Resolve-ProjectPython
 Write-Host "Using Python: $($script:Python.Executable) $($script:Python.Args -join ' ')"
 
+Write-Host "==> MS-00 System Scenario v0"
+Invoke-Python -Arguments @(
+    "tests\system_scenarios\test_ms00_baseline.py",
+    "--output",
+    "docs\exec-plans\validation\ms00-ss0-report.json"
+)
+
 $pytestTargets = @(
     $RootDir,
     (Join-Path $RootDir "services\central-agent"),
     (Join-Path $RootDir "services\edge-agent"),
+    (Join-Path $RootDir "services\svm-filter-service"),
     (Join-Path $RootDir "services\console\backend"),
     (Join-Path $RootDir "services\central-edge-model-service")
 )

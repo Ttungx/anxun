@@ -1,7 +1,9 @@
 ---
 name: tech-debt
 description: 探微技术债务与漂移记录
-type: project
+type: debt
+status: active
+updated_at: 2026-08-05
 ---
 
 # 技术债务追踪
@@ -13,6 +15,7 @@ type: project
 | TD-016 | Windows-first 入口仍有 bash-only 辅助脚本 | 开发体验割裂，后续 agent 可能误用 WSL 假设 | 逐步补齐 PowerShell 等价脚本；保留 bash 兼容入口 |
 | TD-017 | Central memory/correlation 缺少系统化效果样本集 | attach/merge/new assignment 的误合并或漏合并难量化 | 建立多流、多 edge、多时间窗口样本集并纳入 central-agent 测试 |
 | TD-018 | 文档中历史比赛材料可能包含旧 KPI | 后续写作或 agent 接手时误把展示指标当工程红线 | 比赛材料保留为历史/对外材料，工程约束只从核心文档读取 |
+| TD-020 | Compose adapter 默认值与容器契约测试冲突 | Windows 全量入口在根测试提前失败，后续服务无法自动执行 | 在模型部署 Milestone 决定 adapter 默认策略后，同步 compose、测试和部署文档 |
 
 ## 已解决债务
 

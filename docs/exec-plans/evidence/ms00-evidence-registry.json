@@ -1,0 +1,179 @@
+{
+  "schema_version": "ms00-evidence-registry/v1",
+  "milestone": "MS-00",
+  "generated_at": "2026-08-05",
+  "revision": "acdcc8f4bd2c880604c0fd273183956c0a8fdda1",
+  "worktree_state": "dirty-preexisting",
+  "private_assets_included": false,
+  "artifacts": {
+    "dataset_plan": {
+      "path": "training/train/edge_trafficllm_vllm/configs/dataset_plan.json",
+      "sha256": "9dad177eef2a6330bc5a647c65bd91254e815b5cb991386ea3c3aff0bab77276",
+      "status": "current-config"
+    },
+    "modelscope_full_config": {
+      "path": "training/train/edge_trafficllm_vllm/configs/modelscope_full.json",
+      "sha256": "a2b8e0fc6bb1a5e3bf3412313ab519e665d8c1b4ae3924925ba6e20a0c78efb8",
+      "status": "current-config"
+    },
+    "processed_manifest": {
+      "path": "training/tanwei-adapter-tran-log/processed_data/manifest.json",
+      "sha256": "4533f68263c2adb9646a00707d12c0f4c75641936acfdb1554a2a2a849e9f7e9",
+      "status": "ignored-local-history",
+      "evidence_status": "unverified-history"
+    },
+    "processed_train_snapshot": {
+      "path": "training/tanwei-adapter-tran-log/processed_data/train.jsonl",
+      "sha256": "334a21fef57a363a39158b748f147fc9d3d6ddf713011979f295cd97f836e6ab",
+      "bytes": 1088469603,
+      "status": "ignored-local-data",
+      "evidence_status": "unverified-history"
+    },
+    "processed_eval_snapshot": {
+      "path": "training/tanwei-adapter-tran-log/processed_data/eval.jsonl",
+      "sha256": "b4d8af8e3b741009782d71694da15a3aa72631e9cfeb7366433f2cb29abfbe36",
+      "bytes": 63013370,
+      "status": "ignored-local-data",
+      "evidence_status": "unverified-history"
+    },
+    "svm_model": {
+      "path": "svm_model.pkl",
+      "sha256": null,
+      "status": "missing-and-ignored",
+      "evidence_status": "unverified-history"
+    }
+  },
+  "dataset_mapping": {
+    "current_plan": {
+      "ustc-tfc-2016": {
+        "Virut": "Malware",
+        "Neris": "Malware"
+      },
+      "iscx-botnet-2014": {
+        "Virut": "C2",
+        "Neris": "C2"
+      },
+      "dohbrw-2020": {
+        "malicious": "C2"
+      },
+      "dapt-2020": {
+        "APT": "C2"
+      }
+    },
+    "label_conflicts": [
+      {
+        "family": "Virut",
+        "labels": {
+          "ustc-tfc-2016": "Malware",
+          "iscx-botnet-2014": "C2"
+        },
+        "status": "unresolved"
+      },
+      {
+        "family": "Neris",
+        "labels": {
+          "ustc-tfc-2016": "Malware",
+          "iscx-botnet-2014": "C2"
+        },
+        "status": "unresolved"
+      }
+    ],
+    "split_unit": {
+      "trafficllm_train_test": "unknown",
+      "svm": "row-level-random-split",
+      "capture_or_session_isolation": "unknown"
+    },
+    "overlap_register": {
+      "demo_vs_training_family": "overlap-present",
+      "capture_identity": "unknown",
+      "independent_source": "not-established"
+    }
+  },
+  "manifest_drift": {
+    "full_manifest": {
+      "train_count": 257585,
+      "eval_count": 20838,
+      "train_labels": {
+        "C2": 23750,
+        "Exploit": 11954,
+        "Malware": 32775,
+        "Normal": 141606,
+        "Suspicious": 47500
+      },
+      "eval_labels": {
+        "C2": 1250,
+        "Exploit": 4010,
+        "Malware": 1723,
+        "Normal": 11355,
+        "Suspicious": 2500
+      }
+    },
+    "current_plan_is_preserved": true,
+    "differences": [
+      "manifest contains Suspicious counts not explained by current dataset_plan label mappings",
+      "current plan includes dapt-2020 while manifest has no dataset-level provenance",
+      "DoHBrw malicious maps to C2 in current plan but cannot explain full manifest counts",
+      "full manifest cannot be regenerated from current plan without missing source/split evidence"
+    ],
+    "status": "unresolved-drift"
+  },
+  "demo_samples": [
+    {
+      "path": "data/test_traffic/demo_show/Gmail.pcap",
+      "sha256": "8f995b1bde050085e3a25bccfedf1c6d75c91234f52616356a80987b6bf3f85a",
+      "training_family_overlap": true,
+      "evidence_level": "Mechanics-Only",
+      "limit": "must not support cross-family generalization or real-environment effectiveness"
+    },
+    {
+      "path": "data/test_traffic/demo_show/Miuref_0.05.pcap",
+      "sha256": "6e1e00ca796bff5deed23b2433fae2694adc717df2ee7c863ea30e800ab075b",
+      "training_family_overlap": true,
+      "evidence_level": "Mechanics-Only",
+      "limit": "must not support cross-family generalization or real-environment effectiveness"
+    },
+    {
+      "path": "data/test_traffic/demo_show/Tinba.pcap",
+      "sha256": "fd893402b392188a4c2a79055776e03def1b7f3ac528397464b93fa848bf9670",
+      "training_family_overlap": true,
+      "evidence_level": "Mechanics-Only",
+      "limit": "must not support cross-family generalization or real-environment effectiveness"
+    }
+  ],
+  "model_and_report_references": [
+    {
+      "name": "SVM baseline",
+      "model_package": "svm_model.pkl",
+      "config": "training/train/edge_trafficllm_vllm/configs/dataset_plan.json",
+      "report": null,
+      "status": "blocked-unverified-history",
+      "reason": "model artifact and reproducible report are not available in Git"
+    },
+    {
+      "name": "Edge adapter full run",
+      "model_package": "training/adapter (ignored local asset)",
+      "config": "training/train/edge_trafficllm_vllm/configs/modelscope_full.json",
+      "report": "training/train/edge_trafficllm_vllm/reports/",
+      "status": "blocked-unverified-history",
+      "reason": "full run disabled evaluation and no usable baseline report is present"
+    },
+    {
+      "name": "MS-00 SS0-A/SS0-B",
+      "scenario_id": "SS0-A/SS0-B",
+      "report": "docs/exec-plans/validation/ms00-ss0-report.json",
+      "status": "passed",
+      "evidence_level": "Mechanics-Only",
+      "reason": "synthetic cross-service mechanics and contract guards passed; no model-quality claim"
+    }
+  ],
+  "evidence_debt": [
+    "ED-00-01: TrafficLLM train/test capture or session isolation is unknown",
+    "ED-00-02: full manifest cannot be regenerated from current dataset plan",
+    "ED-00-03: demo pcap source/capture provenance and overlap are incomplete",
+    "ED-00-04: SVM and adapter artifacts lack immutable ModelPackage/replay binding",
+    "ED-00-05: no LLM baseline/evaluation report; real-environment evidence is zero",
+    "ED-00-06: raw protection is key-name based; content-level DLP is not implemented",
+    "ED-00-07: assignment merge and cross-edge auto-merge concurrency behavior is unknown",
+    "ED-00-09: local mechanical protection is not enforced by CI"
+  ]
+}

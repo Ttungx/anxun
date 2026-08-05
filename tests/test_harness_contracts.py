@@ -1,7 +1,7 @@
 """
 Harness contract tests — mechanically enforce architectural red lines.
 
-These tests turn the principles in ``architecture.md`` and ``AGENTS.md``
+These tests turn principles in ``docs/`` and ``AGENTS.md``
 into executable checks that fail the build when violated.  They cover:
 
 1. **Forbidden dependencies** — edge-agent must not import torch/transformers/pandas
@@ -14,7 +14,7 @@ into executable checks that fail the build when violated.  They cover:
 from __future__ import annotations
 
 import json
-import subprocess
+import re
 from pathlib import Path
 
 import pytest
@@ -176,8 +176,11 @@ class TestVerificationEntrypoints:
             'Resolve-ProjectPython',
             'Invoke-Native',
             'Command failed with exit code',
+            r'tests\system_scenarios\test_ms00_baseline.py',
+            r'docs\exec-plans\validation\ms00-ss0-report.json',
             'services\\central-agent',
             'services\\edge-agent',
+            'services\\svm-filter-service',
             'services\\console\\backend',
             'services\\central-edge-model-service',
             'Invoke-Native -FilePath "npm" -Arguments @("--prefix", $frontendDir, "test", "--", "--run")',
@@ -188,6 +191,25 @@ class TestVerificationEntrypoints:
             "scripts/test.ps1 must cover the same Python services and frontend "
             f"checks as the full regression path. Missing: {missing}"
         )
+
+    def test_bash_full_regression_covers_svm_service(self):
+        script = (ROOT / "scripts" / "test.sh").read_text(encoding="utf-8")
+        assert '"services/svm-filter-service"' in script
+        assert "tests/system_scenarios/test_ms00_baseline.py" in script
+        assert "ms00-ss0-report.json" in script
+
+    def test_verification_doc_matches_service_coverage(self):
+        text = (ROOT / "docs" / "operations" / "verification.md").read_text(
+            encoding="utf-8"
+        )
+        for service in (
+            "central-agent",
+            "edge-agent",
+            "svm-filter-service",
+            "console/backend",
+            "central-edge-model-service",
+        ):
+            assert service in text
 
 
 # ── 2.2 Documentation harness ─────────────────────────────────────────
@@ -209,30 +231,32 @@ class TestDocumentationHarness:
             "raw bytes",
             "packet hex",
             "central-agent` 不重跑边缘检测",
-            "docs/harness/doc-gardening.md",
+            "docs/harness/documentation-system.md",
+            "docs/exec-plans/README.md",
+            "$maintain-doc-harness",
         ):
             assert required in text
 
-    def test_claude_md_points_to_agents_md_in_git_index(self):
-        """CLAUDE.md is a compatibility alias; AGENTS.md is the single entry map."""
-        result = subprocess.run(
-            ["git", "ls-files", "-s", "CLAUDE.md"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
+    def test_project_doc_harness_skill_is_discoverable(self):
+        skill_dir = ROOT / ".agents" / "skills" / "maintain-doc-harness"
+        skill = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+        interface = (skill_dir / "agents" / "openai.yaml").read_text(
+            encoding="utf-8"
         )
-        parts = result.stdout.strip().split()
-        assert parts[:1] == ["120000"], "CLAUDE.md must stay a symlink entry"
+        playbook = skill_dir / "references" / "maintenance-playbook.md"
 
-        target = subprocess.run(
-            ["git", "show", ":CLAUDE.md"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-        assert target == "AGENTS.md", "CLAUDE.md must point at AGENTS.md"
+        assert "name: maintain-doc-harness" in skill
+        for trigger in ("deleting", "slimming", "archiving", "validating"):
+            assert trigger in skill.split("---", 2)[1]
+        assert '$maintain-doc-harness' in interface
+        assert playbook.exists(), "Broad maintenance needs the explicit decision playbook"
+
+    def test_claude_md_is_removed(self):
+        """CLAUDE.md is not a supported repository entry point."""
+        path = ROOT / "CLAUDE.md"
+        assert not path.exists() and not path.is_symlink(), (
+            "CLAUDE.md should be removed; use AGENTS.md as the sole entry point"
+        )
 
     def test_split_documentation_truth_files_exist(self):
         required_paths = [
@@ -249,6 +273,9 @@ class TestDocumentationHarness:
             "docs/operations/deployment.md",
             "docs/harness/agent-operating-model.md",
             "docs/harness/doc-gardening.md",
+            "docs/harness/documentation-system.md",
+            "docs/harness/delivery-lifecycle.md",
+            "docs/exec-plans/README.md",
         ]
         missing = [path for path in required_paths if not (ROOT / path).exists()]
         assert not missing, f"Missing documentation truth files: {missing}"
@@ -258,6 +285,7 @@ class TestDocumentationHarness:
             ROOT / "docs" / "design-docs" / "architecture.md",
             ROOT / "docs" / "references" / "api_specs.md",
             ROOT / "docs" / "references" / "deployment.md",
+            ROOT / "docs" / "项目约束.md",
         ]
         for path in legacy_paths:
             text = path.read_text(encoding="utf-8")
@@ -266,6 +294,115 @@ class TestDocumentationHarness:
                 f"{path.relative_to(ROOT)} should stay a compatibility index, "
                 "not become a long truth document again"
             )
+
+    def test_exec_plan_frontmatter_is_versioned(self):
+        required_keys = {"name", "description", "type", "status", "updated_at"}
+        type_statuses = {
+            "pointer": {"active"},
+            "roadmap": {"draft", "active", "completed", "superseded"},
+            "milestone": {"planned", "active", "blocked", "validated", "superseded"},
+            "research": {"open", "resolved", "superseded"},
+            "development-spec": {"draft", "approved", "implemented", "superseded"},
+            "validation": {"pending", "passed", "failed", "partial"},
+            "debt": {"active", "completed"},
+            "decision-record": {"draft", "converged-draft", "accepted", "superseded"},
+        }
+        exec_dir = ROOT / "docs" / "exec-plans"
+        plan_files = [
+            path
+            for path in exec_dir.rglob("*.md")
+            if path.name != "README.md" and "archive" not in path.relative_to(exec_dir).parts
+        ]
+        assert plan_files, "docs/exec-plans must contain versioned work artifacts"
+
+        active_milestones: list[str] = []
+        for path in plan_files:
+            relative = path.relative_to(ROOT).as_posix()
+            text = path.read_text(encoding="utf-8")
+            assert text.startswith("---\n"), f"{relative} must start with frontmatter"
+            _, raw, _ = text.split("---", 2)
+            metadata = {}
+            for line in raw.splitlines():
+                if ":" not in line:
+                    continue
+                key, value = line.split(":", 1)
+                metadata[key.strip()] = value.strip()
+            assert not required_keys - metadata.keys(), (
+                f"{relative} missing frontmatter keys: {required_keys - metadata.keys()}"
+            )
+            artifact_type = metadata["type"]
+            status = metadata["status"]
+            assert artifact_type in type_statuses, f"{relative} has unknown type {artifact_type}"
+            assert status in type_statuses[artifact_type], (
+                f"{relative} has invalid {artifact_type} status {status}"
+            )
+            if artifact_type == "milestone" and status == "active":
+                active_milestones.append(relative)
+
+        assert len(active_milestones) <= 1, (
+            "Only one active Milestone is allowed: " + ", ".join(active_milestones)
+        )
+
+    def test_exec_index_points_to_active_pointer(self):
+        pointer = ROOT / "docs" / "exec-plans" / "active-plan.md"
+        pointer_text = pointer.read_text(encoding="utf-8")
+        assert "type: pointer" in pointer_text
+        assert "status: active" in pointer_text
+
+        index = (ROOT / "docs" / "exec-plans" / "README.md").read_text(
+            encoding="utf-8"
+        )
+        assert "[active-plan.md](active-plan.md)" in index
+        assert "active pointer" in index
+
+    def test_master_roadmap_indexes_every_milestone(self):
+        exec_dir = ROOT / "docs" / "exec-plans"
+        master = exec_dir / "master-roadmap.md"
+        assert master.exists(), "Master Roadmap is required before Milestone execution"
+        master_text = master.read_text(encoding="utf-8")
+        assert "type: roadmap" in master_text
+        assert "status: draft" in master_text or "status: active" in master_text
+
+        milestone_files = sorted((exec_dir / "roadmaps").glob("*.md"))
+        assert milestone_files, "Master Roadmap must decompose into Milestones"
+        for milestone in milestone_files:
+            relative_link = f"roadmaps/{milestone.name}"
+            assert relative_link in master_text, (
+                f"Master Roadmap does not reference {relative_link}"
+            )
+            milestone_text = milestone.read_text(encoding="utf-8")
+            assert "type: milestone" in milestone_text
+            assert "## 退出门" in milestone_text
+            assert "## 风险与回滚" in milestone_text
+
+    def test_harness_local_markdown_links_resolve(self):
+        checked = [
+            ROOT / "AGENTS.md",
+            ROOT / "docs" / "README.md",
+            ROOT / "docs" / "harness" / "agent-operating-model.md",
+            ROOT / "docs" / "harness" / "doc-gardening.md",
+            ROOT / "docs" / "harness" / "documentation-system.md",
+            ROOT / "docs" / "harness" / "delivery-lifecycle.md",
+            ROOT / "docs" / "exec-plans" / "README.md",
+            ROOT / "docs" / "exec-plans" / "active-plan.md",
+            ROOT / "docs" / "exec-plans" / "architecture-deep-review.md",
+            ROOT / "docs" / "exec-plans" / "master-roadmap.md",
+            ROOT / "docs" / "exec-plans" / "tech-debt.md",
+        ]
+        checked.extend(sorted((ROOT / "docs" / "exec-plans" / "roadmaps").glob("*.md")))
+        missing: list[str] = []
+        for source in checked:
+            text = source.read_text(encoding="utf-8")
+            for target in re.findall(r"\[[^\]]+\]\(([^)]+)\)", text):
+                if target.startswith(("http://", "https://", "mailto:", "#")):
+                    continue
+                path_part = target.split("#", 1)[0]
+                resolved = (source.parent / path_part).resolve()
+                if not resolved.exists():
+                    missing.append(
+                        f"{source.relative_to(ROOT).as_posix()} -> {target}"
+                    )
+        assert not missing, "Broken harness links:\n" + "\n".join(missing)
 
 
 # ── 3. Feature consistency ────────────────────────────────────────────
@@ -363,7 +500,7 @@ class TestModelHealth:
 # ── 6. Stage contract alignment ──────────────────────────────────────
 
 # The pipeline stages declared in the API contract. Parsed from
-# ``docs/references/api_specs.md`` so the spec stays the single source of
+# ``docs/contracts/api.md`` so the spec stays the single source of
 # truth — if the contract changes, these tests follow automatically.
 _API_SPECS = ROOT / "docs" / "contracts" / "api.md"
 _FRONTEND_PIPELINE = ROOT / "services" / "console" / "frontend" / "src" / "lib" / "view-models.ts"
@@ -464,3 +601,40 @@ class TestStageContract:
                 f"console backend pre-edge simulation skips '{stage}' — "
                 "the chain breaks while waiting for edge-agent"
             )
+
+
+# ── 7. MS-00 evidence artifacts ──────────────────────────────────────
+
+class TestMS00EvidenceArtifacts:
+    """Registry and scenario reports must remain machine-readable."""
+
+    def test_registry_and_ss0_report_are_parseable(self):
+        registry_path = ROOT / "docs" / "exec-plans" / "evidence" / "ms00-evidence-registry.json"
+        report_path = ROOT / "docs" / "exec-plans" / "validation" / "ms00-ss0-report.json"
+
+        registry = json.loads(registry_path.read_text(encoding="utf-8"))
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+
+        assert registry["schema_version"] == "ms00-evidence-registry/v1"
+        assert registry["milestone"] == "MS-00"
+        assert isinstance(registry["artifacts"], dict)
+        assert isinstance(registry["dataset_mapping"]["label_conflicts"], list)
+        assert isinstance(registry["evidence_debt"], list)
+
+        assert report["schema_version"] == "ms00-system-scenario/v1"
+        assert report["milestone"] == "MS-00"
+        assert report["scenario"] == "SS0-A/SS0-B"
+        assert report["status"] in {"passed", "failed"}
+        assert report["revision"]
+        assert report["command"]
+        assert isinstance(report["steps"], list)
+        assert isinstance(report["failure_injection"], list)
+        assert report["evidence_level"] in {
+            "Contract",
+            "Mechanics-Only",
+            "Dataset-Reproduced",
+            "Lab-Generalized",
+            "Scenario-Validated",
+            "Shadow-Validated",
+        }
+        assert isinstance(report["known_limits"], list)

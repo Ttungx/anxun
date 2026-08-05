@@ -1,81 +1,49 @@
 ---
 name: active-plan
-description: 探微 2.0.0 当前基线与后续开发方向
-type: project
+description: 探微当前 Roadmap 评审入口与下一步
+type: pointer
 status: active
-updated_at: 2026-07-01
+updated_at: 2026-08-05
 ---
 
 # 当前执行计划
 
-## 状态：2.0.0 基线已合并
+## 当前阶段
 
-当前主线已经进入“Windows-first 多 Agent 协作基线”阶段。edge 行为融合、central 结构化记忆/关联检索、case review runner、cross-edge correlation、observability、console case/correlation 展示已经合入主分支。
+docs-harness 入口与 MS-00 实现已完成；[Master Roadmap](master-roadmap.md)已获用户确认并转为 `active`；[MS-00](roadmaps/00-contract-evidence-baseline.md)是唯一 active Milestone。[Research Artifact](research/00-contract-evidence-baseline.md)已收敛，[Development Spec](development/00-contract-evidence-baseline.md)已转为 `implemented`，[Validation](validation/00-contract-evidence-baseline.md)为 `partial`。当前执行严格限于 MS-00 WP0-WP5；不授权 MS-01 之后能力。
 
-## 当前架构基线
+Current Truth 仍位于 `docs/product`、`docs/architecture`、`docs/contracts` 和 `docs/operations`。目标决策见 [architecture-deep-review.md](architecture-deep-review.md)，不得把目标状态误读为当前实现。
 
-| 层 | 当前职责 |
-|----|----------|
-| `console` | 操作入口、任务发起、case/correlation/observability/chat 展示 |
-| `edge-agent` | 本地检测闭环、窗口化、行为融合、证据缓存、结构化上报、动作执行 |
-| `svm-filter-service` | 轻量 SVM 初筛 |
-| `central-edge-model-service` | 共享 edge 分类模型代理 |
-| `central-agent` | event ingest、case assignment、memory/correlation、LLM tool runner、review/correction/action |
+## 当前工作
 
-## 已完成
+1. 保留 WP0-WP5 实现、证据 registry、SS0-A/SS0-B、egress guard、`ack_at` 修复和 Current Truth。
+2. 处理 Validation 中既有 harness/Compose 阻断并重跑全量入口。
+3. 只有退出门与 Validation 通过才可把 MS-00 转为 `validated`，不得激活 MS-01。
 
-| Workstream | 结果 |
-|-----------|------|
-| SVM 特征统一与质量修复 | 统一特征真源，修复 confidence 语义 |
-| edge-agent 拆分 | `task_manager.py`、`api_routes.py` 等边界已建立 |
-| edge 行为融合 | incident 聚合、行为特征、refined label、local_context 上报 |
-| central agent runner | advise/investigate/adjudicate intents 与工具白名单 |
-| central 结构化记忆 | cases、case_events、timeline、corrections、assignment audit |
-| central 关联检索 | attach/merge/new assignment，case view bundle，cross-edge signals |
-| central-edge action loop | context retrieval、action dispatch、ack 状态机 |
-| console 协同视图 | case detail、correlation summary、action ledger、observability |
-| Windows-first 验证入口 | `scripts/test.ps1` 与 bash 兼容入口并存 |
+## 完成门
 
-## 下一步优先级
+- Development Spec 已明确当前基线、目标行为、兼容、失败、安全、验证和回滚，并处于 `implemented`；
+- SS0-A/SS0-B 不依赖 GPU、Docker 或外部 LLM，且不冒充模型效果证据；
+- Event 粒度、Signal、目标 Case/Incident/Policy/Outcome 未被提前冻结；
+- 实现严格限于 MS-00 WP0-WP5，未启动 MS-01 之后能力。
 
-1. **Windows 原生开发体验收口**
-   - 确保 README/文档、脚本、测试输出都以 PowerShell 为主路径。
-   - 保留 bash 入口作为兼容路径，但不让 WSL 假设重新进入核心文档。
+## 明确不做
 
-2. **Central memory 效果评估**
-   - 为 attach/merge/new assignment 增加更系统的样本集。
-   - 评估 host、IOC、五元组、时间窗口、edge 分布等信号的误合并/漏合并。
-   - 将关键误判样本写入 central-agent 回归测试。
+- 不在 Roadmap 前启动 7/8B、Risk Router、pi kernel 或领域契约重构；
+- 不把比赛文档、`.zread` 快照或旧 active plan 当工程真源；
+- 不启用运行时自动 training；持续学习仍是 deferred future scope。
 
-3. **LLM harness 稳定性**
-   - 继续让 Runner 通过结构化 case bundle 和 tools 构造上下文。
-   - 避免把长上下文当作跨调用记忆；跨调用真源仍是数据库。
-   - 增加超时、降级、空结果和工具异常的端到端测试。
+## 验证证据
 
-4. **Console 操作闭环**
-   - 强化人工复核队列、action 状态、correction 浏览和 observability 的工作流效率。
-   - UI 文案以安全运营工作台为基准，不做营销式页面。
+- `python -m pytest tests/test_harness_contracts.py -q`：32 passed；harness 已改为断言 `CLAUDE.md` 默认不存在；
+- `python -m pytest services/central-agent/tests/test_contract_governance.py -q`：19 passed；
+- `python -m pytest tests/system_scenarios/test_ms00_baseline.py -q`：1 passed；
+- `git diff --check`：exit 0，仅有 `scripts/test.ps1` 的 LF→CRLF 提示；
+- 受影响服务：central-agent 295、edge-agent 202、SVM 32、console backend 72、central-edge model service 24 passed；frontend 140 tests/24 files 和 build 通过；
+- `.\scripts\test.ps1`：exit 1；SS0 通过，根测试 121 passed、1 failed，唯一失败为既有 `TD-020`。
 
-## 暂不做
+上述结果已绑定当前 Validation 的 revision/worktree；模型评估、Docker 场景、真实 External LLM 和 SS0-C 仍未运行。
 
-- 不引入自动训练/自动微调闭环。
-- training deferred：correction record 可以导出为训练候选，但运行时不自动训练。
-- 不把 raw pcap/payload 作为 central 默认输入。
-- 不把旧的固定带宽压降展示指标作为全局验收指标。
-- 不把 WSL 作为主开发环境。
+## 下一步
 
-## 完成标准
-
-涉及代码或契约变更时，最终验证优先使用：
-
-```powershell
-.\scripts\test.ps1
-```
-
-兼容验证：
-
-```bash
-bash ./scripts/test.sh
-```
-
-涉及单服务的开发可以先运行局部测试，但合并前必须说明全量验证结果或明确无法运行的原因。
+MS-00 实现已完成。下一步只能解决 Validation 中已登记阻断并重跑验证；Validation 通过后才更新 Current Truth、债务和 Milestone 状态为关闭。本文件始终只做当前工作指针，不与 active Milestone 争夺状态。
