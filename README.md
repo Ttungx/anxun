@@ -79,7 +79,8 @@ bash ./scripts/test.sh
 | 中心研判 | `docs/architecture/central.md` |
 | 数据边界与契约 | `docs/architecture/data-boundary.md`、`docs/contracts/` |
 | 部署与运维 | `docs/operations/` |
-| API 规格 | `docs/references/api_specs.md` |
+| API 规格 | `docs/contracts/api.md` |
+| 当前计划与交接 | `docs/exec-plans/README.md`、`docs/harness/delivery-lifecycle.md` |
 
 ## 开发约束（摘要）
 
@@ -89,4 +90,3 @@ bash ./scripts/test.sh
 4. 端→云默认禁止传原始 pcap / payload / raw bytes / 完整 packet hex。
 5. `edge-agent`、`console backend`、`svm-filter-service` 运行时禁止引入 torch/transformers/tensorflow/pandas 等重依赖。
 6. 改 API 或跨服务契约时，必须同步测试、前端类型、后端适配和 `docs/contracts/`。
-

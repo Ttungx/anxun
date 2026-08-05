@@ -42,14 +42,15 @@ central-agent -> external LLM API configured by EXTERNAL_LLM_*
 ## 不可违反的开发约束
 
 1. Windows 是默认开发主机；WSL 只作为 Docker Desktop 后端或 bash 兼容层。
-2. 完成前优先运行 `.\scripts\test.ps1`；`bash ./scripts/test.sh` 是兼容入口。
-3. `edge-agent` 必须能在 `central-agent` 不可用时完成本地检测闭环，并把上报状态写入结果元数据。
-4. `central-agent` 不重跑边缘检测；它基于 event、case、memory、correlation 和按需补证做研判。
-5. `edge-agent -> central-agent` 默认禁止传原始 pcap、payload、raw bytes、完整 packet hex 或等价 raw 字段。
-6. `console` 不直接调用 `svm-filter-service` / `central-edge-model-service`；模型服务只通过 `edge-agent` 进入用户工作流。
-7. `edge-agent`、`console backend`、`svm-filter-service app` 运行时不得引入 torch/transformers/tensorflow/pandas 等重依赖。
-8. 修改 API 或跨服务契约时，必须同步测试、前端类型、后端适配和 `docs/contracts/`。
-9. 不回滚不相关改动；遇到工作树已有变化时先判断是否相关。
+2. 虚拟环境用 uv，commit message 用中文。
+3. 完成前优先运行 `.\scripts\test.ps1`；`bash ./scripts/test.sh` 是兼容入口。
+4. `edge-agent` 必须能在 `central-agent` 不可用时完成本地检测闭环，并把上报状态写入结果元数据。
+5. `central-agent` 不重跑边缘检测；它基于 event、case、memory、correlation 和按需补证做研判。
+6. `edge-agent -> central-agent` 默认禁止传原始 pcap、payload、raw bytes、完整 packet hex 或等价 raw 字段。
+7. `console` 不直接调用 `svm-filter-service` / `central-edge-model-service`；模型服务只通过 `edge-agent` 进入用户工作流。
+8. `edge-agent`、`console backend`、`svm-filter-service app` 运行时不得引入 torch/transformers/tensorflow/pandas 等重依赖。
+9. 修改 API 或跨服务契约时，必须同步测试、前端类型、后端适配和 `docs/contracts/`。
+10. 不回滚不相关改动；遇到工作树已有变化时先判断是否相关。
 
 ## 开发流程
 

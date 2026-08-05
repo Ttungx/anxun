@@ -1,34 +1,58 @@
-# 文档维护
+# 文档维护与漂移治理
 
-## 文件职责
+本文回答：如何保持文档可达、单一、不过期，并让检查失败能指导 agent 修复。
 
-- `AGENTS.md`：入口地图和不可违反的最小约束。
-- `docs/product`：产品定位和非目标。
-- `docs/architecture`：服务职责、数据流、边界。
-- `docs/contracts`：API 和跨服务数据契约。
-- `docs/operations`：开发、验证、部署。
-- `docs/harness`：agent 工作方式和文档规则。
+权威分类见[文档系统](documentation-system.md)。
 
-## 瘦身规则
+## 写入规则
 
-1. 一个文件只回答一个主要问题。
-2. 超过 160 行时优先拆分。
-3. 旧路径文档只做索引。
-4. 删除已失效环境假设和历史 KPI。
-5. 示例只保留能保护契约的最小 shape。
+1. 一个文件回答一个主要问题。
+2. 一个事实只有一个定义位置；其他文件链接引用。
+3. Current Truth 只写已实现、已验证行为；未来方向进入决策或 exec plan。
+4. 行为改变同步代码、测试、类型/schema、契约和运维文档。
+5. 路径、命令和接口示例必须可执行或明确标为示意。
+6. 不手写可由 CodeGraph、schema 或源码稳定生成的结构百科。
+7. 外部文章只支撑具体判断，不复制成长篇内部知识库。
 
-## 同步规则
+## 大小与拆分
 
-行为变化时同步：
+- `AGENTS.md` 保持约 120 行以内。
+- 活跃真源超过约 160 行时优先按问题拆分；这是检查信号，不是机械硬限。
+- 长研究过程、旧 KPI 和完成计划移出默认阅读路径。
+- 索引只保留用途、权威说明和链接。
 
-- 代码
-- 测试
-- TypeScript 类型或 Pydantic model
-- `docs/contracts` 或 `docs/architecture`
+## 状态与新鲜度
 
-验证入口变化时同步：
+- Execution 工件的目录、frontmatter 和状态语义以[文档系统](documentation-system.md)为唯一真源。
+- 状态变化同步 `updated_at`、进度、证据和下一步。
+- 长期 active、无 owner/下一步、引用旧路径或无法复现验证的文档进入技术债。
+- 日期只能表示修改时间，不能证明内容正确。
 
-- `AGENTS.md`
-- `docs/operations/verification.md`
-- `scripts/test.ps1`
-- 文档契约测试
+## 晋升与归档
+
+Milestone 验证通过后：
+
+1. 把稳定行为晋升到 Current Truth；
+2. 把未完成项转入后续 Milestone 或技术债；
+3. 保存 Validation，归档完成/替代计划；
+4. 更新索引和 active pointer。
+
+## 自动检查
+
+文档测试优先保护：
+
+- `AGENTS.md` 短入口和关键路由；
+- 必需真源、harness 和 exec-plan 索引存在；
+- 核心本地链接可解析；
+- exec-plan frontmatter/status 合法；
+- 兼容索引保持短；
+- 全量验证脚本覆盖声明的服务；
+- 架构红线与代码/契约保持一致。
+
+自动检查不应判断模糊产品语义，也不应锁死历史业务关键词。失败信息必须指出文件、规则和修复方向。
+
+## Gardening 节奏
+
+- 每个 Milestone 关闭时做一次相关文档清理。
+- 定期扫描断链、重复真源、长期 active、旧命令、旧 KPI 和未验证声明。
+- gardener 默认只报告或提交小范围修复；不能自动改写产品事实和架构决策。
