@@ -34,6 +34,9 @@ central-agent -> external LLM API configured by EXTERNAL_LLM_*
 | 改 API/契约      | `docs/contracts/`                       |
 | 改开发/部署/验证 | `docs/operations/`                      |
 | 接手 agent 工作  | `docs/harness/agent-operating-model.md` |
+| 研究/规划/交接   | `docs/harness/delivery-lifecycle.md`    |
+| 查看当前计划     | `docs/exec-plans/README.md`             |
+| 判断文档权威     | `docs/harness/documentation-system.md`  |
 | 维护文档         | `docs/harness/doc-gardening.md`         |
 
 ## 不可违反的开发约束
@@ -71,11 +74,14 @@ bash ./scripts/test.sh
 
 ## 相关工具
 
-主语 codegraph mcp 的使用
+- 涉及代码定位时，仓库存在 `.codegraph/` 则先用 CodeGraph，再读取必要源码。
+- 审计、删除、迁移、瘦身或修正文档系统时，使用项目级 `$maintain-doc-harness` skill。
+- 外部研究和 subagent 结论不能替代本地代码、测试和契约证据。
 
 ## 文档维护红线
 
 - `AGENTS.md` 保持短入口，只写定位、路径和硬约束。
-- 细节必须进入 `docs/product`、`docs/architecture`、`docs/contracts`、`docs/operations` 或 `docs/harness`。
+- 当前事实进入 `docs/product`、`docs/architecture`、`docs/contracts`、`docs/operations`；工作状态进入 `docs/exec-plans`；协作规则进入 `docs/harness`。
 - 旧路径 `docs/design-docs`、`docs/references` 只做兼容索引，不再承载长篇真源。
+- `.zread/wiki` 与 `docs/比赛文档` 是用户快照或展示材料，默认不作为工程真源。
 - 行为改变必须同步测试；文档约束必须能被测试或代码契约保护。
