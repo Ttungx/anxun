@@ -1,0 +1,4 @@
+interface:
+  display_name: "维护探微 Docs Harness"
+  short_description: "审计、修正、瘦身、迁移并验证探微项目文档与执行计划系统"
+  default_prompt: "Use $maintain-doc-harness to audit and maintain Tanwei's documentation harness."
