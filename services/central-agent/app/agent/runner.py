@@ -30,6 +30,7 @@ class CentralAgentRunner:
         intent_router: IntentRouter | None = None,
         store: Any,
         deps: Any = None,
+        session_store: Any = None,
     ) -> None:
         self.llm_client = llm_client
         self.tool_registry = tool_registry
@@ -38,6 +39,7 @@ class CentralAgentRunner:
         # Aggregated tool dependencies (store + edge_client). Tools get this via
         # _tool_deps; falls back to the store when no aggregate is wired.
         self._deps = deps
+        self._session_store = session_store
 
     async def run(
         self, intent: str, payload: dict[str, Any], *, case_id: str | None = None
@@ -57,45 +59,159 @@ class CentralAgentRunner:
         last_model: str | None = None
         last_provider_response_id: str | None = None
         schemas = self.tool_registry.schemas_for(config.allowed_tools)
+        session = self._open_session(intent=intent, case_id=case_id, budget=budget)
 
-        for iteration in range(config.max_iter):
-            iterations = iteration + 1
-            resp = await self.llm_client.chat(messages=messages, tools=schemas)
-            last_model = resp.model
-            last_provider_response_id = resp.provider_response_id
+        try:
+            for iteration in range(config.max_iter):
+                iterations = iteration + 1
+                resp = await self.llm_client.chat(messages=messages, tools=schemas)
+                last_model = resp.model
+                last_provider_response_id = resp.provider_response_id
 
-            if not resp.tool_calls:
-                last_content = resp.content or ""
-                trace.append({"step": iterations, "thought": last_content})
-                return self._finalize(
-                    intent, last_content, config, trace, budget, iterations,
-                    degraded=False, model=last_model,
-                    provider_response_id=last_provider_response_id,
+                if not resp.tool_calls:
+                    last_content = resp.content or ""
+                    trace.append({"step": iterations, "thought": last_content})
+                    result = self._finalize(
+                        intent, last_content, config, trace, budget, iterations,
+                        degraded=False, model=last_model,
+                        provider_response_id=last_provider_response_id,
+                    )
+                    self._checkpoint_session(
+                        session,
+                        status="terminated",
+                        reason="completed",
+                        budget_remaining=budget,
+                        model_ref=last_model,
+                        checkpoint={
+                            "iterations": iterations,
+                            "degraded": False,
+                            "trace_steps": len(trace),
+                            # Recovery rebuilds execution state only; never
+                            # auto-replay write tools from this checkpoint.
+                            "write_tools_executed": _count_write_tools(trace),
+                        },
+                    )
+                    return result
+
+                messages.append(
+                    resp.raw_message
+                    if resp.raw_message
+                    else {"role": "assistant", "content": resp.content}
+                )
+                for call in resp.tool_calls:
+                    tool_result = await self._execute_tool(
+                        call, config, budget, case_id, intent, iteration, trace
+                    )
+                    if call.function.name == "fetch_edge_context":
+                        budget = tool_result.get("_budget_after", budget)
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": call.id,
+                        "content": json.dumps(tool_result, ensure_ascii=False),
+                    })
+                self._checkpoint_session(
+                    session,
+                    status="checkpointed",
+                    reason="iteration",
+                    budget_remaining=budget,
+                    model_ref=last_model,
+                    checkpoint={
+                        "iterations": iterations,
+                        "degraded": False,
+                        "trace_steps": len(trace),
+                        "write_tools_executed": _count_write_tools(trace),
+                    },
                 )
 
-            messages.append(
-                resp.raw_message
-                if resp.raw_message
-                else {"role": "assistant", "content": resp.content}
+            # max_iter exhausted: finalize with whatever content we have, degraded.
+            result = self._finalize(
+                intent, last_content, config, trace, budget, iterations,
+                degraded=True, model=last_model,
+                provider_response_id=last_provider_response_id,
             )
-            for call in resp.tool_calls:
-                tool_result = await self._execute_tool(
-                    call, config, budget, case_id, intent, iteration, trace
-                )
-                if call.function.name == "fetch_edge_context":
-                    budget = tool_result.get("_budget_after", budget)
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": call.id,
-                    "content": json.dumps(tool_result, ensure_ascii=False),
-                })
+            self._checkpoint_session(
+                session,
+                status="terminated",
+                reason="max_iter",
+                budget_remaining=budget,
+                model_ref=last_model,
+                checkpoint={
+                    "iterations": iterations,
+                    "degraded": True,
+                    "trace_steps": len(trace),
+                    "write_tools_executed": _count_write_tools(trace),
+                },
+            )
+            return result
+        except Exception:
+            self._checkpoint_session(
+                session,
+                status="terminated",
+                reason="error",
+                budget_remaining=budget,
+                model_ref=last_model,
+                checkpoint={
+                    "iterations": iterations,
+                    "degraded": True,
+                    "trace_steps": len(trace),
+                    "write_tools_executed": _count_write_tools(trace),
+                },
+            )
+            raise
 
-        # max_iter exhausted: finalize with whatever content we have, degraded.
-        return self._finalize(
-            intent, last_content, config, trace, budget, iterations,
-            degraded=True, model=last_model,
-            provider_response_id=last_provider_response_id,
-        )
+    def _open_session(
+        self,
+        *,
+        intent: str,
+        case_id: str | None,
+        budget: int,
+    ) -> Any | None:
+        if self._session_store is None or not case_id:
+            return None
+        try:
+            from ..domain import domain_feature_enabled
+
+            if not domain_feature_enabled("SESSION", "true"):
+                return None
+            return self._session_store.create(
+                case_id=case_id,
+                intent=intent,
+                budget_total=budget,
+                runtime_ref="central-agent-runner",
+            )
+        except Exception:
+            logger.debug("investigation session create failed", exc_info=True)
+            return None
+
+    def _checkpoint_session(
+        self,
+        session: Any | None,
+        *,
+        status: str,
+        reason: str,
+        budget_remaining: int,
+        model_ref: str | None,
+        checkpoint: dict[str, Any],
+    ) -> None:
+        if session is None or self._session_store is None:
+            return
+        try:
+            if status == "terminated":
+                self._session_store.terminate(
+                    session.session_id,
+                    reason=reason,
+                    checkpoint=checkpoint,
+                )
+            else:
+                self._session_store.checkpoint(
+                    session.session_id,
+                    checkpoint=checkpoint,
+                    budget_remaining=budget_remaining,
+                    model_ref=model_ref,
+                    status=status,
+                )
+        except Exception:
+            logger.debug("investigation session checkpoint failed", exc_info=True)
 
     async def _execute_tool(
         self, call, config: IntentConfig, budget: int, case_id, intent, iteration, trace
@@ -181,3 +297,8 @@ class CentralAgentRunner:
             )
         except Exception:
             logger.debug("timeline audit failed for tool %s", tool_name, exc_info=True)
+
+
+def _count_write_tools(trace: list[dict[str, Any]]) -> int:
+    write_tools = {"resolve_case", "record_correction", "dispatch_edge_action"}
+    return sum(1 for entry in trace if isinstance(entry, dict) and entry.get("tool") in write_tools)

@@ -161,6 +161,57 @@ class ReportStore:
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_corrections_created_at ON corrections(created_at DESC)"
             )
+            # FND-02 additive tables: Investigation Session + domain audit envelope.
+            # Closing feature gates simply stops reading/writing these; legacy
+            # case/timeline/action paths remain authoritative for product state.
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS investigation_sessions (
+                    session_id TEXT PRIMARY KEY,
+                    case_id TEXT NOT NULL,
+                    intent TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    budget_total INTEGER NOT NULL DEFAULT 0,
+                    budget_remaining INTEGER NOT NULL DEFAULT 0,
+                    checkpoint_json TEXT NOT NULL,
+                    runtime_ref TEXT,
+                    model_ref TEXT,
+                    opened_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    terminated_reason TEXT
+                )
+                """
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_investigation_sessions_case "
+                "ON investigation_sessions(case_id, updated_at DESC)"
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS domain_audit (
+                    entry_id TEXT PRIMARY KEY,
+                    schema_version TEXT NOT NULL,
+                    command_id TEXT,
+                    entry_type TEXT NOT NULL,
+                    actor TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    runtime TEXT,
+                    case_id TEXT,
+                    session_id TEXT,
+                    occurred_at TEXT NOT NULL,
+                    recorded_at TEXT NOT NULL,
+                    payload_ref_json TEXT NOT NULL,
+                    result_ref_json TEXT NOT NULL,
+                    prev_hash TEXT,
+                    entry_hash TEXT,
+                    chain_status TEXT NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_domain_audit_case "
+                "ON domain_audit(case_id, recorded_at DESC)"
+            )
             connection.commit()
 
     def insert_report(self, record: dict[str, Any]) -> None:
@@ -1704,6 +1755,151 @@ class ReportStore:
                 self._encode_json(payload),
             ),
         )
+
+    def upsert_investigation_session(self, session: dict[str, Any]) -> None:
+        checkpoint = session.get("checkpoint") or {}
+        if not isinstance(checkpoint, dict):
+            raise ValueError("checkpoint must be a JSON object.")
+        with self._lock, self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO investigation_sessions(
+                    session_id, case_id, intent, status, budget_total, budget_remaining,
+                    checkpoint_json, runtime_ref, model_ref, opened_at, updated_at,
+                    terminated_reason
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(session_id) DO UPDATE SET
+                    case_id = excluded.case_id,
+                    intent = excluded.intent,
+                    status = excluded.status,
+                    budget_total = excluded.budget_total,
+                    budget_remaining = excluded.budget_remaining,
+                    checkpoint_json = excluded.checkpoint_json,
+                    runtime_ref = excluded.runtime_ref,
+                    model_ref = excluded.model_ref,
+                    opened_at = excluded.opened_at,
+                    updated_at = excluded.updated_at,
+                    terminated_reason = excluded.terminated_reason
+                """,
+                (
+                    str(session["session_id"]),
+                    str(session["case_id"]),
+                    str(session.get("intent") or ""),
+                    str(session.get("status") or "open"),
+                    int(session.get("budget_total") or 0),
+                    int(session.get("budget_remaining") or 0),
+                    self._encode_json(checkpoint),
+                    session.get("runtime_ref"),
+                    session.get("model_ref"),
+                    str(session.get("opened_at") or utc_now_iso()),
+                    str(session.get("updated_at") or utc_now_iso()),
+                    session.get("terminated_reason"),
+                ),
+            )
+            connection.commit()
+
+    def get_investigation_session(self, session_id: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT session_id, case_id, intent, status, budget_total, budget_remaining,
+                       checkpoint_json, runtime_ref, model_ref, opened_at, updated_at,
+                       terminated_reason
+                FROM investigation_sessions
+                WHERE session_id = ?
+                """,
+                (session_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "session_id": row["session_id"],
+            "case_id": row["case_id"],
+            "intent": row["intent"],
+            "status": row["status"],
+            "budget_total": row["budget_total"],
+            "budget_remaining": row["budget_remaining"],
+            "checkpoint": json.loads(row["checkpoint_json"] or "{}"),
+            "runtime_ref": row["runtime_ref"],
+            "model_ref": row["model_ref"],
+            "opened_at": row["opened_at"],
+            "updated_at": row["updated_at"],
+            "terminated_reason": row["terminated_reason"],
+        }
+
+    def insert_domain_audit(self, envelope: dict[str, Any]) -> None:
+        with self._lock, self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO domain_audit(
+                    entry_id, schema_version, command_id, entry_type, actor, role,
+                    runtime, case_id, session_id, occurred_at, recorded_at,
+                    payload_ref_json, result_ref_json, prev_hash, entry_hash, chain_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(envelope["entry_id"]),
+                    str(envelope.get("schema_version") or "1"),
+                    envelope.get("command_id"),
+                    str(envelope["entry_type"]),
+                    str(envelope.get("actor") or "system"),
+                    str(envelope.get("role") or "system"),
+                    envelope.get("runtime"),
+                    envelope.get("case_id"),
+                    envelope.get("session_id"),
+                    str(envelope.get("occurred_at") or utc_now_iso()),
+                    str(envelope.get("recorded_at") or utc_now_iso()),
+                    self._encode_json(envelope.get("payload_ref") or {}),
+                    self._encode_json(envelope.get("result_ref") or {}),
+                    envelope.get("prev_hash"),
+                    envelope.get("entry_hash"),
+                    str(envelope.get("chain_status") or "unlinked"),
+                ),
+            )
+            connection.commit()
+
+    def list_domain_audit(
+        self,
+        *,
+        case_id: str | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        limit = max(1, min(int(limit), 200))
+        query = """
+            SELECT entry_id, schema_version, command_id, entry_type, actor, role,
+                   runtime, case_id, session_id, occurred_at, recorded_at,
+                   payload_ref_json, result_ref_json, prev_hash, entry_hash, chain_status
+            FROM domain_audit
+        """
+        params: list[Any] = []
+        if case_id:
+            query += " WHERE case_id = ?"
+            params.append(case_id)
+        query += " ORDER BY recorded_at DESC, entry_id DESC LIMIT ?"
+        params.append(limit)
+        with self._connect() as connection:
+            rows = connection.execute(query, params).fetchall()
+        return [
+            {
+                "entry_id": row["entry_id"],
+                "schema_version": row["schema_version"],
+                "command_id": row["command_id"],
+                "entry_type": row["entry_type"],
+                "actor": row["actor"],
+                "role": row["role"],
+                "runtime": row["runtime"],
+                "case_id": row["case_id"],
+                "session_id": row["session_id"],
+                "occurred_at": row["occurred_at"],
+                "recorded_at": row["recorded_at"],
+                "payload_ref": json.loads(row["payload_ref_json"] or "{}"),
+                "result_ref": json.loads(row["result_ref_json"] or "{}"),
+                "prev_hash": row["prev_hash"],
+                "entry_hash": row["entry_hash"],
+                "chain_status": row["chain_status"],
+            }
+            for row in rows
+        ]
 
     def _ensure_column(
         self,

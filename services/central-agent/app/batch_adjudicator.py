@@ -14,6 +14,8 @@ from .adjudication_helpers import (
 )
 from .case_view import build_case_view_bundle
 from .cross_edge_correlator import correlate_cross_edge
+from .domain import DomainCommand, DomainCommandService, domain_feature_enabled
+from .domain.commands import COMMAND_RESOLVE_CASE
 
 
 logger = logging.getLogger("central-agent.batch-adjudicator")
@@ -154,13 +156,40 @@ class BatchAdjudicator:
             correlation=correlation,
         )
 
-        await asyncio.to_thread(
-            self._store.resolve_case,
-            case_id,
-            final_label=analysis["final_label"],
-            final_confidence=analysis["confidence"],
-            resolution_reason=analysis["reason"],
-        )
+        if domain_feature_enabled("COMMAND", "true"):
+            service = DomainCommandService(self._store)
+
+            def _resolve_via_domain() -> None:
+                service.execute(
+                    DomainCommand(
+                        command_type=COMMAND_RESOLVE_CASE,
+                        case_id=case_id,
+                        actor="batch_adjudicator",
+                        role="batch",
+                        runtime="batch-adjudicator",
+                        payload={
+                            "final_label": analysis["final_label"],
+                            "final_confidence": analysis["confidence"],
+                            "resolution_reason": analysis["reason"],
+                            "status": "resolved",
+                            "evidence_refs": [
+                                str(primary_event.get("event_id") or "")
+                                if isinstance(primary_event, dict)
+                                else ""
+                            ],
+                        },
+                    )
+                )
+
+            await asyncio.to_thread(_resolve_via_domain)
+        else:
+            await asyncio.to_thread(
+                self._store.resolve_case,
+                case_id,
+                final_label=analysis["final_label"],
+                final_confidence=analysis["confidence"],
+                resolution_reason=analysis["reason"],
+            )
 
         decision = "confirm" if analysis["final_label"] == edge_label else "correct"
         review_context = build_review_context(correlation)

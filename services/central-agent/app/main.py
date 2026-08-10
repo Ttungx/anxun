@@ -39,6 +39,17 @@ from .adjudication_helpers import (
 from .batch_adjudicator import BatchAdjudicator
 from .case_view import build_case_view_bundle
 from .cross_edge_correlator import correlate_cross_edge
+from .domain import (
+    DomainCommand,
+    DomainCommandService,
+    SessionStore,
+    domain_feature_enabled,
+)
+from .domain.commands import (
+    COMMAND_REQUEST_HUMAN_REVIEW,
+    COMMAND_RESOLVE_CASE,
+    COMMAND_SUBMIT_HUMAN_REVIEW,
+)
 from .memory_schema import (
     ATTACH_DECISION,
     MERGE_DECISION,
@@ -155,6 +166,19 @@ logger = create_logger()
 store = ReportStore(os.getenv("CENTRAL_AGENT_DB_PATH", "/app/data/central-agent.db"))
 llm_client = ExternalLLMClient()
 edge_client = EdgeClient()
+
+
+def get_domain_commands() -> DomainCommandService:
+    """Build against the current module ``store``.
+
+    Tests often replace ``main.store`` after import; a module-level service
+    constructed at import time would keep the old handle and break parity.
+    """
+    return DomainCommandService(store)
+
+
+def get_session_store() -> SessionStore:
+    return SessionStore(store)
 _chat_history: list[dict[str, str]] = []
 LOW_SIGNAL_LABELS = {"unknown", "other", "uncertain", "unclassified"}
 TRACK_ENTITY_CONFIDENCE_THRESHOLD = 0.9
@@ -190,11 +214,22 @@ class AgentDeps:
     """Aggregate store + edge_client, exposing the duck-typed methods the
     read-only AND write tools call. The write-tool methods (resolve_case,
     insert_correction, dispatch_action) are reachable only when the
-    adjudicate intent's tool whitelist permits them."""
+    adjudicate intent's tool whitelist permits them.
 
-    def __init__(self, store: ReportStore, edge_client: EdgeClient) -> None:
+    FND-02: resolve_case goes through DomainCommandService when the command
+    feature gate is enabled; otherwise the legacy store adapter is used.
+    """
+
+    def __init__(
+        self,
+        store: ReportStore,
+        edge_client: EdgeClient,
+        *,
+        domain_service: DomainCommandService | None = None,
+    ) -> None:
         self._store = store
         self._edge_client = edge_client
+        self._domain = domain_service
 
     def list_case_events(self, case_id: str):
         return self._store.list_case_events(case_id)
@@ -214,8 +249,36 @@ class AgentDeps:
     async def request_context(self, **kwargs):
         return await self._edge_client.request_context(**kwargs)
 
-    def resolve_case(self, *args, **kwargs):
-        return self._store.resolve_case(*args, **kwargs)
+    def resolve_case(self, case_id: str, *args, **kwargs):
+        if self._domain is not None and domain_feature_enabled("COMMAND", "true"):
+            # Support both positional and keyword styles used by tools/callers.
+            final_label = kwargs.get("final_label")
+            final_confidence = kwargs.get("final_confidence")
+            resolution_reason = kwargs.get("resolution_reason")
+            status = kwargs.get("status", "resolved")
+            if args:
+                # legacy positional: (final_label?) — tools use keywords only.
+                pass
+            result = self._domain.execute(
+                DomainCommand(
+                    command_type=COMMAND_RESOLVE_CASE,
+                    case_id=case_id,
+                    actor="agent",
+                    role="agent",
+                    runtime="central-agent-runner",
+                    payload={
+                        "final_label": final_label,
+                        "final_confidence": final_confidence,
+                        "resolution_reason": resolution_reason,
+                        "status": status,
+                        "evidence_refs": kwargs.get("evidence_refs") or [],
+                    },
+                )
+            )
+            if not result.ok:
+                raise RuntimeError(result.error or "domain resolve_case failed")
+            return result.case_snapshot
+        return self._store.resolve_case(case_id, *args, **kwargs)
 
     def insert_correction(self, record):
         return self._store.insert_correction(record)
@@ -225,7 +288,14 @@ class AgentDeps:
 
 
 tool_registry = _build_tool_registry()
-agent_deps = AgentDeps(store, edge_client)
+
+
+def get_agent_deps() -> AgentDeps:
+    return AgentDeps(store, edge_client, domain_service=get_domain_commands())
+
+
+# Kept for import-time compatibility with older tests that read agent_deps.
+agent_deps = AgentDeps(store, edge_client, domain_service=get_domain_commands())
 
 
 def get_runner() -> CentralAgentRunner:
@@ -234,7 +304,8 @@ def get_runner() -> CentralAgentRunner:
         tool_registry=tool_registry,
         intent_router=IntentRouter(),
         store=store,
-        deps=agent_deps,
+        deps=get_agent_deps(),
+        session_store=get_session_store() if domain_feature_enabled("SESSION", "true") else None,
     )
 
 
@@ -775,12 +846,30 @@ async def review_case_with_runner(case_id: str) -> dict[str, Any]:
         edge_confidence=edge_assessment.get("edge_confidence"),
     )
 
-    store.resolve_case(
-        case_id,
-        final_label=analysis["final_label"],
-        final_confidence=analysis["confidence"],
-        resolution_reason=analysis["reason"],
-    )
+    if domain_feature_enabled("COMMAND", "true"):
+        get_domain_commands().execute(
+            DomainCommand(
+                command_type=COMMAND_RESOLVE_CASE,
+                case_id=case_id,
+                actor="http-review",
+                role="review",
+                runtime=REVIEW_RUNTIME_NAME,
+                payload={
+                    "final_label": analysis["final_label"],
+                    "final_confidence": analysis["confidence"],
+                    "resolution_reason": analysis["reason"],
+                    "status": "resolved",
+                    "evidence_refs": [str(primary_event.get("event_id") or "")],
+                },
+            )
+        )
+    else:
+        store.resolve_case(
+            case_id,
+            final_label=analysis["final_label"],
+            final_confidence=analysis["confidence"],
+            resolution_reason=analysis["reason"],
+        )
     decision = "confirm" if analysis["final_label"] == edge_label else "correct"
     review_context = build_review_context(correlation)
     append_review_timeline(
@@ -848,11 +937,27 @@ async def request_case_human_review(
                 "message": f"Case `{case_id}` does not exist.",
             },
         )
-    case = store.mark_case_for_human_review(
-        case_id,
-        reason=request.reason,
-        requested_by=request.requested_by,
-    )
+    if domain_feature_enabled("COMMAND", "true"):
+        result = get_domain_commands().execute(
+            DomainCommand(
+                command_type=COMMAND_REQUEST_HUMAN_REVIEW,
+                case_id=case_id,
+                actor=request.requested_by,
+                role="human",
+                runtime="http-human-review",
+                payload={
+                    "reason": request.reason,
+                    "requested_by": request.requested_by,
+                },
+            )
+        )
+        case = result.case_snapshot or result.extras.get("case") or store.get_case(case_id)
+    else:
+        case = store.mark_case_for_human_review(
+            case_id,
+            reason=request.reason,
+            requested_by=request.requested_by,
+        )
     return HumanReviewResponse(
         status="queued",
         case=CaseRecord(**case),
@@ -919,30 +1024,52 @@ async def submit_case_human_review(
         "review_status": "human_reviewed",
         "created_at": utc_now_iso(),
     }
-    store.insert_correction(correction_payload)
-
     final_status = "dismissed" if _is_dismissal_label(request.final_label) else "resolved"
-    store.resolve_case(
-        case_id,
-        status=final_status,
-        final_label=request.final_label,
-        final_confidence=request.final_confidence or 1.0,
-        resolution_reason=request.reason,
-    )
-    store.append_timeline_entry(
-        case_id,
-        "correction_recorded",
-        {
-            "event_id": primary_event["event_id"],
-            "edge_id": primary_event["edge_id"],
-            "final_label": request.final_label,
-            "reason": request.reason,
-            "review_notes": request.notes,
-            "reviewer": request.reviewer,
-            "review_status": "human_reviewed",
-        },
-        agent_role="review",
-    )
+    timeline_payload = {
+        "event_id": primary_event["event_id"],
+        "edge_id": primary_event["edge_id"],
+        "final_label": request.final_label,
+        "reason": request.reason,
+        "review_notes": request.notes,
+        "reviewer": request.reviewer,
+        "review_status": "human_reviewed",
+    }
+    if domain_feature_enabled("COMMAND", "true"):
+        get_domain_commands().execute(
+            DomainCommand(
+                command_type=COMMAND_SUBMIT_HUMAN_REVIEW,
+                case_id=case_id,
+                actor=request.reviewer,
+                role="human",
+                runtime="http-human-review",
+                payload={
+                    "final_label": request.final_label,
+                    "final_confidence": request.final_confidence or 1.0,
+                    "reason": request.reason,
+                    "status": final_status,
+                    "correction_payload": correction_payload,
+                    "timeline_payload": timeline_payload,
+                    "timeline_entry_type": "correction_recorded",
+                    "agent_role": "review",
+                    "evidence_refs": [primary_event["event_id"]],
+                },
+            )
+        )
+    else:
+        store.insert_correction(correction_payload)
+        store.resolve_case(
+            case_id,
+            status=final_status,
+            final_label=request.final_label,
+            final_confidence=request.final_confidence or 1.0,
+            resolution_reason=request.reason,
+        )
+        store.append_timeline_entry(
+            case_id,
+            "correction_recorded",
+            timeline_payload,
+            agent_role="review",
+        )
     updated_case = store.get_case(case_id)
     return HumanReviewResponse(
         status="recorded",
