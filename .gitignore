@@ -18,6 +18,7 @@ archive/demo_story
 
 # env
 .env
+.venvs/
 
 # CodeGraph tool data
 .codegraph/
@@ -39,40 +40,26 @@ archive/demo_story
 .zcode/
 
 # model files (large binary files)
-# Training assets consolidated under training/ (model/, TrafficLLM/, adapter/)
 svm_model.pkl
 qwen3.5-0.8b/
 *.gguf
 *.bin
-training/adapter
-training/*
-!training/train/
-training/train/*
-!training/train/README.md
-!training/train/docs/
-!training/train/docs/**
-!training/train/edge_trafficllm_vllm/
-training/train/edge_trafficllm_vllm/*
-!training/train/edge_trafficllm_vllm/README.md
-!training/train/edge_trafficllm_vllm/__init__.py
-!training/train/edge_trafficllm_vllm/*.py
-!training/train/edge_trafficllm_vllm/configs/
-!training/train/edge_trafficllm_vllm/configs/**
-!training/train/edge_trafficllm_vllm/scripts/
-!training/train/edge_trafficllm_vllm/scripts/**
-!training/train/edge_trafficllm_vllm/data/
-training/train/edge_trafficllm_vllm/data/*
-!training/train/edge_trafficllm_vllm/data/.gitkeep
-!training/train/edge_trafficllm_vllm/artifacts/
-training/train/edge_trafficllm_vllm/artifacts/*
-!training/train/edge_trafficllm_vllm/artifacts/.gitkeep
-!training/train/edge_trafficllm_vllm/reports/
-training/train/edge_trafficllm_vllm/reports/*
-!training/train/edge_trafficllm_vllm/reports/.gitkeep
 
-# TrafficLLM source (external dependency)
+# Local training assets and external source mirrors
+training/MiniCPM5-1B/
+training/qwen3.5-0.8b/
+training/adapter-qwen3.5-0.8B/
+training/tanwei-adapter-tran-log/
 training/TrafficLLM/
-training/trafficllm_raw_data
+training/trafficllm_raw_data/
+
+# Generated adapter-pipeline data, checkpoints, and reports
+training/adapter_pipeline/data/*
+!training/adapter_pipeline/data/.gitkeep
+training/adapter_pipeline/artifacts/*
+!training/adapter_pipeline/artifacts/.gitkeep
+training/adapter_pipeline/reports/*
+!training/adapter_pipeline/reports/.gitkeep
 data/tran_data
 
 # Uploaded files and test data

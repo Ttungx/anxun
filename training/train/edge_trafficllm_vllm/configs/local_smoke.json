@@ -1,6 +1,0 @@
-{
-  "profile": "local_smoke",
-  "train_per_label": 8,
-  "eval_per_label": 4,
-  "datasets": ["ustc-tfc-2016", "iscx-botnet-2014", "dohbrw-2020", "csic-2010", "dapt-2020"]
-}

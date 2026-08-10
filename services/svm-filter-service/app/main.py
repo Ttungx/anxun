@@ -159,7 +159,7 @@ def load_model():
     logger.error(
         f"No SVM model found at {MODEL_PATH}. "
         "Train one with: python svm-filter-service/models/train_svm.py "
-        "--data-dir training/train/TrafficLLM_Datasets"
+        "--data-dir training/trafficllm_raw_data/TrafficLLM_Datasets"
     )
     return False
 

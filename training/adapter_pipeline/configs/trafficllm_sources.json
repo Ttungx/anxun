@@ -1,0 +1,70 @@
+{
+  "datasets": {
+    "ustc-tfc-2016": {
+      "train_file": "../../trafficllm_raw_data/TrafficLLM_Datasets/ustc-tfc-2016/ustc-tfc-2016_detection_packet_train.json",
+      "test_file": "../../trafficllm_raw_data/TrafficLLM_Datasets/ustc-tfc-2016/ustc-tfc-2016_detection_packet_test.json",
+      "label_map": {
+        "Geodo": "Malware",
+        "Cridex": "Malware",
+        "Tinba": "Malware",
+        "Shifu": "Malware",
+        "Zeus": "Malware",
+        "Miuref": "Malware",
+        "Htbot": "Malware",
+        "Virut": "Malware",
+        "Nsis-ay": "Malware",
+        "Neris": "Malware",
+        "Gmail": "Normal",
+        "SMB": "Normal",
+        "Weibo": "Normal",
+        "WorldOfWarcraft": "Normal",
+        "FTP": "Normal",
+        "MySQL": "Normal",
+        "BitTorrent": "Normal",
+        "Skype": "Normal",
+        "Outlook": "Normal",
+        "Facetime": "Normal"
+      }
+    },
+    "iscx-botnet-2014": {
+      "train_file": "../../trafficllm_raw_data/TrafficLLM_Datasets/iscx-botnet-2014/iscx-botnet_detection_packet_train.json",
+      "test_file": "../../trafficllm_raw_data/TrafficLLM_Datasets/iscx-botnet-2014/iscx-botnet_detection_packet_test.json",
+      "label_map": {
+        "IRC": "C2",
+        "Virut": "C2",
+        "Neris": "C2",
+        "RBot": "C2",
+        "normal": "Normal"
+      }
+    },
+    "dohbrw-2020": {
+      "train_file": "../../trafficllm_raw_data/TrafficLLM_Datasets/dohbrw-2020/dohbrw-2020_detection_packet_train.json",
+      "test_file": "../../trafficllm_raw_data/TrafficLLM_Datasets/dohbrw-2020/dohbrw-2020_detection_packet_test.json",
+      "label_map": {
+        "malicious": "C2",
+        "benign": "Normal"
+      }
+    },
+    "csic-2010": {
+      "train_file": "../../trafficllm_raw_data/TrafficLLM_Datasets/csic-2010/csic-2010_detection_packet_train.json",
+      "test_file": "../../trafficllm_raw_data/TrafficLLM_Datasets/csic-2010/csic-2010_detection_packet_test.json",
+      "label_map": {
+        "malicious": "Exploit",
+        "benign": "Normal"
+      }
+    },
+    "dapt-2020": {
+      "train_file": "../../trafficllm_raw_data/TrafficLLM_Datasets/dapt-2020/dapt-2020_detection_packet_train.json",
+      "test_file": "../../trafficllm_raw_data/TrafficLLM_Datasets/dapt-2020/dapt-2020_detection_packet_test.json",
+      "label_map": {
+        "APT": "C2",
+        "normal": "Normal"
+      }
+    },
+    "app53-2023": {
+      "train_file": "../../trafficllm_raw_data/TrafficLLM_Datasets/app53-2023/app53-2023_detection_packet_train.json",
+      "test_file": "../../trafficllm_raw_data/TrafficLLM_Datasets/app53-2023/app53-2023_detection_packet_test.json",
+      "map_all_labels_to": "Normal"
+    }
+  }
+}

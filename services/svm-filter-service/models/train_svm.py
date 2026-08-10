@@ -13,7 +13,7 @@ Target metrics:
 
 Usage::
 
-    python train_svm.py --data-dir training/train/TrafficLLM_Datasets
+    python train_svm.py --data-dir training/trafficllm_raw_data/TrafficLLM_Datasets
 
 Datasets (JSONL, one ``{"instruction": ..., "output": ...}`` per line):
     - dapt-2020/
@@ -242,7 +242,7 @@ def main():
     parser.add_argument(
         "--data-dir",
         type=str,
-        default="training/train/TrafficLLM_Datasets",
+        default="training/trafficllm_raw_data/TrafficLLM_Datasets",
         help="Root directory containing dataset subfolders",
     )
     parser.add_argument(
