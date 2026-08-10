@@ -2,25 +2,25 @@
 name: ms00-contract-evidence-validation
 description: MS-00 实现、场景、契约和全量入口的实际验证记录
 type: validation
-status: partial
-updated_at: 2026-08-05
+status: passed
+updated_at: 2026-08-09
 ---
 
 # MS-00 Validation：契约与证据基线
 
 ## 结论
 
-MS-00 WP0-WP5 的代码、机械保护、Current Truth 和受影响测试已完成。SS0-A/SS0-B 通过，证据等级为 `Mechanics-Only`；Development Spec 已转为 `implemented`。
+MS-00 WP0-WP5 的代码、机械保护、Current Truth 和受影响测试已完成。SS0-A/SS0-B 通过，证据等级为 `Mechanics-Only`；Development Spec 为 `implemented`。
 
-Validation 保持 `partial`，MS-00 保持 `active`。Windows 全量入口在根测试阶段仍被既有 TD-020 阻断，不能宣称全量绿色，也不能激活 MS-01 或编写下一 Milestone Development Spec。
+2026-08-09，用户确认 adapter 默认禁用、只允许经验证 ModelPackage 显式启用。Compose、部署文档和现有契约由此收敛，TD-020 解除；Windows 全量入口通过。Validation 转为 `passed`，MS-00 可关闭并激活 MS-01。
 
 ## Snapshot
 
-- observed_at：2026-08-05
-- revision：`5427392b6083497165140fcd9a1e80ce2a2da97e`
-- worktree：`dirty`
-- revision note：本轮执行期间 HEAD 从 `71cc723cdf3e993fa96f7437ada08433c87247f9` 前移到 `5427392b6083497165140fcd9a1e80ce2a2da97e`；当前工作树按新决定删除 `CLAUDE.md`，`AGENTS.md` 是唯一入口。本轮未创建 commit，未回滚该既有变更。
-- dirty ownership：工作树包含本轮 MS-00 改动和前序用户/仓库改动；未回滚、未覆盖、未删除无关改动。
+- observed_at：2026-08-09
+- revision：`655eb133b863335f350023096558c5d6c704cf65`
+- worktree：`dirty`；仅含本轮 adapter 默认策略、验证刷新和 MS-01 文档迁移改动。
+- revision note：开始审查时工作树干净；运行 `scripts/test.ps1` 会刷新受跟踪的 SS0 JSON。未创建 commit，未回滚无关改动。
+- dirty ownership：本轮变更均属于 MS-00 关闭与 MS-01 文档工作。
 - baseline registry revision：`acdcc8f4bd2c880604c0fd273183956c0a8fdda1`，保留为 WP0 基线快照；未静默覆盖。
 - rollback：未执行；未暂存、未提交、未推送。
 
@@ -52,8 +52,8 @@ Validation 保持 `partial`，MS-00 保持 `active`。Windows 全量入口在根
 
 | 命令 | exit code | 结果 |
 |---|---:|---|
-| `python -m pytest tests -q` | 1 | 121 passed，1 failed：既有 `TD-020` Compose adapter 默认值冲突。 |
-| `.\scripts\test.ps1` | 1 | SS0 runner 通过；根测试 121 passed、1 failed 后停止，唯一失败为既有 `TD-020`，因此未自动进入后续服务循环。受影响服务已用上表独立命令验证。 |
+| `python -m pytest tests -q` | 0 | 122 passed。 |
+| `.\scripts\test.ps1` | 0 | SS0、root 122、central 295、edge 202、SVM 32、console backend 72、model service 24、frontend 140 和 build 全部通过。 |
 
 `tests/test_correction_export.py` 曾在全量进程中暴露 `app` 包命名污染；SS0 runner 已改为保存/恢复原有 `app` 模块快照，复跑后该项通过，不再作为残余失败。
 
@@ -81,14 +81,16 @@ Validation 保持 `partial`，MS-00 保持 `active`。Windows 全量入口在根
 
 以下属于 MS-00 明确保留的债务，不阻塞无外部依赖 SS0，但阻止证据等级晋升：
 
-- ED-00-01：TrafficLLM train/test capture/session isolation unknown；
-- ED-00-02：full manifest 与 current dataset plan drift，不能重建；
-- ED-00-03：Virut/Neris 跨数据集 label 冲突和 demo pcap provenance 不完整；
+- ED-00-01：TrafficLLM 上游按行随机 95/5 切分，不具备 capture/session 隔离；
+- ED-00-02：full manifest 可重放，但 DoHBrw 完整句子 label 无法命中短字符串映射，导致全部落入 `Suspicious`；属于 plan-intent/behavior drift；
+- ED-00-03：demo pcap source/capture provenance 和 overlap 不完整；
 - ED-00-04：SVM/adapter artifact 缺少 immutable ModelPackage/replay binding；
 - ED-00-05：无真实 External LLM baseline/evaluation report；
 - ED-00-06：当前 raw protection 仍以 key-name 为主，内容级 DLP 未实现；
 - ED-00-07：assignment merge/cross-edge auto-merge concurrency 行为未知；
 - ED-00-09：本地机械保护尚未由 CI 强制。
+
+Virut/Neris、IRC 等标签冲突已移交 MS-01 `ED-01-02`，不再复用 ED-00-03 编号。
 
 未运行证据行：
 
@@ -97,9 +99,7 @@ Validation 保持 `partial`，MS-00 保持 `active`。Windows 全量入口在根
 - MB0-LLM：缺少 GPU/vLLM/frozen eval snapshot，保持 blocked；
 - Docker/真实网络传输/真实 External LLM：不属于 SS0 无外部依赖验证。
 
-全量入口的既有失败不是本次 MS-00 代码回归：
-
-1. `TD-020`：Compose 中 `ENABLE_ADAPTERS=true`，既有契约测试要求 `false`；相关 Compose/测试文件不在本次 MS-00 改动中。
+TD-020 已解决：默认部署使用 `ENABLE_ADAPTERS=false`、空 adapter 名称和路径；adapter 仅在 ModelPackage 证据接受后显式启用。训练环境渲染器仍可为一次显式 adapter 部署生成 `ENABLE_ADAPTERS=true`，不改变系统默认值。
 
 全量 SS0 输出还出现一次非阻断的 Loguru JSON formatter `KeyError: '"timestamp"'`，场景断言和 exit code 不受影响；日志格式修复不在 MS-00 Spec 范围内。
 
@@ -130,8 +130,8 @@ Validation 保持 `partial`，MS-00 保持 `active`。Windows 全量入口在根
 | WP2 SS0-A/SS0-B | passed |
 | WP3 机器可读 registry | parseable；模型历史仍 unverified |
 | WP4 机械保护与前后端字段同步 | passed |
-| WP5 Validation/full entrypoint | partial；全量入口受既有 TD-020 阻断 |
-| MS-00 Milestone | `active`，不可转 `validated` |
-| MS-01 | 未激活；没有编写下一 Development Spec |
+| WP5 Validation/full entrypoint | passed；Windows 全量入口 exit 0 |
+| MS-00 Milestone | `validated` |
+| MS-01 | 可转 `active`；先保存 Research Artifact，再评审 draft Development Spec |
 
-下一授权步骤只有：处理 Validation 中已登记的既有 harness/Compose 阻断后重跑最低验证和 `.\scripts\test.ps1`。在 Validation 变为 `passed` 前，不得关闭 MS-00 或激活 MS-01。
+下一步：激活 MS-01，按其 Research Artifact 评审 7/8B ModelPackage Development Spec。Validation 通过不提升模型效果证据；MS-00 SS0 仍只到 `Mechanics-Only`。

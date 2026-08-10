@@ -2,18 +2,18 @@
 name: ms00-contract-evidence-baseline
 description: 固化领域契约、威胁覆盖和可执行评估基线
 type: milestone
-status: active
-updated_at: 2026-08-05
+status: validated
+updated_at: 2026-08-09
 ---
 
 # MS-00：契约与证据基线
 
 ## 当前状态
 
-- WP0-WP5 实现、受影响测试和 Current Truth 已完成。
-- Development Spec 已转为 `implemented`。
-- [Validation](../validation/00-contract-evidence-baseline.md) 为 `partial`：全量入口仍被既有 harness/Compose 阻断。
-- MS-00 保持 `active`；未激活 MS-01，也未编写下一 Milestone Development Spec。
+- WP0-WP5 实现、Current Truth 和机械保护已完成。
+- Development Spec 为 `implemented`；[Validation](../validation/00-contract-evidence-baseline.md) 为 `passed`。
+- 2026-08-09 Windows 全量入口通过；MS-00 转为 `validated`。
+- 证据等级仍为 `Mechanics-Only`；模型效果和真实环境证据没有随状态关闭而提升。
 
 ## 可验证结果
 

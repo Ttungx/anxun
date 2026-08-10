@@ -30,6 +30,15 @@ docker compose --profile multi-edge up -d
 | `EDGE_CONTEXT_URL_MAP` | central-to-edge context retrieval 路由 |
 | `CENTRAL_AGENT_DB_PATH` | central SQLite 路径 |
 | `EXTERNAL_LLM_BASE_URL` / `EXTERNAL_LLM_API_KEY` / `EXTERNAL_LLM_MODEL` | central LLM 接入 |
+| `ENABLE_ADAPTERS` | 模型服务是否加载 LoRA adapter；默认 `false` |
+| `DEFAULT_ADAPTER` / `DEFAULT_ADAPTER_PATH` | 显式启用 adapter 时的名称与只读挂载路径 |
+
+## Edge 模型部署默认值
+
+- `central-edge-model-service` 默认只加载基础模型；Compose 使用 `ENABLE_ADAPTERS=false`。
+- adapter 不因本地目录存在而自动启用。只有完成 ModelPackage 验证并显式提供名称、路径和启用开关后才加载。
+- `DEFAULT_ADAPTER`、`DEFAULT_ADAPTER_PATH` 为空表示没有默认 adapter，不是配置错误。
+- 回滚到基础模型时清空 adapter 名称/路径并恢复 `ENABLE_ADAPTERS=false`；不覆盖模型或 adapter 工件。
 
 ## 持久化与 retention
 

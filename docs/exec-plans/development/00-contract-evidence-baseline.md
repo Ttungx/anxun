@@ -145,7 +145,7 @@ MS-00 不重训模型。若现有 SVM baseline 可在不覆盖工件的临时输
 - `services/central-agent/app/storage.py:21`：Case/action/correction 持久化；
 - `services/central-agent/app/main.py:983`：analyze 出境路径；
 - `services/console/frontend/src/types/api.ts:263`：CaseActionRecord；
-- `training/train/edge_trafficllm_vllm/configs/dataset_plan.json`：当前 label mapping；
+- `training/adapter_pipeline/configs/trafficllm_sources.json`：当前 label mapping 输入；
 - `training/tanwei-adapter-tran-log/processed_data/manifest.json`：现有 full run manifest；
 - `scripts/test.ps1`：主验证入口。
 

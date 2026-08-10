@@ -4,17 +4,21 @@
   "generated_at": "2026-08-05",
   "revision": "acdcc8f4bd2c880604c0fd273183956c0a8fdda1",
   "worktree_state": "dirty-preexisting",
+  "reviewed_at": "2026-08-09",
+  "reviewed_revision": "655eb133b863335f350023096558c5d6c704cf65",
+  "review_scope": "evidence-correction-only; artifact hashes remain bound to the WP0 snapshot",
   "private_assets_included": false,
   "artifacts": {
     "dataset_plan": {
       "path": "training/train/edge_trafficllm_vllm/configs/dataset_plan.json",
       "sha256": "9dad177eef2a6330bc5a647c65bd91254e815b5cb991386ea3c3aff0bab77276",
-      "status": "current-config"
+      "status": "removed-historical-config",
+      "current_successor": "training/adapter_pipeline/configs/trafficllm_sources.json"
     },
     "modelscope_full_config": {
       "path": "training/train/edge_trafficllm_vllm/configs/modelscope_full.json",
       "sha256": "a2b8e0fc6bb1a5e3bf3412313ab519e665d8c1b4ae3924925ba6e20a0c78efb8",
-      "status": "current-config"
+      "status": "removed-historical-config"
     },
     "processed_manifest": {
       "path": "training/tanwei-adapter-tran-log/processed_data/manifest.json",
@@ -76,12 +80,20 @@
           "iscx-botnet-2014": "C2"
         },
         "status": "unresolved"
+      },
+      {
+        "family": "IRC",
+        "labels": {
+          "edge_dataset_plan": "C2",
+          "svm_feature_extractor": "Normal"
+        },
+        "status": "unresolved"
       }
     ],
     "split_unit": {
-      "trafficllm_train_test": "unknown",
+      "trafficllm_train_test": "row-level-random-95-5",
       "svm": "row-level-random-split",
-      "capture_or_session_isolation": "unknown"
+      "capture_or_session_isolation": "not-present"
     },
     "overlap_register": {
       "demo_vs_training_family": "overlap-present",
@@ -109,13 +121,14 @@
       }
     },
     "current_plan_is_preserved": true,
+    "replay_result": "counts-reproduced-from-current-code-and-plan",
     "differences": [
-      "manifest contains Suspicious counts not explained by current dataset_plan label mappings",
-      "current plan includes dapt-2020 while manifest has no dataset-level provenance",
-      "DoHBrw malicious maps to C2 in current plan but cannot explain full manifest counts",
-      "full manifest cannot be regenerated from current plan without missing source/split evidence"
+      "DoHBrw raw outputs are full sentences while dataset_plan keys are short benign/malicious labels",
+      "exact-string mapping therefore misses every DoHBrw row and sends all 47500 train rows to Suspicious",
+      "DoHBrw benign rows contaminate the Suspicious gold label",
+      "manifest is numerically reproducible, but plan intent and mapping behavior disagree"
     ],
-    "status": "unresolved-drift"
+    "status": "reproducible-with-mapping-defect"
   },
   "demo_samples": [
     {
@@ -167,8 +180,8 @@
     }
   ],
   "evidence_debt": [
-    "ED-00-01: TrafficLLM train/test capture or session isolation is unknown",
-    "ED-00-02: full manifest cannot be regenerated from current dataset plan",
+    "ED-00-01: TrafficLLM train/test uses row-level random 95/5 splitting and has no capture/session isolation",
+    "ED-00-02: full manifest is reproducible, but DoHBrw exact-string mapping is dead and contaminates Suspicious labels",
     "ED-00-03: demo pcap source/capture provenance and overlap are incomplete",
     "ED-00-04: SVM and adapter artifacts lack immutable ModelPackage/replay binding",
     "ED-00-05: no LLM baseline/evaluation report; real-environment evidence is zero",

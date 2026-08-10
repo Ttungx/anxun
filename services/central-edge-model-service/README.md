@@ -4,7 +4,7 @@
 
 ## Runtime contract
 
-- Host mount: `./model:/models:ro`
+- Compose host mount: `./training:/models:ro`
 - In-container model path: `/models/qwen3.5-0.8b`
 - Default model name: `qwen3.5-0.8b`
 - External edge entrypoint: `/v1/chat/completions`
@@ -15,9 +15,9 @@
 ## Adapter runtime
 
 - `ENABLE_ADAPTERS=false` keeps the service on the base model only.
-- `DEFAULT_ADAPTER` names the adapter that should be forwarded by default.
-- `DEFAULT_ADAPTER_PATH` points vLLM at the mounted adapter path.
-- Competition cutover uses `qwen3.5-0.8b-competition` mounted from `./adapter/checkpoint-128793`.
+- `DEFAULT_ADAPTER` names an explicitly selected adapter; it is empty by default.
+- `DEFAULT_ADAPTER_PATH` points vLLM at the selected read-only path; it is empty by default.
+- An adapter is enabled only after its ModelPackage evidence is accepted. Local checkpoint presence does not make it the deployment default.
 - `VLLM_MAX_LORA_RANK=32` controls the LoRA rank budget passed to `vllm serve`.
 - When adapters are enabled, requests without a `model` or with the base `MODEL_NAME` are forwarded as `DEFAULT_ADAPTER`.
 - When adapters are disabled and a request omits `model`, the proxy forwards `MODEL_NAME`.
@@ -31,6 +31,6 @@
 ## Local run example
 
 ```bash
-docker build -t central-edge-model-service:latest -f services/central-edge-model-service/Dockerfile ./central-edge-model-service
-docker run --rm -p 8090:8090 -v ./model:/models:ro central-edge-model-service:latest
+docker build -t central-edge-model-service:latest services/central-edge-model-service
+docker run --rm -p 8090:8090 -v ./training:/models:ro central-edge-model-service:latest
 ```

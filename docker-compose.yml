@@ -22,9 +22,9 @@ services:
       - MODEL_NAME=qwen3.5-0.8b
       - VLLM_GPU_MEMORY_UTILIZATION=0.8
       - API_KEY=${CLASSIFICATION_API_KEY:-}
-      - ENABLE_ADAPTERS=true
-      - DEFAULT_ADAPTER=qwen3.5-0.8b-competition
-      - DEFAULT_ADAPTER_PATH=/models/adapter/checkpoint-128793
+      - ENABLE_ADAPTERS=false
+      - DEFAULT_ADAPTER=
+      - DEFAULT_ADAPTER_PATH=
       - VLLM_MAX_LORA_RANK=32
     deploy:
       resources:

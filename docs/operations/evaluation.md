@@ -36,8 +36,9 @@ SS0-A/SS0-B 只使用 synthetic edge result、内存/临时 SQLite、mocked fail
 
 ## Current limitations
 
-- TrafficLLM 的 capture/session 隔离无本地证据；
-- full manifest 与当前 dataset plan 存在 drift，Virut/Neris 跨数据集 label 冲突；
+- TrafficLLM 上游按行随机 95/5 切分，不提供 capture/session 隔离；当前镜像不能支撑真 capture-level 声明；
+- full manifest 数量可由当前代码与 plan 重放，但 DoHBrw 使用完整句子 output，无法命中短字符串 mapping，导致全部落入 `Suspicious`；
+- Virut/Neris 在 USTC 与 ISCX 之间存在 `Malware`/`C2` 冲突，SVM 还把 IRC 视为 `Normal`；
 - `svm_model.pkl` 不在 Git，历史模型不能从仓库直接重建；
 - 当前没有可用 LLM baseline/eval report；
 - raw guard 仍主要是递归键名保护；内容级 DLP、API authentication 和 CI enforcement 是 Evidence Debt；

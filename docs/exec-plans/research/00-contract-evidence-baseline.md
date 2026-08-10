@@ -102,10 +102,10 @@ subagent 未修改文件、未运行测试。Lead 通过 CodeGraph 和本地文�
 
 - TrafficLLM 数据镜像位于 `training/trafficllm_raw_data/TrafficLLM_Datasets/`，被 Git 忽略；上游 train/test 的 capture/session 隔离方法在本地没有证据。
 - 当前 `dataset_plan.json` 对同名家族存在跨数据集标签冲突：Virut/Neris 在 USTC-TFC2016 映射为 `Malware`，在 ISCX-Botnet2014 映射为 `C2`。
-- 已有全量 manifest 记录 `Suspicious=47500`、`C2=23750`，但当前 plan 把 DoHBrw malicious 映射为 `C2`，并包含 9500 条 DAPT 训练数据。现有 manifest 无法由当前配置解释，见 `training/tanwei-adapter-tran-log/processed_data/manifest.json` 与 `training/train/edge_trafficllm_vllm/configs/dataset_plan.json`。
+- 已有全量 manifest 记录 `Suspicious=47500`、`C2=23750`，但当前 source plan 把 DoHBrw malicious 映射为 `C2`，并包含 DAPT 数据。现有 manifest 无法由当前配置解释，见 `training/tanwei-adapter-tran-log/processed_data/manifest.json` 与 `training/adapter_pipeline/configs/trafficllm_sources.json`。
 - SVM 训练采用行级随机切分；没有 capture/session 隔离证据。`svm_model.pkl` 被 `.gitignore` 排除，当前 metadata/scaler 不能单独证明模型可重建。
 - 全量 adapter run 使用 `--disable-eval`，`trainer_state.json` 没有 best metric 或 eval history；仓库内评估报告目录没有可用 LLM baseline 报告。
-- local smoke preflight 默认查找 `training/train/TrafficLLM_Datasets` 和旧 adapter 路径；本机真实数据镜像和基座模型位于其他路径，默认 preflight 当前失败。
+- 2026-08-10 目录治理已删除绑定旧 Qwen/stage1 的 local smoke preflight；当前仅保留 `training/adapter_pipeline/configs/local_preflight.json` 作为小样本数据管线输入，MiniCPM5 无 optimizer preflight 尚未实施。
 - `Gmail.pcap`、`Miuref_0.05.pcap`、`Tinba.pcap` 均属于当前训练标签计划中的家族。它们可以验证链路 mechanics，不能证明跨家族泛化或真实环境效果。
 - `scripts/test.ps1` 覆盖代码与前端验证，但不运行模型评估或完整 System Scenario。
 
