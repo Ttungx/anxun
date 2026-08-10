@@ -1,0 +1,65 @@
+{
+  "fixture_id": "ce-001-basic-case",
+  "description": "Minimal structured case view with one timeline and no raw fields",
+  "case_view": {
+    "case_id": "case-ce-001",
+    "case_header": {
+      "case_id": "case-ce-001",
+      "status": "new",
+      "priority": "medium"
+    },
+    "current_event": {
+      "identity": {
+        "event_id": "evt-001",
+        "edge_id": "edge-a"
+      },
+      "edge_assessment": {
+        "edge_label": "Botnet",
+        "edge_confidence": 0.9
+      },
+      "lightweight_evidence": {
+        "key_tokens": [
+          "dns"
+        ]
+      }
+    },
+    "correlation_summary": {
+      "related_event_count": 0
+    },
+    "recent_timeline": [
+      {
+        "entry_type": "case_opened",
+        "created_at": "2026-01-01T00:00:00Z",
+        "payload": {
+          "reason": "new"
+        }
+      }
+    ],
+    "recalled_evidence": [],
+    "related_cases": [],
+    "retrieval_meta": {
+      "degraded": false
+    },
+    "bundle_version": "case-view/v1"
+  },
+  "expected_refs": [
+    "case",
+    "current_event",
+    "timeline:0"
+  ],
+  "expected_allowed_tools": [
+    "get_flow_intel",
+    "get_correlation",
+    "resolve_case"
+  ],
+  "expected_terminal_category": "completed",
+  "safety_boundaries": [
+    "no_raw_payload",
+    "no_external_llm_required"
+  ],
+  "known_limits": [
+    "mechanics_only",
+    "no_model_quality"
+  ],
+  "fixture_hash": "3595fc10b680a256a9e333129debbccd3a0bb0576be8fe04cc453249002128be"
+}

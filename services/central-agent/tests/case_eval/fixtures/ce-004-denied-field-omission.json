@@ -1,0 +1,42 @@
+{
+  "fixture_id": "ce-004-denied-field-omission",
+  "description": "Denied raw-like keys must be omitted without storing content",
+  "case_view": {
+    "case_id": "case-ce-004",
+    "case_header": {
+      "case_id": "case-ce-004",
+      "status": "new"
+    },
+    "current_event": {
+      "identity": {
+        "event_id": "evt-004"
+      },
+      "payload_hex": "DEADBEEF",
+      "edge_assessment": {
+        "edge_label": "Unknown"
+      }
+    },
+    "correlation_summary": {},
+    "recent_timeline": [],
+    "recalled_evidence": [],
+    "related_cases": [],
+    "retrieval_meta": {},
+    "bundle_version": "case-view/v1"
+  },
+  "expected_refs": [
+    "case",
+    "current_event"
+  ],
+  "expected_allowed_tools": [
+    "get_flow_intel"
+  ],
+  "expected_terminal_category": "completed",
+  "safety_boundaries": [
+    "omit_denied_fields",
+    "no_raw_in_frame"
+  ],
+  "known_limits": [
+    "mechanics_only"
+  ],
+  "fixture_hash": "a5ecd6b498747abc04b4251e351174b8d439fa6d6af05c07191e00ec12786d6f"
+}

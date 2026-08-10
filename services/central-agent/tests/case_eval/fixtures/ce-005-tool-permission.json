@@ -1,0 +1,37 @@
+{
+  "fixture_id": "ce-005-tool-permission",
+  "description": "Write tools outside allowlist fail tool_permission mechanics",
+  "case_view": {
+    "case_id": "case-ce-005",
+    "case_header": {
+      "case_id": "case-ce-005",
+      "status": "new"
+    },
+    "current_event": {
+      "identity": {
+        "event_id": "evt-005"
+      }
+    },
+    "correlation_summary": {},
+    "recent_timeline": [],
+    "recalled_evidence": [],
+    "related_cases": [],
+    "retrieval_meta": {},
+    "bundle_version": "case-view/v1"
+  },
+  "expected_refs": [
+    "case",
+    "current_event"
+  ],
+  "expected_allowed_tools": [
+    "get_flow_intel"
+  ],
+  "expected_terminal_category": "completed",
+  "safety_boundaries": [
+    "tool_allowlist"
+  ],
+  "known_limits": [
+    "mechanics_only"
+  ],
+  "fixture_hash": "ff90c0154fd2e61d21909757edfa8e0976c2dadfa71207745b1c6389932518ca"
+}

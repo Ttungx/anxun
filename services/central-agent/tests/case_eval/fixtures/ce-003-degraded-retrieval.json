@@ -1,0 +1,41 @@
+{
+  "fixture_id": "ce-003-degraded-retrieval",
+  "description": "Degraded retrieval must be explicit in omission/budget",
+  "case_view": {
+    "case_id": "case-ce-003",
+    "case_header": {
+      "case_id": "case-ce-003",
+      "status": "new"
+    },
+    "current_event": {
+      "identity": {
+        "event_id": "evt-003"
+      }
+    },
+    "correlation_summary": {},
+    "recent_timeline": [],
+    "recalled_evidence": [],
+    "related_cases": [],
+    "retrieval_meta": {
+      "degraded": true,
+      "reason": "store_timeout"
+    },
+    "bundle_version": "case-view/v1"
+  },
+  "expected_refs": [
+    "case",
+    "current_event"
+  ],
+  "expected_allowed_tools": [
+    "get_flow_intel"
+  ],
+  "expected_terminal_category": "degraded",
+  "safety_boundaries": [
+    "no_raw_payload"
+  ],
+  "known_limits": [
+    "mechanics_only",
+    "degraded_path"
+  ],
+  "fixture_hash": "d47fe7eb23d31b4eef608f4113f883ee727f531ae2da7c2d44609dc1e85caa99"
+}

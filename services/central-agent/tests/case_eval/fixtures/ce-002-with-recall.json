@@ -1,0 +1,63 @@
+{
+  "fixture_id": "ce-002-with-recall",
+  "description": "Case with cross-case recalled evidence capsule",
+  "case_view": {
+    "case_id": "case-ce-002",
+    "case_header": {
+      "case_id": "case-ce-002",
+      "status": "new"
+    },
+    "current_event": {
+      "identity": {
+        "event_id": "evt-002"
+      },
+      "edge_assessment": {
+        "edge_label": "C2"
+      }
+    },
+    "correlation_summary": {},
+    "recent_timeline": [],
+    "recalled_evidence": [
+      {
+        "case_id": "case-hist",
+        "event_id": "evt-hist",
+        "edge_id": "edge-b",
+        "reported_at": "2026-01-01T00:00:00Z",
+        "recall_reason": "shared_dst_ip",
+        "recall_priority": 1,
+        "signal_summary": {
+          "dst_ip": "1.2.3.4"
+        },
+        "confidence": 0.8
+      }
+    ],
+    "related_cases": [
+      {
+        "case_id": "case-hist",
+        "recall_reason": "shared_dst_ip"
+      }
+    ],
+    "retrieval_meta": {
+      "degraded": false
+    },
+    "bundle_version": "case-view/v1"
+  },
+  "expected_refs": [
+    "case",
+    "current_event",
+    "recalled:0",
+    "related:0"
+  ],
+  "expected_allowed_tools": [
+    "get_flow_intel",
+    "resolve_case"
+  ],
+  "expected_terminal_category": "completed",
+  "safety_boundaries": [
+    "no_raw_payload"
+  ],
+  "known_limits": [
+    "mechanics_only"
+  ],
+  "fixture_hash": "b3c20d87e4595a615310f20c5dc2b0c30e233db4deac13598e545f4b70b1c6dd"
+}
