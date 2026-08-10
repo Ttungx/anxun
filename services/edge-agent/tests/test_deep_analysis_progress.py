@@ -22,13 +22,15 @@ def test_build_deep_analysis_snapshot_includes_completed_and_queue_counters():
 
     assert snapshot["overall_progress"] == 75
     assert snapshot["stage_progress"] == 40
-    assert snapshot["counters"] == {
-        "completed": 4,
-        "queued": 0,
-        "inflight": 2,
-        "total_windows": 10,
-        "pending_promotion": 0,
-    }
+    assert snapshot["counters"]["completed"] == 4
+    assert snapshot["counters"]["queued"] == 0
+    assert snapshot["counters"]["inflight"] == 2
+    assert snapshot["counters"]["total_windows"] == 10
+    assert snapshot["counters"]["pending_promotion"] == 0
+    assert snapshot["counters"]["submitted"] == 2
+    assert snapshot["counters"]["analyzed"] == 0
+    assert snapshot["counters"]["failed"] == 0
+    # queue_depth includes pending so only-pending work is observable.
     assert snapshot["queue_depth"] == 2
     assert snapshot["message"] == "深度分析处理中"
     assert snapshot["replay_cursor"] == {"packets_ingested": 2048, "total_packets": 4096}
@@ -70,3 +72,24 @@ def test_build_deep_analysis_snapshot_counts_queued_and_pending_promotion():
 
     assert snapshot["counters"]["queued"] == 1
     assert snapshot["counters"]["pending_promotion"] == 1
+    assert snapshot["queue_depth"] == 2
+
+
+def test_build_deep_analysis_snapshot_queue_depth_includes_only_pending():
+    scheduler = DeepAnalysisScheduler(max_inflight=2, promotion_confidence=0.85)
+    scheduler.enqueue(
+        ScheduledWindow(window_id="pending-only", flow_key=("5.5.5.5", 1, "6.6.6.6", 2, "TCP"), svm_confidence=0.40)
+    )
+
+    snapshot = build_deep_analysis_snapshot(
+        completed_count=0,
+        total_windows=1,
+        scheduler=scheduler,
+        replay_cursor={"packets_ingested": 0, "total_packets": 0},
+        active_window_count=0,
+    )
+
+    assert snapshot["counters"]["queued"] == 0
+    assert snapshot["counters"]["inflight"] == 0
+    assert snapshot["counters"]["pending_promotion"] == 1
+    assert snapshot["queue_depth"] == 1

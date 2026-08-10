@@ -16,12 +16,16 @@ def build_deep_analysis_snapshot(
     safe_total_windows = max(total_windows, 1)
     overall_progress = 65 + int((completed_count / safe_total_windows) * 25)
     stage_progress = int((completed_count / safe_total_windows) * 100)
+    counts = scheduler.snapshot_counts()
     counters = {
         "completed": completed_count,
-        "queued": scheduler.queued_count,
-        "inflight": scheduler.inflight_count,
+        "queued": counts["queued"],
+        "inflight": counts["inflight"],
         "total_windows": safe_total_windows,
-        "pending_promotion": scheduler.pending_promotion_count,
+        "pending_promotion": counts["pending_promotion"],
+        "submitted": counts["submitted"],
+        "analyzed": counts["analyzed"],
+        "failed": counts["failed"],
     }
     return {
         "overall_progress": min(overall_progress, 90),
@@ -30,5 +34,6 @@ def build_deep_analysis_snapshot(
         "message": "深度分析处理中",
         "replay_cursor": dict(replay_cursor),
         "active_window_count": active_window_count,
-        "queue_depth": scheduler.queued_count + scheduler.inflight_count,
+        # queue_depth must include pending so only-pending work is visible.
+        "queue_depth": counts["queue_depth"],
     }

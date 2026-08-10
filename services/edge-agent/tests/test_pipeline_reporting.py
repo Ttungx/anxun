@@ -475,6 +475,79 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(task.stage, main.TaskStage.FAILED)
         self.assertEqual(task.progress, 0)
         self.assertTrue(task.error)
+        # FND-01: provider failure is observed without changing task-failed semantics.
+        failures = getattr(task, "provider_failures", None) or []
+        self.assertEqual(len(failures), 1)
+        self.assertEqual(failures[0]["provider"], "svm-filter-service")
+        self.assertEqual(failures[0]["error_code"], "SVM_SERVICE_UNAVAILABLE")
+        self.assertIn("queued", failures[0]["queue_snapshot"])
+
+    async def test_pipeline_analyzes_only_pending_low_confidence_windows(self):
+        """Low-confidence windows must not silently complete without deep analysis."""
+        task = main.Task(task_id="task-only-pending", pcap_path="/tmp/fake.pcap", pcap_size=512)
+        main.tasks[task.task_id] = task
+
+        flow = SimpleNamespace(
+            five_tuple=SimpleNamespace(
+                to_dict=lambda: {
+                    "src_ip": "10.0.0.9",
+                    "dst_ip": "1.1.1.1",
+                    "src_port": 4444,
+                    "dst_port": 53,
+                    "protocol": "UDP",
+                }
+            ),
+            start_time=1712655000,
+            end_time=1712655060,
+            packet_count=4,
+            total_bytes=800,
+        )
+        flow_processor = SimpleNamespace(
+            process_pcap=lambda _: ([flow], {"total_packets": 4}),
+            extract_unified_features=lambda _: {"feature": 1},
+            flow_to_text=lambda _: "low confidence dns flow",
+        )
+        tokenizer = SimpleNamespace(
+            tokenize_flow=lambda **_: ("prompt", 8, False),
+            parse_llm_response=lambda _: {
+                "primary_label": "Botnet",
+                "final_label": "Botnet",
+                "llm_raw_label": "Botnet",
+                "llm_confidence": 0.7,
+                "final_reason": "suspicious dns",
+                "guardrail_candidate": False,
+                "evidence_signals": [],
+            },
+        )
+        model_client = SimpleNamespace(classify=AsyncMock(return_value='{"label":"Botnet"}'))
+
+        with patch.object(main, "FlowProcessor", return_value=flow_processor), patch.object(
+            main, "TrafficTokenizer", return_value=tokenizer
+        ), patch.object(
+            main,
+            "call_svm_service",
+            AsyncMock(
+                return_value={
+                    "prediction": 1,
+                    "confidence": 0.40,
+                    "boundary_recall": True,
+                }
+            ),
+        ), patch.object(main, "build_classification_model_client", return_value=model_client), patch.object(
+            main.central_reporter, "report_event", AsyncMock(return_value={"status": "skipped"})
+        ), patch.object(
+            main.central_reporter, "report", AsyncMock(return_value={"status": "skipped"})
+        ):
+            await main.run_detection_pipeline(task.task_id)
+
+        self.assertEqual(task.status, main.TaskStage.COMPLETED)
+        self.assertEqual(task.result["statistics"]["llm_windows_analyzed"], 1)
+        self.assertEqual(task.result["statistics"]["boundary_recalled_flows"], 1)
+        self.assertEqual(task.result["statistics"]["svm_positive_flows"], 1)
+        conservation = task.result["statistics"]["window_conservation"]
+        self.assertEqual(conservation["submitted"], conservation["analyzed"] + conservation["failed"])
+        self.assertEqual(len(task.result["threats"]), 1)
+        self.assertEqual(task.result["threats"][0]["flow_metadata"]["boundary_recall"], "true")
 
     async def test_edge_context_endpoint_returns_correlated_flows(self):
         main.evidence_cache.put(

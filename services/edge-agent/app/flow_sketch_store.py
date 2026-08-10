@@ -53,7 +53,14 @@ class FlowSketchStore:
         to become a candidate for SVM prefiltering. The gap between the two
         is exactly the "flow sketch → flow reconstruction" window surfaced as
         independent pipeline stages to the console.
+
+        ``short_flows`` counts observed-but-not-ready flows (< min packets);
+        these never enter SVM and are the FND-01 short-flow observability unit.
         """
         observed = len(self._items)
         ready = sum(1 for sketch in self._items.values() if sketch.prefilter_ready)
-        return {"observed": observed, "prefilter_ready": ready}
+        return {
+            "observed": observed,
+            "prefilter_ready": ready,
+            "short_flows": max(0, observed - ready),
+        }

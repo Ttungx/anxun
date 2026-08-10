@@ -27,6 +27,8 @@ class SuspiciousWindow:
     payload_preview: List[str] = field(default_factory=list)
     close_reason: Optional[str] = None
     svm_confidence: float = 1.0
+    # "true" | "false" | "unknown" — never invent false when SVM omitted the field.
+    boundary_recall: str = "unknown"
 
 
 class SuspiciousWindowManager:
@@ -57,6 +59,7 @@ class SuspiciousWindowManager:
         flow_key: FlowKey,
         packet: PacketEnvelope,
         svm_confidence: float = 1.0,
+        boundary_recall: str = "unknown",
     ) -> List[SuspiciousWindow]:
         window = self._active.get(flow_key)
         if window is None:
@@ -66,6 +69,7 @@ class SuspiciousWindowManager:
                 started_at=packet.timestamp,
                 last_seen_at=packet.timestamp,
                 svm_confidence=svm_confidence,
+                boundary_recall=boundary_recall,
             )
             self._active[flow_key] = window
 
@@ -75,6 +79,7 @@ class SuspiciousWindowManager:
         if packet.payload_preview:
             window.payload_preview.append(packet.payload_preview)
         window.svm_confidence = max(window.svm_confidence, svm_confidence)
+        window.boundary_recall = _merge_boundary_recall(window.boundary_recall, boundary_recall)
 
         if "FIN" in packet.tcp_flags or "RST" in packet.tcp_flags:
             return [self._close(flow_key, "flow_closed")]
@@ -117,3 +122,11 @@ class SuspiciousWindowManager:
             time_limit_seconds=self.time_limit_seconds,
             idle_timeout_seconds=self.idle_timeout_seconds,
         )
+
+
+def _merge_boundary_recall(left: str, right: str) -> str:
+    if left == "true" or right == "true":
+        return "true"
+    if left == "false" and right == "false":
+        return "false"
+    return "unknown"

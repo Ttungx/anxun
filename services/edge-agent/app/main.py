@@ -64,7 +64,11 @@ from .task_manager import (
 )
 from .traffic_tokenizer import TrafficTokenizer
 from .windowing import PacketEnvelope, SuspiciousWindow, SuspiciousWindowManager
-from .deep_analysis_scheduler import DeepAnalysisScheduler, ScheduledWindow
+from .deep_analysis_scheduler import (
+    DeepAnalysisScheduler,
+    ScheduledWindow,
+    normalize_boundary_recall,
+)
 from .deep_analysis_progress import build_deep_analysis_snapshot
 from .flow_sketch_store import FlowSketchStore
 from .streaming_replay import StreamingReplayDriver
@@ -309,8 +313,41 @@ def enqueue_window(scheduler: DeepAnalysisScheduler, window: SuspiciousWindow) -
             close_reason=window.close_reason,
             svm_confidence=window.svm_confidence,
             payload_preview=window.payload_preview,
+            boundary_recall=getattr(window, "boundary_recall", "unknown") or "unknown",
         )
     )
+
+
+def record_provider_failure(
+    task: Task,
+    *,
+    provider: str,
+    error_code: str,
+    message: str,
+    affected_stage: str,
+    queue_snapshot: dict[str, Any] | None = None,
+) -> None:
+    """Additive structured observation for current provider failures.
+
+    Does not change task-failed semantics; callers still mark the task failed.
+    """
+    failures = getattr(task, "provider_failures", None)
+    if not isinstance(failures, list):
+        failures = []
+        task.provider_failures = failures
+    entry = {
+        "provider": provider,
+        "error_code": error_code,
+        "message": message,
+        "affected_stage": affected_stage,
+        "recorded_at": utc_now_iso(),
+        "queue_snapshot": dict(queue_snapshot or {}),
+    }
+    failures.append(entry)
+    counters = dict(getattr(task, "stage_counters", None) or {})
+    counters["provider_failures"] = len(failures)
+    counters["last_provider_failure"] = entry
+    task.stage_counters = counters
 
 
 # ============================================================
@@ -547,6 +584,12 @@ async def run_detection_pipeline(task_id: str):
             observation_policy=observation_policy,
         )
         normal_count = 0
+        short_flow_count = 0
+        svm_negative_count = 0
+        svm_positive_count = 0
+        boundary_recalled_count = 0
+        observed_flow_count = 0
+        prefilter_ready_count = 0
         logger.info(f"[Task {task_id}] Stage 1: Packet intake")
         if can_use_strict_streaming_replay(task, flow_processor):
             total_packets, packet_stream = build_packet_replay_source(task, flow_processor)
@@ -648,12 +691,28 @@ async def run_detection_pipeline(task_id: str):
 
                     if ready and flow_key not in evaluated_flows:
                         features = flow_processor.extract_unified_features(flow)
-                        svm_result = await call_svm_service(features)
+                        try:
+                            svm_result = await call_svm_service(features)
+                        except HTTPException as exc:
+                            detail = exc.detail if isinstance(exc.detail, dict) else {}
+                            record_provider_failure(
+                                task,
+                                provider="svm-filter-service",
+                                error_code=str(detail.get("error_code") or "SVM_SERVICE_UNAVAILABLE"),
+                                message=str(detail.get("message") or exc.detail or "SVM unavailable"),
+                                affected_stage=TaskStage.SVM_PREFILTER,
+                                queue_snapshot=scheduler.snapshot_counts(),
+                            )
+                            raise
                         evaluated_flows.add(flow_key)
+                        boundary_prov = normalize_boundary_recall(svm_result.get("boundary_recall"))
+                        if boundary_prov == "true":
+                            boundary_recalled_count += 1
 
                         if svm_result.get("prediction", 0) == 1:
                             confidence = float(svm_result.get("confidence", 0.5))
                             suspicious_flows.add(flow_key)
+                            svm_positive_count += 1
                             for cached_packet in flow.packets:
                                 for window in window_manager.ingest(
                                     flow_key=flow_key,
@@ -664,10 +723,12 @@ async def run_detection_pipeline(task_id: str):
                                         size=cached_packet.size,
                                     ),
                                     svm_confidence=confidence,
+                                    boundary_recall=boundary_prov,
                                 ):
                                     enqueue_window(scheduler, window)
                         else:
                             normal_count += 1
+                            svm_negative_count += 1
                     elif flow_key in suspicious_flows and flow.packet_count > sketch_store.min_packets_before_prefilter:
                         for window in window_manager.ingest(
                             flow_key=flow_key,
@@ -683,10 +744,17 @@ async def run_detection_pipeline(task_id: str):
                 for window in window_manager.flush_idle(now=last_packet_timestamp):
                     enqueue_window(scheduler, window)
 
-                new_windows = scheduler.queued_count + scheduler.inflight_count - total_windows_submitted
-                total_windows_submitted = scheduler.queued_count + scheduler.inflight_count
+                total_windows_submitted = (
+                    scheduler.queued_count
+                    + scheduler.inflight_count
+                    + scheduler.pending_promotion_count
+                )
                 batch_evaluated = len(evaluated_flows) - batch_evaluated_before
                 safe_total_flows = max(len(flow_cache), 1)
+                sketch_counts = sketch_store.snapshot_counts()
+                observed_flow_count = sketch_counts["observed"]
+                prefilter_ready_count = sketch_counts["prefilter_ready"]
+                short_flow_count = sketch_counts["short_flows"]
 
                 if batch_evaluated > 0:
                     eval_ratio = len(evaluated_flows) / safe_total_flows
@@ -701,11 +769,16 @@ async def run_detection_pipeline(task_id: str):
                             "total_candidates": len(flow_cache),
                             "flows_marked_normal": normal_count,
                             "flows_marked_suspicious": len(suspicious_flows),
+                            "svm_negative_flows": svm_negative_count,
+                            "svm_positive_flows": svm_positive_count,
+                            "boundary_recalled_flows": boundary_recalled_count,
+                            "short_flows": short_flow_count,
+                            "pending_promotion": scheduler.pending_promotion_count,
                         },
                         message="SVM 粗筛中",
                         replay_cursor=replay_cursor,
                         active_window_count=window_manager.snapshot_counts()["active_windows"],
-                        queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                        queue_depth=scheduler.queue_depth,
                     )
                 elif total_windows_submitted > 0:
                     window_ratio = min(1.0, total_windows_submitted / max(safe_total_flows, 1))
@@ -719,11 +792,13 @@ async def run_detection_pipeline(task_id: str):
                             "flows_marked_suspicious": len(suspicious_flows),
                             "windows_completed": total_windows_submitted,
                             "active_windows": window_manager.snapshot_counts()["active_windows"],
+                            "pending_promotion": scheduler.pending_promotion_count,
+                            "short_flows": short_flow_count,
                         },
                         message="正在封装窗口分析单元",
                         replay_cursor=replay_cursor,
                         active_window_count=window_manager.snapshot_counts()["active_windows"],
-                        queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                        queue_depth=scheduler.queue_depth,
                     )
                 else:
                     # Distinguish the three physical sub-stages that the
@@ -733,7 +808,6 @@ async def run_detection_pipeline(task_id: str):
                     # packet_intake report, which left flow_sketch /
                     # flow_reconstruction permanently "queued" on the console
                     # — a visual break in the progress chain.
-                    sketch_counts = sketch_store.snapshot_counts()
                     observed_flows = sketch_counts["observed"]
                     ready_flows = sketch_counts["prefilter_ready"]
                     flows_observed = len(flow_cache)
@@ -753,7 +827,7 @@ async def run_detection_pipeline(task_id: str):
                             message="仿真态流式回放中",
                             replay_cursor=replay_cursor,
                             active_window_count=window_manager.snapshot_counts()["active_windows"],
-                            queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                            queue_depth=scheduler.queue_depth,
                         )
                     elif ready_flows < max(observed_flows, 1):
                         # Flows exist but most have not yet accumulated enough
@@ -769,11 +843,12 @@ async def run_detection_pipeline(task_id: str):
                                 "total_packets": replay_batch.cursor.total_packets,
                                 "flows_observed": flows_observed,
                                 "flows_ready": ready_flows,
+                                "short_flows": sketch_counts["short_flows"],
                             },
                             message="归并轻量流统计，为粗筛建立工作单位",
                             replay_cursor=replay_cursor,
                             active_window_count=window_manager.snapshot_counts()["active_windows"],
-                            queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                            queue_depth=scheduler.queue_depth,
                         )
                     else:
                         # All observed flows are prefilter-ready: aggregating
@@ -797,7 +872,7 @@ async def run_detection_pipeline(task_id: str):
                             message="聚合报文时序与五元组上下文，形成可分析流",
                             replay_cursor=replay_cursor,
                             active_window_count=window_manager.snapshot_counts()["active_windows"],
-                            queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                            queue_depth=scheduler.queue_depth,
                         )
 
             for flow_key in list(suspicious_flows):
@@ -806,9 +881,15 @@ async def run_detection_pipeline(task_id: str):
                     enqueue_window(scheduler, trailing_window)
 
             total_flows = len(flow_cache)
+            final_sketch = sketch_store.snapshot_counts()
+            observed_flow_count = final_sketch["observed"]
+            prefilter_ready_count = final_sketch["prefilter_ready"]
+            short_flow_count = final_sketch["short_flows"]
             logger.info(
                 f"[Task {task_id}] Streaming filtering complete: {normal_count} normal, "
-                f"{scheduler.queued_count + scheduler.inflight_count} windows queued"
+                f"{scheduler.queue_depth} windows in queue snapshot "
+                f"(queued={scheduler.queued_count}, inflight={scheduler.inflight_count}, "
+                f"pending={scheduler.pending_promotion_count})"
             )
         else:
             flows, pcap_stats = flow_processor.process_pcap(task.pcap_path)
@@ -896,6 +977,9 @@ async def run_detection_pipeline(task_id: str):
                 replay_cursor={"packets_ingested": total_packets, "total_packets": total_packets},
             )
 
+            observed_flow_count = total_flows
+            prefilter_ready_count = total_flows
+            short_flow_count = 0
             for i, flow in enumerate(flows):
                 update_task_progress(
                     task,
@@ -906,20 +990,40 @@ async def run_detection_pipeline(task_id: str):
                         "processed": i,
                         "total": total_flows,
                         "flows_marked_normal": normal_count,
-                        "flows_marked_suspicious": scheduler.queued_count + scheduler.inflight_count,
+                        "flows_marked_suspicious": svm_positive_count,
+                        "svm_negative_flows": svm_negative_count,
+                        "svm_positive_flows": svm_positive_count,
+                        "boundary_recalled_flows": boundary_recalled_count,
+                        "pending_promotion": scheduler.pending_promotion_count,
                     },
                     message="SVM 粗筛中",
                     replay_cursor={"packets_ingested": total_packets, "total_packets": total_packets},
                     active_window_count=window_manager.snapshot_counts()["active_windows"],
-                    queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                    queue_depth=scheduler.queue_depth,
                 )
                 # 用单包对齐特征（与训练分布一致）。流级统计聚合会引入
                 # train/serve skew，导致 Miuref/Tinba 检出率从 ~100% 跌到 <15%。
                 features = flow_processor.extract_unified_features(flow)
-                svm_result = await call_svm_service(features)
+                try:
+                    svm_result = await call_svm_service(features)
+                except HTTPException as exc:
+                    detail = exc.detail if isinstance(exc.detail, dict) else {}
+                    record_provider_failure(
+                        task,
+                        provider="svm-filter-service",
+                        error_code=str(detail.get("error_code") or "SVM_SERVICE_UNAVAILABLE"),
+                        message=str(detail.get("message") or exc.detail or "SVM unavailable"),
+                        affected_stage=TaskStage.SVM_PREFILTER,
+                        queue_snapshot=scheduler.snapshot_counts(),
+                    )
+                    raise
+                boundary_prov = normalize_boundary_recall(svm_result.get("boundary_recall"))
+                if boundary_prov == "true":
+                    boundary_recalled_count += 1
 
                 if svm_result.get("prediction", 0) == 1:
                     confidence = float(svm_result.get("confidence", 0.5))
+                    svm_positive_count += 1
                     flow_key = flow_key_from_dict(flow.five_tuple.to_dict())
                     packets = getattr(flow, "packets", None)
                     if packets:
@@ -933,6 +1037,7 @@ async def run_detection_pipeline(task_id: str):
                                     size=packet.size,
                                 ),
                                 svm_confidence=confidence,
+                                boundary_recall=boundary_prov,
                             ):
                                 enqueue_window(scheduler, window)
                         for window in window_manager.flush_idle(now=flow.end_time or flow.start_time):
@@ -954,10 +1059,12 @@ async def run_detection_pipeline(task_id: str):
                                 payload_preview=[flow_text] if flow_text else [],
                                 close_reason="flow_closed",
                                 svm_confidence=confidence,
+                                boundary_recall=boundary_prov,
                             ),
                         )
                 else:
                     normal_count += 1
+                    svm_negative_count += 1
 
             update_task_progress(
                 task,
@@ -968,32 +1075,36 @@ async def run_detection_pipeline(task_id: str):
                     "processed": total_flows,
                     "total": total_flows,
                     "flows_marked_normal": normal_count,
-                    "flows_marked_suspicious": scheduler.queued_count + scheduler.inflight_count,
+                    "flows_marked_suspicious": svm_positive_count,
                     "windows_queued": scheduler.queued_count,
+                    "pending_promotion": scheduler.pending_promotion_count,
+                    "svm_negative_flows": svm_negative_count,
+                    "boundary_recalled_flows": boundary_recalled_count,
                 },
                 message="粗筛完成，正在准备窗口分析单元",
                 replay_cursor={"packets_ingested": total_packets, "total_packets": total_packets},
                 active_window_count=window_manager.snapshot_counts()["active_windows"],
-                queue_depth=scheduler.queued_count + scheduler.inflight_count,
+                queue_depth=scheduler.queue_depth,
             )
 
             logger.info(
                 f"[Task {task_id}] Batch fallback filtering complete: {normal_count} normal, "
-                f"{scheduler.queued_count + scheduler.inflight_count} windows queued"
+                f"{scheduler.queue_depth} windows in queue snapshot "
+                f"(queued={scheduler.queued_count}, inflight={scheduler.inflight_count}, "
+                f"pending={scheduler.pending_promotion_count})"
             )
 
         logger.info(f"[Task {task_id}] Stage 5: LLM inference")
         threats = []
         analyzed_window_count = 0
         llm_normal_count = 0
-        total_windows = max(
-            scheduler.queued_count + scheduler.inflight_count + scheduler.pending_promotion_count,
-            1,
-        )
+        total_windows = max(scheduler.queue_depth, 1)
 
-        while scheduler.queued_count or scheduler.inflight_count:
+        # has_work includes pending_promotion so only-pending windows are not
+        # silently skipped when total_windows already counted them.
+        while scheduler.has_work:
             progress_snapshot = build_deep_analysis_snapshot(
-                completed_count=len(threats),
+                completed_count=analyzed_window_count,
                 total_windows=total_windows,
                 scheduler=scheduler,
                 replay_cursor=task.replay_cursor,
@@ -1004,7 +1115,19 @@ async def run_detection_pipeline(task_id: str):
                 stage=TaskStage.DEEP_ANALYSIS,
                 **progress_snapshot,
             )
-            for scheduled in scheduler.start_available():
+            started_batch = scheduler.start_available()
+            if not started_batch:
+                # Capacity full or unexpected stall: avoid busy-spin. If nothing
+                # is inflight either, break rather than hang.
+                if scheduler.inflight_count == 0 and not scheduler.queued_count:
+                    if scheduler.pending_promotion_count:
+                        # Force another promote attempt; if still empty, fail closed.
+                        started_batch = scheduler.start_available()
+                    if not started_batch:
+                        break
+                else:
+                    break
+            for scheduled in started_batch:
                 flow_text = "\n".join(segment for segment in scheduled.payload_preview if segment)
 
                 prompt, token_count, was_truncated = tokenizer.tokenize_flow(
@@ -1020,6 +1143,15 @@ async def run_detection_pipeline(task_id: str):
                         max_tokens=CLASSIFICATION_MAX_TOKENS,
                     )
                 except ModelServiceError as exc:
+                    record_provider_failure(
+                        task,
+                        provider="central-edge-model-service",
+                        error_code="MODEL_SERVICE_UNAVAILABLE",
+                        message=exc.message,
+                        affected_stage=TaskStage.DEEP_ANALYSIS,
+                        queue_snapshot=scheduler.snapshot_counts(),
+                    )
+                    scheduler.mark_done(scheduled.window_id, failed=True)
                     raise HTTPException(
                         status_code=503,
                         detail={
@@ -1040,6 +1172,7 @@ async def run_detection_pipeline(task_id: str):
                     policy=GUARDRAIL_POLICY,
                 )
                 analyzed_window_count += 1
+                boundary_prov = getattr(scheduled, "boundary_recall", "unknown") or "unknown"
 
                 threat = {
                     "id": f"threat-{len(threats) + 1:03d}",
@@ -1070,6 +1203,7 @@ async def run_detection_pipeline(task_id: str):
                         "avg_packet_size": scheduled.byte_count / scheduled.packet_count
                         if scheduled.packet_count > 0
                         else 0.0,
+                        "boundary_recall": boundary_prov,
                     },
                     "token_info": {
                         "token_count": token_count,
@@ -1081,6 +1215,11 @@ async def run_detection_pipeline(task_id: str):
                 else:
                     threats.append(threat)
                 scheduler.mark_done(scheduled.window_id)
+                if not scheduler.conservation_holds():
+                    logger.warning(
+                        f"[Task {task_id}] window conservation broken: "
+                        f"{scheduler.conservation_snapshot()}"
+                    )
                 progress_snapshot = build_deep_analysis_snapshot(
                     completed_count=analyzed_window_count,
                     total_windows=total_windows,
@@ -1129,12 +1268,21 @@ async def run_detection_pipeline(task_id: str):
             "statistics": {
                 "total_packets": total_packets,
                 "total_flows": total_flows,
+                # Legacy aggregate: keep semantic as SVM-negative count, not safety truth.
                 "normal_flows_dropped": normal_count,
                 "anomaly_flows_detected": len(threats),
                 "llm_windows_analyzed": analyzed_window_count,
                 "llm_normal_windows": llm_normal_count,
                 "svm_filter_rate": f"{svm_filter_rate:.2f}%",
-                "bandwidth_reduction": "0.0%"
+                "bandwidth_reduction": "0.0%",
+                # FND-01 additive observability (safe for old consumers to ignore).
+                "observed_flows": observed_flow_count or total_flows,
+                "prefilter_ready_flows": prefilter_ready_count or total_flows,
+                "short_flows": short_flow_count,
+                "svm_negative_flows": svm_negative_count if svm_negative_count else normal_count,
+                "svm_positive_flows": svm_positive_count,
+                "boundary_recalled_flows": boundary_recalled_count,
+                "window_conservation": scheduler.conservation_snapshot(),
             },
             "threats": threats,
             "incidents": incidents,
@@ -1144,6 +1292,9 @@ async def run_detection_pipeline(task_id: str):
                 "bandwidth_saved_percent": 0.0
             }
         }
+        provider_failures = getattr(task, "provider_failures", None)
+        if provider_failures:
+            result["meta"]["provider_failures"] = list(provider_failures)
 
         # 构建完 JSON 结果后，重新序列化并依据真实物理字节差计算压降率
         refresh_result_metrics(result, task.pcap_size)
