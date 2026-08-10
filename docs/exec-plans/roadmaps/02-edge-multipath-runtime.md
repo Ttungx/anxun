@@ -3,19 +3,24 @@ name: ms02-edge-multipath-runtime
 description: 把 Edge 硬级联迁移为保留证据的多路径检测闭环
 type: milestone
 status: planned
-updated_at: 2026-08-05
+updated_at: 2026-08-10
 ---
 
 # MS-02：Edge 多路径检测闭环
 
+## 前瞻规划状态
+
+[Research Artifact](../research/02-edge-multipath-runtime.md)已完成，[Development Spec](../development/02-edge-multipath-runtime.md)为 `draft`。本 Roadmap 仍为 `planned`。[MS-F0](f0-cross-roadmap-foundations.md)只获准修复 pending 缺陷、补可靠性/观测和公共基础；完整 Risk Router、Signal/Fusion、降级队列、模型接入和 cutover 仍等待 MS-01 accepted ModelPackage、实测运行包络和本 Spec 批准。
+
 ## 可验证结果
 
-Edge 不再让 SVM 或单一模型拥有静默永久丢弃权；规则/IOC、廉价评分、Novelty/OOD、行为聚合和 7/8B 精判通过确定性 RoutePolicy 分配资源，融合为可审计 Event。
+Edge 不再让 SVM 或单一模型拥有静默永久丢弃权；规则/IOC、廉价评分、Novelty/OOD、行为聚合和合格 ModelPackage 精判通过确定性 RoutePolicy 分配资源，融合为可审计 Event。
 
 ## 依赖
 
 - MS-00 的 Signal/Event、失败和评估契约；
 - MS-01 的受限 ModelPrediction 与可回滚 ModelPackage；
+- MS-F0 的 runtime reliability 与 artifact 基础（FND-01/FND-04）；
 - 当前 Edge 本地闭环和证据缓存基线。
 
 ## 范围
@@ -32,7 +37,7 @@ Edge 不再让 SVM 或单一模型拥有静默永久丢弃权；规则/IOC、廉
 
 - Risk Router 不裁决安全事实，不与 Central Policy Engine 合并；
 - Signal Fusion 不输出最终 Incident Classification；
-- 不要求所有流量都进入 7/8B；
+- 不要求所有流量都进入高成本模型精判；
 - 不为提高吞吐把未精判样本改写为 `Normal`。
 
 ## JIT Research 问题
