@@ -17,6 +17,7 @@ updated_at: 2026-08-05
 - MS-03 的 Security Domain Kernel、Investigation Session、Policy 和审计；
 - MS-04 的分层记忆、Graph 查询、Context Compiler 和 Evidence Capsule；
 - 稳定的 Case Eval、场景证据与外部 LLM 出境边界；
+- MS-F0 的 frozen Case Eval mechanics、trace normalizer 和 artifact identity；
 - pi-agent-core 的当前能力、集成成本和许可事实经 JIT Research 复核。
 
 ## 范围

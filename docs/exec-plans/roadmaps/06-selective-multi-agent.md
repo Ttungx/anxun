@@ -17,6 +17,7 @@ updated_at: 2026-08-05
 - MS-05 的稳定单 Agent baseline、Investigation Session、Context/Artifact 契约和 Agent Eval；
 - MS-03 的 Derived Claim 隔离、权限、审计和 Resolution Policy；
 - 可并行、信息量超过单窗口或需要独立批判的实际 Case 场景。
+- MS-F0 的通用 artifact identity/lineage 原语；它不等于已实现 Investigation Artifact。
 
 ## 范围
 

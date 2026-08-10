@@ -3,7 +3,7 @@ name: tanwei-master-roadmap
 description: 探微从当前基线迁移到端云协同自主调查与响应系统的总路线
 type: roadmap
 status: active
-updated_at: 2026-08-05
+updated_at: 2026-08-10
 ---
 
 # 探微 Master Roadmap
@@ -18,7 +18,7 @@ updated_at: 2026-08-05
 
 - Edge 在 Central 不可用时仍完成本地检测闭环。
 - 原始 pcap、payload、raw bytes 和完整 packet hex 默认不进入 Central 或外部 LLM。
-- 7/8B Edge 模型只产生 ModelPrediction；确定性 runtime 负责 Signal、Event、路由和 provenance。
+- MiniCPM5-1B Edge 模型只产生 ModelPrediction；确定性 runtime 负责 Signal、Event、路由和 provenance。
 - Central Agent Execution Kernel 不拥有安全事实、Case 状态或动作权限。
 - 调查失败、工具失败和证据缺失必须显式保留，不能改写成 `Normal` 或确定结论。
 - 生产模型禁止在线自更新；Correction 和 agent 产物默认是不可信 Learning Candidate。
@@ -40,23 +40,32 @@ updated_at: 2026-08-05
 
 ```text
 MS-00 契约与证据基线
-  -> MS-01 Edge 7/8B 可信模型基线
-    -> MS-02 Edge 多路径检测闭环
+  |-> MS-01 Edge MiniCPM5-1B 可信模型基线（外部环境事实阻塞）
+  `-> MS-F0 跨 Roadmap 前置基础工程（当前 active）
+
+MS-01 + MS-F0/FND-01,FND-04
+  -> MS-02 Edge 多路径检测闭环
+    + MS-F0/FND-02
       -> MS-03 Central Domain / Policy Kernel
-        -> MS-04 Investigation Memory / Graph / Context
-          -> MS-05 Central Agentic Runtime
-            -> MS-06 选择性多 Agent
-              -> MS-07 受控学习脚手架（条件激活）
+        + MS-F0/FND-03
+          -> MS-04 Investigation Memory / Graph / Context
+            + MS-F0/FND-03
+              -> MS-05 Central Agentic Runtime
+                + MS-F0/FND-04
+                  -> MS-06 选择性多 Agent
+                    + MS-F0/FND-04
+                      -> MS-07 受控学习脚手架（条件激活）
 ```
 
-迁移顺序刻意保持 Edge 效果优先。MS-03 之后的设计研究可提前发现依赖，但不得绕过前置证据门实施。仓库同一时间最多一个 active Milestone；Milestone 内部可并行委托独立研究或实现分支。
+迁移验收顺序仍保持 Edge 效果优先。MS-F0 只抽取不依赖模型产物、默认兼容/dry-run/read-only/shadow/offline 的低返工基础；它不提前关闭 MS-02～MS-07 的产品证据门。仓库同一时间最多一个 active Milestone；Milestone 内部可并行委托写集独立的实现分支。
 
 ## Milestone 总表
 
 | ID | Milestone | 可验证结果 | 主要放行证据 |
 |---|---|---|---|
 | MS-00 | [契约与证据基线](roadmaps/00-contract-evidence-baseline.md) | 领域语义、威胁覆盖、评估资产和迁移边界可执行 | 契约测试 + System Scenario v0 + 当前基线报告 |
-| MS-01 | [Edge 7/8B 可信模型基线](roadmaps/01-edge-model-baseline.md) | TrafficLLM-aligned 7/8B ModelPackage 可复现、可比较、可回滚 | 方法复现 + 隔离数据评估 + 成本基线 |
+| MS-01 | [Edge MiniCPM5-1B 可信模型基线](roadmaps/01-edge-model-baseline.md) | TrafficLLM-aligned MiniCPM5-1B ModelPackage 可复现、可比较、可回滚 | 方法复现 + 隔离数据评估 + 成本基线 |
+| MS-F0 | [跨 Roadmap 前置基础工程](roadmaps/f0-cross-roadmap-foundations.md) | 运行时可靠性、兼容 Domain seam、Context/Eval shadow 与 artifact lineage 可机械验证 | 单元/契约/场景 mechanics + 回滚 |
 | MS-02 | [Edge 多路径检测闭环](roadmaps/02-edge-multipath-runtime.md) | 单一硬过滤改为保留证据的多路径 Event 生成 | Scenario 对照 + 故障/过载降级 + 本地闭环 |
 | MS-03 | [Central Domain / Policy Kernel](roadmaps/03-central-domain-kernel.md) | Case/Incident、Session、策略和出境边界成为确定性领域真源 | 状态机/权限/出境测试 + 恢复与审计 |
 | MS-04 | [Investigation Memory / Graph / Context](roadmaps/04-investigation-context-substrate.md) | 分层记忆、双图投影和 JIT 查询成为可重建调查基座 | 重建/隔离/检索测试 + current runner 场景 |
@@ -79,8 +88,15 @@ Milestone 可以以“候选方案未晋升”完成验证；失败证据属于�
 
 ## Roadmap 治理
 
-- 本 Roadmap 已于 2026-08-05 获用户确认并转为 `active`；当前激活 MS-00。
+- 本 Roadmap 已于 2026-08-05 获用户确认并转为 `active`；MS-00 于 2026-08-09 验证关闭。
+- 2026-08-10 用户继续手动探索 MS-01 外部训练环境；MS-01 转 `blocked`，解除条件是回填环境事实和 approval blockers。
+- 2026-08-10 用户批准四个低返工前置开发包；MS-F0 成为当前唯一 active Milestone。
 - 只允许通过显式 Decision Log 调整顺序、拆分或合并 Milestone。
 - Milestone 退出时必须保存 Validation、更新 Current Truth、登记 Evidence Debt，并前移 active pointer。
 - MS-07 是未来范围；只有 MS-00–MS-06 稳定且回流数据边界可验证时才激活。
 - Roadmap 完成表示迁移证据闭环完成，不表示系统已覆盖所有网络威胁。
+
+## Decision Log
+
+- `2026-08-10`：把“验收顺序”与“代码硬依赖”拆开；新增 MS-F0，但不改变 MS-02～MS-07 的最终退出门。
+- `2026-08-10`：MS-F0 完成后优先恢复 MS-01；若用户已取得环境证据，可通过新的显式决定调整恢复时点。

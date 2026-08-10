@@ -3,7 +3,7 @@ name: architecture-deep-review
 description: 探微上层架构深审、共同决策、研究缺口与目标路线的过程性单文件工作稿
 type: decision-record
 status: converged-draft
-updated_at: 2026-08-05
+updated_at: 2026-08-09
 ---
 
 # 探微上层架构深审工作稿
@@ -84,7 +84,7 @@ LoRA rank、训练步数、具体脚本、服务参数、数据库字段和接�
 | D-03 | 领域主链采用 Observation → Signal → Event → Case → Incident → Action/Outcome | 已确认 |
 | D-04 | 当前 edge `Incident` 在目标领域模型中降级为 `Event` | 已确认 |
 | D-05 | edge 是检测运行时/传感器/执行器，central 是主要认知 agent | 已确认 |
-| D-06 | edge 流量模型升级，以 7/8B 作为可信参考基线；小模型方向由 D-32 进一步收敛 | 已被 D-32 收敛 |
+| D-06 | edge 流量模型升级，以 7/8B 作为可信参考基线；小模型方向由 D-32 进一步收敛 | 已被 D-32 收敛，后由 D-75 取代 |
 | D-07 | edge TrafficLLM 模型与 central 外部强模型是两个独立模型平面 | 已确认 |
 | D-08 | 原始流量不得进入 Central 认知存储或外部 LLM | 已确认 |
 | D-09 | 内部共享 edge 模型可在受控安全域处理必要流量表示 | 已确认 |
@@ -110,12 +110,12 @@ LoRA rank、训练步数、具体脚本、服务参数、数据库字段和接�
 | D-29 | `TrafficLLM-aligned` 由五维保真清单定义；Adaptation 的偏离必须显式记录并通过消融验证 | 已确认 |
 | D-30 | Edge 采用共享基座与少量安全任务 adapter；确定性 capability/risk routing 选取任务，统一 adapter 仅作 challenger | 已确认 |
 | D-31 | Edge 模型只产生受限 ModelPrediction；校准、Signal Claim、Event 和 provenance 由确定性 runtime 负责 | 已确认 |
-| D-32 | 当前 Edge 模型规格固定为 7/8B；3/4B、0.8B、蒸馏和小模型降级方案全部延期 | 已确认 |
+| D-32 | 当前 Edge 模型规格固定为 7/8B；3/4B、0.8B、蒸馏和小模型降级方案全部延期 | 已被 D-75 取代 |
 | D-33 | 数据切分是证据边界；Adaptation 至少 capture/session 隔离，缺少现场数据时不得宣称生产有效 | 已确认 |
 | D-34 | TrafficLLM 组件是需要复现和消融的方法假设；Production 只采用被证明具有增量系统价值的组件 | 已确认 |
 | D-35 | ModelPackage 是不可变的最小部署、评估、晋升和回滚单元 | 已确认 |
 | D-36 | Risk Router 分配分析资源和下一步路径，不裁决安全事实；任何单一 Signal 均无静默永久丢弃权 | 已确认 |
-| D-37 | Edge 保留规则/IOC、廉价评分、Novelty/OOD、行为聚合和 7/8B 精判五类互补能力，并独立审计采样 | 已确认 |
+| D-37 | Edge 保留规则/IOC、廉价评分、Novelty/OOD、行为聚合和受限模型精判五类互补能力，并独立审计采样 | 已确认 |
 | D-38 | Signal Fusion 保留来源、分歧和不确定性，只决定 Event 准入，不输出最终安全真值 | 已确认 |
 | D-39 | Edge 在模型、Signal provider 或 Central 故障和过载时显式降级；未完成精判不得改写为 `Normal` | 已确认 |
 | D-40 | Risk Router 使用确定性、可审计、版本化的 RoutePolicy；学习模型只提供输入分数，Router 不与 Policy Engine 合并 | 已确认 |
@@ -153,6 +153,8 @@ LoRA rank、训练步数、具体脚本、服务参数、数据库字段和接�
 | D-72 | 采用 `pi-agent-core` 而非完整 `pi-coding-agent`；只注册探微类型化调查工具 | 已确认 |
 | D-73 | pi Session 是执行日志，Investigation Session 是领域真源，两者通过 checkpoint/ref 关联但不得互相替代 | 已确认 |
 | D-74 | 先以 TypeScript pi Investigator 做 Shadow Spike；通过 Agent Eval 和安全门后替换当前 runner，RPC 双 runner 不永久保留 | 已确认 |
+| D-75 | D-32 的固定 7/8B 规格被取代；MS-01 以 `openbmb/MiniCPM5-1B@4e9de7a0778dc1c362e983e6858f0e77542cbdca` 为唯一 Adaptation 基座，若未通过预注册门则拒绝候选并重新打开规格决策 | 已确认 |
+| D-76 | MS-01 canonical deployment 保持 BF16 基座与独立 LoRA，通过本地 vLLM 静态加载；merge、GGUF 和权重量化不进入本 Milestone 必经路径 | 已确认 |
 
 ## 产品定位与检测承诺
 
@@ -241,7 +243,7 @@ v1 不建设复杂 threat-modeling 平台。每个高价值威胁场景只维护
 - 安全人力有限，不能依赖逐包人工复核；
 - 大量加密流量与共享基础设施；
 - 合法行为多样，科研、备份、更新和批处理容易形成统计异常；
-- 具备部署共享 7/8B edge 模型服务的基础硬件条件；
+- 具备部署共享合格 Edge 模型服务的基础硬件条件；
 - 原始流量和敏感标识受组织数据治理约束；
 - 现场资产清单、身份信息和可靠 ground truth 可能不完整。
 
@@ -490,7 +492,7 @@ v1 只要求内容来源与信任标记、结构化数据封装、受 schema/权
 TrafficLLM 的论文结论、探微适配实验和生产有效性属于不同证据层：
 
 1. **Reproduction**：在安全相关的局部任务上忠实复现 TrafficLLM 方法与对照，回答论文方法能否在可比条件下成立；
-2. **Adaptation**：采用 Qwen 7/8B、探微输入表示和运行约束，回答方法变化后哪些收益仍然存在；
+2. **Adaptation**：采用精确固定的 MiniCPM5-1B、探微输入表示和运行约束，回答方法变化后哪些收益仍然存在；
 3. **Production**：通过跨采集源、跨时间和系统场景验证，回答模型能否进入实际 edge 工作流。
 
 未使用论文基座或等价实验设置时，只能称为 TrafficLLM-inspired adaptation。训练成功、adapter 可加载、同分布测试集指标均不能让证据跨轨晋升。
@@ -509,7 +511,7 @@ Reproduction 轨尽量保持论文前四项。Adaptation 轨允许变化，但�
 
 ### 基座与 Adapter 组织
 
-v1 目标拓扑是一个共享 7/8B 基座与少量安全任务 adapter。当前不再展开 3/4B、0.8B、蒸馏或小模型降级路线；只有 7/8B 方案在未来出现明确工程阻碍时，才重新打开模型规模决策。优先研究 MTD、BND/C2、WAD/MDD；EAC、VPN 应用识别、网站指纹和流量生成不直接进入安全主链。
+v1 目标拓扑是一个共享 MiniCPM5-1B 基座与少量安全任务 adapter。该基座由 D-75 精确固定；若未通过预注册质量、资源、契约或回滚门，则拒绝候选并重新打开模型规格决策，不用更小或更大模型冒充本 Milestone 成功。优先研究 MTD、BND/C2、WAD/MDD；EAC、VPN 应用识别、网站指纹和流量生成不直接进入安全主链。
 
 Adapter 由确定性的 capability/risk routing 根据任务能力清单和已有 Signal 选择，不由 LLM 根据自然语言猜测任务。统一安全 adapter 可以作为 challenger 实验，但不预设它优于 TrafficLLM 的 task-specific adaptation。模型调用数量与负载策略留给 R-03。
 
@@ -569,7 +571,7 @@ base model revision
 
 ### Risk Router 的职责
 
-Risk Router 根据风险、未知性、信息价值和系统预算选择下一步处理路径，不判断流量是否全局良性。其结果是 `RouteDecision`，例如立即调用 7/8B、继续行为聚合、进入探索队列、进入审计样本、高精度 Signal 直接形成 Event 或过载降级。
+Risk Router 根据风险、未知性、信息价值和系统预算选择下一步处理路径，不判断流量是否全局良性。其结果是 `RouteDecision`，例如立即调用合格 Edge 模型、继续行为聚合、进入探索队列、进入审计样本、高精度 Signal 直接形成 Event 或过载降级。
 
 任何单一 Signal，包括 SVM、规则和模型预测，均不能拥有静默永久丢弃权。低风险原始数据可以按保留策略清理，但必须先计入统计与可审计抽样总体。
 
@@ -581,7 +583,7 @@ Edge 最小感知职责包括：
 2. 廉价统计评分：大流量初步调度，SVM 是可替换实现；
 3. Novelty/OOD：训练分布之外的输入；
 4. 行为聚合：单流正常但组合异常的时序与实体行为；
-5. 7/8B TrafficLLM：对选中流量进行领域精判。
+5. TrafficLLM-aligned Edge 模型：对选中流量进行领域精判。
 
 随机或分层审计采样独立于上述能力，用于估计 Router 的假阴性。具体算法可替换，五类职责不能压缩成一个总分类器。
 
@@ -593,7 +595,7 @@ Signal 必须保留来源、版本、观察范围、支持或反对的 Claim 和
 
 ### 显式降级
 
-当 7/8B、某类 Signal provider 或 Central 不可用时，高精度规则和仍可用的本地行为检测继续运行；待精判对象进入有界队列或依据显式策略清理；结果记录 `degraded`、缺失能力及原因。
+当 Edge 模型、某类 Signal provider 或 Central 不可用时，高精度规则和仍可用的本地行为检测继续运行；待精判对象进入有界队列或依据显式策略清理；结果记录 `degraded`、缺失能力及原因。
 
 未完成精判不得被改写为 `Normal`。审计和高风险对象拥有独立资源预算，避免攻击流量耗尽全部模型容量。Central 恢复后可以请求补证，但 Edge 本地闭环不依赖 Central。
 
@@ -636,7 +638,7 @@ Central 通过类型化 `EvidenceRequest` 请求本地证据检索或新增观�
 
 ### 系统效果目标
 
-系统优化目标是在误报负担、7/8B 推理预算、延迟吞吐、隐私出境和降级可靠性约束下，最大化安全行为覆盖与及时发现。
+系统优化目标是在误报负担、Edge 模型推理预算、延迟吞吐、隐私出境和降级可靠性约束下，最大化安全行为覆盖与及时发现。
 
 指标分为安全效果、运营负担、证据质量和工程成本。具体阈值依赖部署环境，当前不预设；任何单一 F1 不代表产品价值。
 
@@ -895,7 +897,7 @@ Edge 训练候选必须在受控流量域将 Central corrected outcome、原始 
 
 **Central Investigator**：主要认知 agent。负责主动调查、关联、裁决、行动建议与记忆更新。
 
-**Edge Traffic Model**：TrafficLLM-aligned 7/8B 领域模型，由共享内部服务提供，不是 central-agent 的认知模型。
+**Edge Traffic Model**：TrafficLLM-aligned MiniCPM5-1B 领域模型，由共享内部服务提供，不是 central-agent 的认知模型。
 
 **Central Reasoning Model**：central-agent 通过外部 API 调用的数十B至数百B能力模型，不是长期记忆真源。
 
@@ -911,7 +913,7 @@ operator -> console
 traffic -> edge detection runtime
         -> SVM / rule / OOD / behavior signals
         -> Risk Router
-        -> shared 7/8B edge traffic model when valuable
+        -> shared qualified edge traffic model when valuable
         -> Signal Fusion
         -> Edge Event
 
@@ -934,7 +936,7 @@ central investigator -> typed ActionIntent
 
 | 平面 | 模型 | 职责 |
 |---|---|---|
-| Edge 感知平面 | TrafficLLM-aligned 7/8B | packet/flow/window 的领域表示与精判 |
+| Edge 感知平面 | TrafficLLM-aligned MiniCPM5-1B | packet/flow/window 的领域表示与精判 |
 | Central 认知平面 | 外部强模型 API | 假设、调查、工具选择、关联、裁决与行动规划 |
 
 Edge 模型不承担复杂 agent loop。Central 模型不重跑 edge 流量检测。
@@ -971,7 +973,7 @@ Observation normalization
   └─ central follow-up policy
           ↓
 Risk Router
-  ├─ high risk -> immediate 7/8B analysis
+  ├─ high risk -> immediate qualified-model analysis
   ├─ high uncertainty -> exploration queue
   ├─ behavior anomaly -> aggregate then analyze
   ├─ low risk -> statistics + audit reservoir
@@ -988,7 +990,7 @@ Signal Fusion -> Edge Event
 | 规则/IOC | 高精度已知模式 |
 | 基线/OOD | 环境偏离与未知候选 |
 | 行为模块 | 多流、时序、实体关系 |
-| 7/8B TrafficLLM | 原生 traffic representation 上的领域精判 |
+| MiniCPM5-1B Adaptation | canonical traffic representation 上的领域精判 |
 | Signal Fusion | 保留分歧与来源，形成 Event |
 
 低风险流量仍保留小比例审计样本，用于估计假阴性。若实验显示 SVM 无独立增益，允许移除。
@@ -999,7 +1001,7 @@ Signal Fusion -> Edge Event
 
 | TrafficLLM 论文机制 | 探微要求 |
 |---|---|
-| 6B/7B 基座 | 采用同级 7/8B reference baseline |
+| 6B/7B 基座 | Reproduction 轨保留上游同级 reference；Production Adaptation 使用 MiniCPM5-1B |
 | 流量领域 tokenizer | 保留，或以消融证明替代方案 |
 | packet/flow 表示 | 训练、评估、运行时同源 |
 | 双阶段训练 | 保留任务理解与流量模式适配的分离 |
@@ -1009,7 +1011,7 @@ Signal Fusion -> Edge Event
 | 论文指标 | 作为方法复现证据，不冒充系统效果 |
 | 探微新增机制 | 单独消融与归因 |
 
-当前只建立 7/8B faithful reference 与项目适配 7/8B 的效果—成本对照；小模型路线延期。
+当前建立上游 faithful reference 与项目适配 MiniCPM5-1B 的效果—成本对照；固定 7/8B 目标已由 D-75 取代。
 
 ## Central 目标认知架构
 
@@ -1188,7 +1190,7 @@ Artifact 包含 objective、findings、supporting refs、contradicting refs、un
 
 切分必须按完整 pcap、session、攻击活动、家族、资产、时间或数据来源隔离，禁止随机流切分造成同源泄漏。
 
-核心对照：SVM only、TrafficLLM only、原硬级联、新 Risk Router、7/8B faithful、项目适配 7/8B 和组件消融。
+核心对照：SVM only、TrafficLLM only、原硬级联、新 Risk Router、上游 faithful reference、项目适配 MiniCPM5-1B 和组件消融。
 
 指标分层：
 
@@ -1241,7 +1243,7 @@ Central rationale 可用于 central agent eval、调查策略和解释训练，�
 | 领域 | 当前基线 | 目标方向 | 主要缺口 |
 |---|---|---|---|
 | 产品定位 | 多 Agent 协作与异常检测 | 自主调查与响应 | 成功标准与威胁模型不足 |
-| Edge 模型 | 0.8B adapter | 7/8B faithful baseline + 项目适配规格 | 学术证据断层、效果未知 |
+| Edge 模型 | 0.8B adapter | 上游 faithful reference + MiniCPM5-1B 项目适配规格 | 学术证据断层、效果未知 |
 | SVM | 硬初筛 | Risk Router 信号 | 假阴性不可恢复 |
 | 行为分析 | 精判后融合 | 广覆盖时序/实体信号 | 单流正常组合异常可能丢失 |
 | Event 语义 | edge Incident | Edge Event | 领域命名冲突 |
@@ -1265,10 +1267,10 @@ Central rationale 可用于 central agent eval、调查策略和解释训练，�
 
 ### Phase 1：Edge 可信检测基线
 
-- 复现 7/8B TrafficLLM-faithful baseline；
+- 复现上游 TrafficLLM-faithful reference；
 - 修复数据切分和运行时输入一致性；
 - 建立不可变 ModelPackage registry；
-- 对照 faithful 7/8B 与项目适配 7/8B；
+- 对照 faithful reference 与项目适配 MiniCPM5-1B；
 - 得到可重复效果与成本基线。
 
 ### Phase 2：Edge 多路径检测
@@ -1322,7 +1324,7 @@ Central rationale 可用于 central agent eval、调查策略和解释训练，�
 
 - 已确认 Reproduction、Adaptation、Production 三条证据轨；
 - 已确认五维方法保真清单、task-specific adapter 拓扑和 ModelPrediction 责任边界；
-- 当前模型规格固定为 7/8B，小模型路线延期；
+- D-32 的固定 7/8B 规格已由 D-75 取代；当前 Adaptation 基座固定为 MiniCPM5-1B；
 - 已确认数据隔离、方法消融和不可变 ModelPackage 原则；
 - Qwen 适配收益、校准和放行阈值留给后续实验与开发文档。
 
@@ -1374,11 +1376,11 @@ Central rationale 可用于 central agent eval、调查策略和解释训练，�
 
 > 状态：`passed`。已完成最终共同确认，本文已从 `active-draft` 晋升为 `converged-draft`。
 
-审计结果：D-01～D-74 连续；73 项为当前已确认方向，D-06 被 D-32 正常收敛。R-01～R-07 均为 `confirmed-direction`，R-08 为已确认的未来范围。没有剩余 `partial-confirmed`、`runtime-open` 或未裁决架构分支。
+审计结果：D-01～D-76 连续；74 项为当前已确认方向，D-06 被 D-32 收敛，D-32 又被 D-75 显式取代。R-01～R-07 均为 `confirmed-direction`，R-08 为已确认的未来范围。没有剩余 `partial-confirmed`、`runtime-open` 或未裁决架构分支。
 
-跨主题不变量一致：Edge 本地闭环不依赖 Central；7/8B 只产生 ModelPrediction/Signal；Central 不接收原始流量；pi-agent-core 负责 Agent 执行而不拥有安全事实；Investigation Session 独立于 context 与 pi transcript；Graph 是可重建投影；动作受 Policy Engine；学习候选隔离且生产模型不在线自更新。
+跨主题不变量一致：Edge 本地闭环不依赖 Central；MiniCPM5-1B 只产生 ModelPrediction/Signal；Central 不接收原始流量；pi-agent-core 负责 Agent 执行而不拥有安全事实；Investigation Session 独立于 context 与 pi transcript；Graph 是可重建投影；动作受 Policy Engine；学习候选隔离且生产模型不在线自更新。
 
-剩余未知均属于 Evidence Debt：现场部署事实、真实误报与漏报、Qwen/TrafficLLM 增量收益、RoutePolicy 参数、Agent Eval 阈值、pi Shadow Spike 工程收益、图存储规模和未来学习 retention。它们必须通过实验、pilot 或开发阶段验证，不能继续用讨论替代证据，也不阻止目标架构收敛。
+剩余未知均属于 Evidence Debt：现场部署事实、真实误报与漏报、MiniCPM5-1B/TrafficLLM 增量收益、RoutePolicy 参数、Agent Eval 阈值、pi Shadow Spike 工程收益、图存储规模和未来学习 retention。它们必须通过实验、pilot 或开发阶段验证，不能继续用讨论替代证据，也不阻止目标架构收敛。
 
 审计还清理了过期 N4、暂定检测承诺、拟晋升决策和 runtime-open 表述，并验证本地文档链接、决策编号、尾随空白和核心硬约束。
 
@@ -1423,3 +1425,5 @@ Central rationale 可用于 central agent eval、调查策略和解释训练，�
 - `2026-08-04`：重新研究 pi 后关闭 D-14：采用 pi-agent-core Agent Execution Kernel 与探微 Security Domain Kernel 双内核，先经 Shadow Spike 再替换 current runner。
 - `2026-08-04`：完成跨主题一致性审计，清理过期 N4、runtime-open、拟晋升和暂定状态表述；D-01～D-74 连续且目标语义一致。
 - `2026-08-05`：最终共同确认通过，工作稿晋升为 `converged-draft`；下一阶段转入分期 roadmap 与逐期开发规格。
+- `2026-08-09`：用户重新打开 Edge 模型规格并确认 MiniCPM5-1B；新增 D-75 显式取代 D-32，固定 MS-01 Adaptation 基座，不改证据、责任和失败边界。
+- `2026-08-09`：确认 MiniCPM5-1B 本地无需量化；新增 D-76，canonical deployment 使用 BF16 base + 独立 LoRA + vLLM，量化与 merge 移出 MS-01 必经路径。

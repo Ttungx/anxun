@@ -16,6 +16,7 @@ updated_at: 2026-08-05
 
 - MS-03 的权威领域真源、Investigation Session、出境策略和审计；
 - MS-02 的 Event/Signal provenance 与 Edge EvidenceRequest；
+- MS-F0 的只读 Context/Eval shadow、引用对象和 artifact manifest 基础；
 - 当前 memory/correlation/CaseViewBundle 的行为和性能基线。
 
 ## 范围

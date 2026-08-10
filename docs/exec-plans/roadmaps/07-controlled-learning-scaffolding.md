@@ -16,6 +16,8 @@ updated_at: 2026-08-05
 
 本 Milestone 属于未来范围。只有 MS-00–MS-06 稳定、Edge 引用可回连原始受控流量表示、数据治理边界明确且存在足够高质量 outcome 时才激活。
 
+MS-F0 只提供通用 immutable artifact/hash/lineage 验证原语，不满足本激活条件，也不实现 Learning Candidate 状态或 promotion。
+
 ## 范围
 
 - Edge Model、Central Investigator、Institutional Knowledge、Deterministic Policy 四条独立学习链；

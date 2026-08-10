@@ -16,6 +16,7 @@ Central 的事实、Case/Incident 生命周期、Investigation Session、Resolut
 
 - MS-00 的领域、威胁、证据与权限语义；
 - MS-02 的类型化 Event、Signal provenance 和 EvidenceRequest；
+- MS-F0 的兼容 DomainCommand、Session、Policy dry-run、audit/egress seam；
 - 当前 Central case、memory、correlation、action 和 audit 基线。
 
 ## 范围

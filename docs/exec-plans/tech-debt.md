@@ -3,7 +3,7 @@ name: tech-debt
 description: 探微技术债务与漂移记录
 type: debt
 status: active
-updated_at: 2026-08-05
+updated_at: 2026-08-09
 ---
 
 # 技术债务追踪
@@ -15,7 +15,7 @@ updated_at: 2026-08-05
 | TD-016 | Windows-first 入口仍有 bash-only 辅助脚本 | 开发体验割裂，后续 agent 可能误用 WSL 假设 | 逐步补齐 PowerShell 等价脚本；保留 bash 兼容入口 |
 | TD-017 | Central memory/correlation 缺少系统化效果样本集 | attach/merge/new assignment 的误合并或漏合并难量化 | 建立多流、多 edge、多时间窗口样本集并纳入 central-agent 测试 |
 | TD-018 | 文档中历史比赛材料可能包含旧 KPI | 后续写作或 agent 接手时误把展示指标当工程红线 | 比赛材料保留为历史/对外材料，工程约束只从核心文档读取 |
-| TD-020 | Compose adapter 默认值与容器契约测试冲突 | Windows 全量入口在根测试提前失败，后续服务无法自动执行 | 在模型部署 Milestone 决定 adapter 默认策略后，同步 compose、测试和部署文档 |
+| TD-021 | MiniCPM5-1B 本地 vLLM 兼容链未验证 | 模型卡要求 `vllm>=0.21`，当前服务固定 `vllm==0.19.0`；no-think、显式 max-model-len、readiness 和单 adapter 重启切换尚无证据 | MS-01 升级并锁定 serve 环境，补兼容矩阵、warmup/readiness、context/显存/soak 与 rollback 测试 |
 
 ## 已解决债务
 
@@ -23,6 +23,7 @@ updated_at: 2026-08-05
 |----|------|----------|
 | TD-015 | SVM 训练/推理特征不一致导致异常召回率低 | 统一特征提取器 + RBF 重训，异常检测率从 63% 提升至 93%（见 latest report `services/svm-filter-service/models/saved/metadata.json`） |
 | TD-019 | 核心文档保留 WSL 和固定带宽压降旧约束 | 2026-07-01 重写 AGENTS、architecture、deployment、api specs、active plan；Windows-first 与当前 2.0.0 架构成为新真源 |
+| TD-020 | Compose adapter 默认值与容器契约测试冲突 | 2026-08-09 决定 adapter 默认禁用、经验证 ModelPackage 显式启用；同步 Compose 与部署文档，全量入口通过 |
 
 ## 审查周期
 
