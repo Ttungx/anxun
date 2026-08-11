@@ -42,7 +42,7 @@ central-agent -> external LLM API configured by EXTERNAL_LLM_*
 ## 不可违反的开发约束
 
 1. Windows 是默认开发主机；WSL 只作为 Docker Desktop 后端或 bash 兼容层。
-2. 虚拟环境用 uv，commit message 用中文。
+2. 虚拟环境用 uv，部署环境在`anxun\.venv`，训练环境在`anxun\.venvs\train`，commit message 用中文。
 3. 完成前优先运行 `.\scripts\test.ps1`；`bash ./scripts/test.sh` 是兼容入口。
 4. `edge-agent` 必须能在 `central-agent` 不可用时完成本地检测闭环，并把上报状态写入结果元数据。
 5. `central-agent` 不重跑边缘检测；它基于 event、case、memory、correlation 和按需补证做研判。

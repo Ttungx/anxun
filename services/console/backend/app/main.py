@@ -682,91 +682,6 @@ async def process_detection_multi_edge(
             logger.debug("[Task %s] Cleaned up uploaded file after broadcast", task_id)
 
 
-def generate_mock_result(task_id: str, original_size: int) -> Dict[str, Any]:
-    json_size = int(original_size * 0.215)
-    reduction_percent = (
-        round((1 - json_size / original_size) * 100, 1) if original_size > 0 else 0
-    )
-
-    return {
-        "meta": {
-            "task_id": task_id,
-            "timestamp": utc_now_iso(),
-            "agent_version": "edge-agent-v1",
-            "processing_time_ms": 1250,
-        },
-        "statistics": {
-            "total_packets": 1500,
-            "total_flows": 150,
-            "normal_flows_dropped": 148,
-            "anomaly_flows_detected": 2,
-            "svm_filter_rate": "98.67%",
-            "bandwidth_reduction": f"{reduction_percent}%",
-        },
-        "threats": [
-            {
-                "id": "threat-001",
-                "five_tuple": {
-                    "src_ip": "192.168.1.100",
-                    "src_port": 54321,
-                    "dst_ip": "10.0.0.1",
-                    "dst_port": 443,
-                    "protocol": "TCP",
-                },
-                "classification": {
-                    "primary_label": "Malware",
-                    "secondary_label": "Botnet",
-                    "confidence": 0.92,
-                    "model": "Qwen3.5-0.8B",
-                },
-                "flow_metadata": {
-                    "start_time": utc_now_iso(),
-                    "end_time": utc_now_iso(),
-                    "packet_count": 10,
-                    "byte_count": 5120,
-                    "avg_packet_size": 512.0,
-                },
-                "token_info": {
-                    "token_count": 156,
-                    "truncated": False,
-                },
-            },
-            {
-                "id": "threat-002",
-                "five_tuple": {
-                    "src_ip": "192.168.1.105",
-                    "src_port": 49876,
-                    "dst_ip": "45.33.32.156",
-                    "dst_port": 8080,
-                    "protocol": "TCP",
-                },
-                "classification": {
-                    "primary_label": "Suspicious",
-                    "secondary_label": "C2 Communication",
-                    "confidence": 0.87,
-                    "model": "Qwen3.5-0.8B",
-                },
-                "flow_metadata": {
-                    "start_time": utc_now_iso(),
-                    "end_time": utc_now_iso(),
-                    "packet_count": 8,
-                    "byte_count": 3072,
-                    "avg_packet_size": 384.0,
-                },
-                "token_info": {
-                    "token_count": 98,
-                    "truncated": False,
-                },
-            },
-        ],
-        "metrics": {
-            "original_pcap_size_bytes": original_size,
-            "json_output_size_bytes": json_size,
-            "bandwidth_saved_percent": reduction_percent,
-        },
-    }
-
-
 @app.get("/health")
 async def health_check() -> Dict[str, str]:
     return {"status": "healthy", "service": "console", "version": "2.0.0"}
@@ -1023,12 +938,6 @@ async def get_task_result(task_id: str) -> Any:
         raise HTTPException(status_code=404, detail="Task not found")
 
     task = tasks[task_id]
-    if task.get("stage") != "completed":
-        raise HTTPException(
-            status_code=400,
-            detail=f"Task not completed. Current stage: {task.get('stage')}",
-        )
-
     if "error" in task:
         return JSONResponse(
             status_code=500,
@@ -1037,6 +946,12 @@ async def get_task_result(task_id: str) -> Any:
                 "error_code": "DETECTION_FAILED",
                 "message": task["error"],
             },
+        )
+
+    if task.get("stage") != "completed":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Task not completed. Current stage: {task.get('stage')}",
         )
 
     return task.get("result", {})

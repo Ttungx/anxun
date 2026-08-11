@@ -164,9 +164,13 @@ class CentralAgentClient:
             if not edges:
                 return build_mock_network_analysis()
 
+            _RISK_WEIGHT = {"low": 1, "medium": 2, "high": 3, "critical": 4}
             highest_risk = max(
                 edges,
-                key=lambda item: (item["threat_count"], item["risk_level"]),
+                key=lambda item: (
+                    item["threat_count"],
+                    _RISK_WEIGHT.get(item["risk_level"], 0),
+                ),
             )
             recommended_actions = []
             if isinstance(analysis, dict):

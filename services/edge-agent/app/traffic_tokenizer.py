@@ -4,7 +4,7 @@
 """
 
 import os
-from typing import List, Optional, Tuple
+from typing import Optional, Tuple
 from loguru import logger
 
 from .classification_contract import (
@@ -175,63 +175,3 @@ class TrafficTokenizer:
             "guardrail_candidate": parsed.guardrail_candidate,
             "evidence_signals": parsed.evidence_signals,
         }
-
-
-class TrafficTextBuilder:
-    """
-    流量文本构建器
-    参考 TrafficLLM 的思路，但实现已内置到当前项目
-    """
-
-    @staticmethod
-    def build_packet_text(packet_hex: str, max_length: int = 256) -> str:
-        """
-        将单个包的十六进制数据转换为文本格式
-
-        类似 TrafficLLM 的 "traffic words" 特征
-        """
-        # 截断到最大长度
-        truncated = packet_hex[:max_length]
-
-        # 可以添加空格分隔以增加可读性
-        # byte_list = [truncated[i:i+2] for i in range(0, len(truncated), 2)]
-        # return " ".join(byte_list)
-
-        return truncated
-
-    @staticmethod
-    def build_flow_text(packet_hex_list: List[str], max_packets: int = 10, max_packet_length: int = 256) -> str:
-        """
-        构建流的文本表示
-
-        格式：<pck>hex_data<pck>hex_data...
-        """
-        truncated_packets = packet_hex_list[:max_packets]
-
-        formatted_packets = []
-        for packet_hex in truncated_packets:
-            truncated = packet_hex[:max_packet_length]
-            formatted_packets.append(truncated)
-
-        flow_text = "<pck>" + "<pck>".join(formatted_packets)
-        return flow_text
-
-    @staticmethod
-    def build_instruction_text(flow_text: str, task_type: str = "detection") -> str:
-        """
-        构建带指令的完整文本
-
-        参考 TrafficLLM 的 build_td_text_dataset 函数
-        """
-        if task_type == "detection":
-            instruction = (
-                "Given the following traffic data <packet> that contains protocol fields, "
-                "traffic features, and payloads. Please classify this traffic and determine "
-                "if it is normal or malicious. Categories include: Normal, Malware, Exploit, "
-                "C2, DDoS, Scan, Suspicious."
-            )
-        else:
-            instruction = "Analyze the following network traffic:"
-
-        full_text = f"{instruction}\n<packet>: {flow_text}"
-        return full_text

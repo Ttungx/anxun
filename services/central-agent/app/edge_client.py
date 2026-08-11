@@ -123,12 +123,13 @@ class EdgeClient:
         safe_event_id = self._validate_token(event_id, field_name="event_id")
         base_url = self._require_base_url(safe_edge_id)
 
-        body = {
-            "action_type": safe_action_type,
-            "case_id": safe_case_id,
-            "event_id": safe_event_id,
-            **(payload or {}),
-        }
+        body = dict(payload or {})
+        # Validated fields must take precedence over any caller-supplied
+        # payload keys — otherwise an LLM-controlled payload could silently
+        # override action_type/case_id/event_id and bypass allowlist checks.
+        body["action_type"] = safe_action_type
+        body["case_id"] = safe_case_id
+        body["event_id"] = safe_event_id
         try:
             response = await self._post_json(
                 f"{base_url}/api/v1/actions",

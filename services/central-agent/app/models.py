@@ -10,6 +10,9 @@ from .security import validate_structured_intel
 
 
 def utc_now_iso() -> str:
+    # NOTE: microsecond precision is required — _normalize_timestamp outputs
+    # timespec="microseconds" and timeline ordering within the same second
+    # depends on sub-second differences.  Do NOT strip microseconds here.
     return datetime.now(timezone.utc).isoformat()
 
 

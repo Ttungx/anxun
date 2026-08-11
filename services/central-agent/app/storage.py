@@ -1791,8 +1791,8 @@ class ReportStore:
                     self._encode_json(checkpoint),
                     session.get("runtime_ref"),
                     session.get("model_ref"),
-                    str(session.get("opened_at") or utc_now_iso()),
-                    str(session.get("updated_at") or utc_now_iso()),
+                    self._normalize_timestamp(session.get("opened_at") or utc_now_iso()),
+                    self._normalize_timestamp(session.get("updated_at") or utc_now_iso()),
                     session.get("terminated_reason"),
                 ),
             )

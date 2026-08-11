@@ -229,7 +229,14 @@ class CentralAgentRunner:
                 result = {"error": "context_budget_exhausted", "limit": config.context_budget}
             else:
                 tool = self.tool_registry.get(tool_name, deps=self._tool_deps(intent))
-                result = await tool.execute(arguments)
+                try:
+                    result = await tool.execute(arguments)
+                except Exception as exc:  # noqa: BLE001 — surface to LLM, don't crash
+                    result = {
+                        "error": "tool_execution_failed",
+                        "tool": tool_name,
+                        "message": str(exc),
+                    }
                 budget -= 1
                 result["_budget_after"] = budget
         else:

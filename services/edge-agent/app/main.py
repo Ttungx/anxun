@@ -54,7 +54,6 @@ from .observation_policy import ObservationPolicy
 from .report_mapper import build_edge_report_payload
 from .report_mapper import build_event_package
 from .task_manager import (
-    AnomalyFlow,
     Task,
     TaskStage,
     TaskStatus,

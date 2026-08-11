@@ -3,7 +3,7 @@ name: tech-debt
 description: 探微技术债务与漂移记录
 type: debt
 status: active
-updated_at: 2026-08-09
+updated_at: 2026-08-11
 ---
 
 # 技术债务追踪
@@ -16,6 +16,15 @@ updated_at: 2026-08-09
 | TD-017 | Central memory/correlation 缺少系统化效果样本集 | attach/merge/new assignment 的误合并或漏合并难量化 | 建立多流、多 edge、多时间窗口样本集并纳入 central-agent 测试 |
 | TD-018 | 文档中历史比赛材料可能包含旧 KPI | 后续写作或 agent 接手时误把展示指标当工程红线 | 比赛材料保留为历史/对外材料，工程约束只从核心文档读取 |
 | TD-021 | MiniCPM5-1B 本地 vLLM 兼容链未验证 | 模型卡要求 `vllm>=0.21`，当前服务固定 `vllm==0.19.0`；no-think、显式 max-model-len、readiness 和单 adapter 重启切换尚无证据 | MS-01 升级并锁定 serve 环境，补兼容矩阵、warmup/readiness、context/显存/soak 与 rollback 测试 |
+| TD-022 | edge-agent 流式路径后续包把 SVM 置信度顶成 1.0 | 低置信度窗口绕过 promotion 门槛直接入队；guardrail 和 classification 回退值虚高 | 在 flow_cache 缓存初次评估的 svm_confidence，后续 ingest 复用；或改 window_manager.ingest 的 max 语义 |
+| TD-023 | console mock fallback 在 central 不可用时伪造威胁数据 | 操作员看到假 edge 状态和 C2 威胁分析（0.92 置信度） | mock 数据只在 DEMO_MODE 时启用；降级时返回 `{degraded: true}` 标记 |
+| TD-024 | central-agent 全局 `_chat_history` 跨用户共享 | 多用户部署下对话历史互相泄漏 | 接入 ConversationStore（按 conversation_id 隔离）；当前文件已存在但未接线 |
+| TD-025 | 同步 httpx/scapy 在 async 端点中阻塞事件循环 | central 不可达时 console 冻结 30-120s；edge 大 pcap 期间 /health 冻结 | console 改用 httpx.AsyncClient；edge scapy 读取用 asyncio.to_thread |
+| TD-026 | cross-edge 合案不感知评审/裁决状态 | 未裁决案件被"看起来已评审"；已终态案件状态被覆盖为 merged | 合并前检查 has_been_reviewed/status；迁移时剥离 case_reviewed 条目 |
+| TD-027 | domain command resolve 路径忽略 DomainResult.ok | resolve 失败仍追加 case_reviewed timeline 和 correction，落库与响应自相矛盾 | 检查 DomainResult.ok，失败即中断并返回明确错误 |
+| TD-028 | svm_filter_rate 和 normal_flows_dropped 两端口径不一致 | 同一检测结果在 edge/console 显示不同过滤率 | 统一口径或透传 edge 原始字段，重算仅作缺失兜底 |
+| TD-029 | extract_flows 异常静默转空列表 | 坏 pcap 被伪装成"无有效流" completed 结果并正常上报 central | 区分空文件和读取失败，异常时 fail 任务或返回 partial + error 标志 |
+| TD-030 | central-agent utc_now_iso 与其他服务格式不一致（带微秒 + `+00:00` vs 无微秒 + `Z`） | timeline 排序依赖微秒精度，不能简单去掉微秒统一；内存对象时间戳与 DB 格式不统一 | 统一 _normalize_timestamp 输出格式为无微秒 + `Z`，但需迁移已有数据或兼容混合格式排序 |
 
 ## 已解决债务
 

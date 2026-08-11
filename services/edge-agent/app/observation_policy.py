@@ -47,6 +47,16 @@ class ObservationPolicy:
 
         ttl_seconds = self._coerce_ttl(request.get("tracking_ttl_seconds"))
         entity = request.get("entity") or request.get("target") or request.get("five_tuple")
+        if isinstance(entity, dict):
+            for port_key in ("src_port", "dst_port"):
+                raw = entity.get(port_key)
+                if raw is not None:
+                    try:
+                        int(raw)
+                    except (TypeError, ValueError):
+                        raise ValueError(
+                            f"entity.{port_key} must be an integer or numeric string, got: {raw!r}"
+                        )
         now = self._time_source()
         expires_at = now + ttl_seconds
         rule = ObservationRule(
@@ -140,10 +150,17 @@ class ObservationPolicy:
                 value = entity.get(key)
                 if value is not None and str(value) in {src_ip, dst_ip}:
                     return True
-            if entity.get("src_port") is not None and int(entity["src_port"]) != src_port:
-                return False
-            if entity.get("dst_port") is not None and int(entity["dst_port"]) != dst_port:
-                return False
+            for port_key, actual_port in (("src_port", src_port), ("dst_port", dst_port)):
+                raw = entity.get(port_key)
+                if raw is None:
+                    continue
+                try:
+                    if int(raw) != actual_port:
+                        return False
+                except (TypeError, ValueError):
+                    # Malformed port spec (e.g. "abc") never matches and must
+                    # not crash the detection pipeline.
+                    return False
             if entity.get("protocol") is not None and str(entity["protocol"]) != protocol:
                 return False
             keys = {"src_port", "dst_port", "protocol"}.intersection(entity)

@@ -294,10 +294,6 @@ def get_agent_deps() -> AgentDeps:
     return AgentDeps(store, edge_client, domain_service=get_domain_commands())
 
 
-# Kept for import-time compatibility with older tests that read agent_deps.
-agent_deps = AgentDeps(store, edge_client, domain_service=get_domain_commands())
-
-
 def get_runner() -> CentralAgentRunner:
     return CentralAgentRunner(
         llm_client=llm_client,
@@ -790,7 +786,14 @@ async def review_case_with_runner(case_id: str) -> dict[str, Any]:
         )
 
     correlation = store.build_correlation_summary(case_id)
-    primary_event = events[0]
+    # Resolve the primary event by primary_event_id (consistent with the
+    # human-review and batch paths).  After a cross-edge merge, events[0]
+    # may belong to the absorbed source case, not the target case.
+    primary_event_id = case.get("primary_event_id")
+    primary_event = next(
+        (event for event in events if event.get("event_id") == primary_event_id),
+        events[0],
+    )
     event_payload = primary_event.get("event", {})
     edge_assessment = event_payload.get("edge_assessment", {})
     retrieval_handle = event_payload.get("retrieval_handle", {})
@@ -1574,55 +1577,6 @@ def _normalize_levels(value: Any) -> list[str]:
     return levels
 
 
-def _normalize_case_analysis(
-    *,
-    llm_result: dict[str, Any],
-    edge_label: str,
-    edge_confidence: Any,
-    correlation: dict[str, Any],
-) -> dict[str, Any]:
-    analysis = llm_result.get("analysis", {})
-    if not isinstance(analysis, dict):
-        analysis = {}
-
-    confidence = analysis.get("confidence", edge_confidence)
-    if isinstance(confidence, int):
-        confidence = float(confidence)
-    if not isinstance(confidence, float):
-        confidence = 0.0
-    confidence = max(0.0, min(1.0, confidence))
-
-    final_label = analysis.get("final_label")
-    if not isinstance(final_label, str) or not final_label.strip():
-        final_label = edge_label
-    else:
-        final_label = final_label.strip()
-
-    reason = analysis.get("reason")
-    if not isinstance(reason, str) or not reason.strip():
-        reason = str(analysis.get("summary", "")).strip() or "Case reviewed with available evidence."
-
-    normalized = {
-        "final_label": final_label,
-        "confidence": confidence,
-        "reason": reason,
-        "retrieved_context_summary": analysis.get("retrieved_context_summary", {}),
-        "model_versions": analysis.get("model_versions", {}),
-        "requires_more_context": bool(analysis.get("requires_more_context", False)),
-    }
-    if not isinstance(normalized["retrieved_context_summary"], dict):
-        normalized["retrieved_context_summary"] = {}
-    if not normalized["retrieved_context_summary"] and correlation:
-        normalized["retrieved_context_summary"] = correlation
-    if not isinstance(normalized["model_versions"], dict):
-        normalized["model_versions"] = {}
-    model = llm_result.get("model")
-    if isinstance(model, str) and model.strip():
-        normalized["model_versions"] = {
-            **normalized["model_versions"],
-            "central": model.strip(),
-        }
-    return normalized
 
 
 def _latest_context_summary(timeline: list[dict[str, Any]], *, event_id: str) -> dict[str, Any]:
