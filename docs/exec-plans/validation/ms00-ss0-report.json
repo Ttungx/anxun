@@ -3,15 +3,15 @@
   "milestone": "MS-00",
   "scenario": "SS0-A/SS0-B",
   "status": "passed",
-  "revision": "5427392b6083497165140fcd9a1e80ce2a2da97e",
+  "revision": "766e2a7d5c623f1a318e71cffd5cf9f610fc87e6",
   "worktree": "dirty",
   "command": "E:\\software\\AAATools\\MyRepos\\dev\\anxun\\.venv\\Scripts\\python.exe tests\\system_scenarios\\test_ms00_baseline.py --output docs\\exec-plans\\validation\\ms00-ss0-report.json",
-  "duration_ms": 429.016,
+  "duration_ms": 504.372,
   "steps": [
     {
       "id": "ss0-a-build-event-package",
       "status": "passed",
-      "elapsed_ms": 0.056,
+      "elapsed_ms": 0.063,
       "evidence_level": "Mechanics-Only",
       "result": {
         "edge_id": "edge-ms00",
@@ -117,7 +117,7 @@
     {
       "id": "ss0-b-retrieval-allowlist",
       "status": "passed",
-      "elapsed_ms": 0.002,
+      "elapsed_ms": 0.001,
       "evidence_level": "Contract",
       "result": {
         "available_levels": [
@@ -130,24 +130,24 @@
     {
       "id": "ss0-a-event-package-validation",
       "status": "passed",
-      "elapsed_ms": 0.148,
+      "elapsed_ms": 0.159,
       "evidence_level": "Contract",
       "result": null
     },
     {
       "id": "ss0-a-central-ingest-and-case-assignment",
       "status": "passed",
-      "elapsed_ms": 24.685,
+      "elapsed_ms": 24.117,
       "evidence_level": "Mechanics-Only",
       "result": null
     },
     {
       "id": "ss0-a-case-query-and-timeline",
       "status": "passed",
-      "elapsed_ms": 5.886,
+      "elapsed_ms": 6.942,
       "evidence_level": "Mechanics-Only",
       "result": {
-        "case_id": "d580217e-f34a-431a-84c4-810479320718",
+        "case_id": "72c7b977-c330-4b6f-8abe-bdce40bccff0",
         "case_count": 1,
         "event_count": 1,
         "timeline_types": [
@@ -159,7 +159,7 @@
     {
       "id": "ss0-b-nested-forbidden-key",
       "status": "passed",
-      "elapsed_ms": 0.15,
+      "elapsed_ms": 0.182,
       "evidence_level": "Contract",
       "result": {
         "rejected": true,
@@ -169,7 +169,7 @@
     {
       "id": "ss0-a-action-persistence-and-ack-at",
       "status": "passed",
-      "elapsed_ms": 49.614,
+      "elapsed_ms": 55.167,
       "evidence_level": "Mechanics-Only",
       "result": {
         "decision": "request_more_context",
@@ -188,7 +188,7 @@
     {
       "id": "ss0-b-duplicate-event-conflict-no-repeat-write",
       "status": "passed",
-      "elapsed_ms": 6.735,
+      "elapsed_ms": 7.93,
       "evidence_level": "Mechanics-Only",
       "result": {
         "status_code": 409,
@@ -199,7 +199,7 @@
     {
       "id": "ss0-b-external-llm-unavailable",
       "status": "passed",
-      "elapsed_ms": 0.012,
+      "elapsed_ms": 0.014,
       "evidence_level": "Contract",
       "result": {
         "status_code": 503,
@@ -209,7 +209,7 @@
     {
       "id": "ss0-b-llm-egress-fields-and-size",
       "status": "passed",
-      "elapsed_ms": 0.087,
+      "elapsed_ms": 0.106,
       "evidence_level": "Contract",
       "result": {
         "allowed_fields": [
@@ -226,7 +226,7 @@
     {
       "id": "ss0-b-edge-terminal-state-on-reporting-failure",
       "status": "passed",
-      "elapsed_ms": 39.159,
+      "elapsed_ms": 46.522,
       "evidence_level": "Mechanics-Only",
       "result": {
         "terminal_state": "completed",

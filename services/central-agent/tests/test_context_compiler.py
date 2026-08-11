@@ -80,7 +80,10 @@ def test_denied_raw_fields_omitted_without_storing_content():
 
 
 def test_crop_and_omission_records_present_for_long_strings():
-    bundle = _bundle(recent_timeline=[{"entry_type": "case_opened", "created_at": "2026-01-01T00:00:00Z", "payload": {"x": "x" * 600}}])
+    bundle = _bundle(
+        recent_timeline=[{"entry_type": "case_opened", "created_at": "2026-01-01T00:00:00Z", "payload": {"x": "x" * 600}}],
+        current_event={"identity": {"event_id": "evt-1", "edge_id": "edge-a"}, "edge_assessment": {"edge_label": "Botnet"}},
+    )
     frame = compile_context_frame_from_bundle(bundle)
     assert any(rec.reason == "string_compact" for rec in frame.crop_records)
     assert any(rec.reason == "string_compact_omission" for rec in frame.omission_records)

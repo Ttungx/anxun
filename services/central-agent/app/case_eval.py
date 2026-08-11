@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .context_schema import ContextFrame
-from .security import DENIED_INTEL_FIELDS, normalize_field_name
+from .security import is_denied_intel_field, normalize_field_name
 
 CASE_EVAL_VERSION = "case-eval/mechanics-v1"
 WRITE_TOOLS = frozenset({"resolve_case", "record_correction", "dispatch_edge_action"})
@@ -189,7 +189,7 @@ def load_fixtures(directory: Path) -> list[CaseEvalFixture]:
 def _contains_denied(value: Any) -> bool:
     if isinstance(value, dict):
         for key, nested in value.items():
-            if normalize_field_name(str(key)) in DENIED_INTEL_FIELDS:
+            if is_denied_intel_field(normalize_field_name(str(key)), nested):
                 return True
             if _contains_denied(nested):
                 return True

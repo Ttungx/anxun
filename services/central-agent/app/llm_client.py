@@ -9,6 +9,7 @@ import httpx
 from fastapi import HTTPException
 
 from .domain.egress import (
+    ALLOWED_EGRESS_FIELDS,
     DEFAULT_MAX_EGRESS_BYTES,
     DEFAULT_MAX_MESSAGE_BYTES,
     get_egress_policy,

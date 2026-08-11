@@ -29,6 +29,22 @@ def normalize_field_name(name: str) -> str:
     return "".join(ch for ch in name.lower() if ch.isalnum())
 
 
+def is_denied_intel_field(normalized_key: str, value: Any) -> bool:
+    """True if a field must not cross the intelligence boundary.
+
+    ``"payload"`` is allowed as a structured container (timeline case data
+    already compacted by CaseViewBundle); raw-like fields and scalar payload
+    are denied. This single rule is shared by the egress validator, the
+    context shadow compiler, and the Case Eval forbidden-content scanner so
+    the three never drift apart.
+    """
+    if normalized_key not in DENIED_INTEL_FIELDS:
+        return False
+    if normalized_key == "payload" and isinstance(value, (dict, list)):
+        return False
+    return True
+
+
 def validate_structured_intel(value: Any, path: str = "root") -> None:
     if isinstance(value, dict):
         for key, nested in value.items():
@@ -64,13 +80,9 @@ def validate_egress_structured_intel(value: Any, path: str = "root") -> None:
     if isinstance(value, dict):
         for key, nested in value.items():
             normalized = normalize_field_name(str(key))
-            if normalized in DENIED_INTEL_FIELDS and normalized != "payload":
+            if is_denied_intel_field(normalized, nested):
                 raise ValueError(
                     f"Field `{path}.{key}` is not allowed in external LLM egress."
-                )
-            if normalized == "payload" and not isinstance(nested, (dict, list)):
-                raise ValueError(
-                    f"Field `{path}.{key}` must contain structured data in external LLM egress."
                 )
             validate_egress_structured_intel(nested, f"{path}.{key}")
         return

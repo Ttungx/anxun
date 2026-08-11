@@ -151,6 +151,24 @@ def normalize_relative_path(path_value: str) -> str:
     return "/".join(parts)
 
 
+def _resolve_content_path(root: Path, rel: str) -> Path:
+    """Resolve a content relative path under *root*, rejecting symlinks and escapes.
+
+    Symlink check happens on the **raw** path before ``resolve()`` —
+    ``resolve()`` follows symlinks, so checking the resolved path can miss
+    internal symlinks that stay within *root*.
+    """
+    raw_path = root / Path(*rel.split("/"))
+    if raw_path.is_symlink():
+        raise ArtifactError("SYMLINK_FORBIDDEN", f"symlink content forbidden: {rel}")
+    file_path = raw_path.resolve()
+    try:
+        file_path.relative_to(root)
+    except ValueError as exc:
+        raise ArtifactError("PATH_ESCAPE", f"content escapes artifact root: {rel}") from exc
+    return file_path
+
+
 def validate_metadata(metadata: dict[str, Any] | None) -> dict[str, Any]:
     meta = dict(metadata or {})
     encoded = canonical_json(meta).encode("utf-8")
@@ -190,14 +208,7 @@ def build_manifest(
         if logical_name in seen_names:
             raise ArtifactError("DUPLICATE_LOGICAL_NAME", f"duplicate logical_name: {logical_name}")
         seen_names.add(logical_name)
-        file_path = (root / Path(*rel.split("/"))).resolve()
-        try:
-            file_path.relative_to(root)
-        except ValueError as exc:
-            raise ArtifactError("PATH_ESCAPE", f"content escapes artifact root: {rel}") from exc
-        if file_path.is_symlink():
-            # Reject symlink escape / any symlink content for v1 safety.
-            raise ArtifactError("SYMLINK_FORBIDDEN", f"symlink content forbidden: {rel}")
+        file_path = _resolve_content_path(root, rel)
         if not file_path.is_file():
             raise ArtifactError("MISSING_CONTENT", f"content file missing: {rel}")
         digest, size = sha256_file(file_path)
@@ -314,13 +325,7 @@ def verify_manifest(
             raise ArtifactError("DUPLICATE_LOGICAL_NAME", f"duplicate logical_name: {item.logical_name}")
         seen_names.add(item.logical_name)
         rel = item.relative_path
-        file_path = (root / Path(*rel.split("/"))).resolve()
-        try:
-            file_path.relative_to(root)
-        except ValueError as exc:
-            raise ArtifactError("PATH_ESCAPE", f"content escapes artifact root: {rel}") from exc
-        if file_path.is_symlink():
-            raise ArtifactError("SYMLINK_FORBIDDEN", f"symlink content forbidden: {rel}")
+        file_path = _resolve_content_path(root, rel)
         if not file_path.is_file():
             raise ArtifactError("MISSING_CONTENT", f"content file missing: {rel}")
         digest, size = sha256_file(file_path)

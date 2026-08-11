@@ -21,9 +21,13 @@ from .context_schema import (
     OmissionRecord,
 )
 from .memory_schema import CaseViewBundle
-from .security import DENIED_INTEL_FIELDS, normalize_field_name
+from .security import is_denied_intel_field, normalize_field_name
 
 SHADOW_ENABLED_DEFAULT = "false"
+
+# Cropping thresholds for _sanitize — named so policy changes are single-site.
+STRING_COMPACT_LIMIT = 500
+LIST_TOP_K_LIMIT = 32
 
 
 def context_shadow_enabled() -> bool:
@@ -256,11 +260,13 @@ def _sanitize(
         for key, nested in value.items():
             child_path = f"{path}.{key}"
             normalized = normalize_field_name(str(key))
-            if normalized in DENIED_INTEL_FIELDS:
+            if is_denied_intel_field(normalized, nested):
                 omissions.append(
                     OmissionRecord(
                         path=child_path,
-                        reason="denied_raw_or_secret_field",
+                        reason="denied_raw_payload_scalar"
+                        if normalized == "payload"
+                        else "denied_raw_or_secret_field",
                         policy_version=POLICY_VERSION,
                         denied_content_stored=False,
                     )
@@ -274,7 +280,7 @@ def _sanitize(
             )
         return clean
     if isinstance(value, list):
-        limited = value[:32]
+        limited = value[:LIST_TOP_K_LIMIT]
         if len(value) > len(limited):
             crops.append(
                 CropRecord(
@@ -300,13 +306,13 @@ def _sanitize(
             for index, item in enumerate(limited)
         ]
     if isinstance(value, str):
-        if len(value) > 500:
+        if len(value) > STRING_COMPACT_LIMIT:
             crops.append(
                 CropRecord(
                     path=path,
                     reason="string_compact",
                     before=len(value),
-                    after=500,
+                    after=STRING_COMPACT_LIMIT,
                     policy_version=POLICY_VERSION,
                 )
             )
@@ -315,12 +321,12 @@ def _sanitize(
                     path=path,
                     reason="string_compact_omission",
                     before_bytes=len(value.encode("utf-8")),
-                    after_bytes=len(value[:500].encode("utf-8")),
+                    after_bytes=len(value[:STRING_COMPACT_LIMIT].encode("utf-8")),
                     policy_version=POLICY_VERSION,
                     denied_content_stored=False,
                 )
             )
-            return value[:500]
+            return value[:STRING_COMPACT_LIMIT]
         return value
     if value is None or isinstance(value, (int, float, bool)):
         return value

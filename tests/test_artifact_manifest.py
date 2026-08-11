@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -149,6 +150,27 @@ def test_windows_separator_normalized(tmp_path: Path):
         content=[{"logical_name": "nested", "relative_path": "nested\\file.bin"}],
     )
     assert manifest.content[0].relative_path == "nested/file.bin"
+
+
+def test_rejects_symlink_content(tmp_path: Path):
+    """Symlink check must happen *before* resolve(), otherwise an internal
+    symlink (staying within root) is silently followed and missed."""
+    root = tmp_path / "artifact"
+    root.mkdir()
+    (root / "real.bin").write_bytes(b"real-content")
+    link = root / "link.bin"
+    try:
+        os.symlink(root / "real.bin", link)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks not supported on this platform")
+    assert link.is_symlink()  # sanity: raw path is a symlink
+    with pytest.raises(ArtifactError) as exc:
+        build_manifest(
+            artifact_root=root,
+            artifact_type="synthetic",
+            content=[{"logical_name": "linked", "relative_path": "link.bin"}],
+        )
+    assert exc.value.code == "SYMLINK_FORBIDDEN"
 
 
 def test_cli_help_runs():

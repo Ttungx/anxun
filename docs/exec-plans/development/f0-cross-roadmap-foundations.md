@@ -96,10 +96,10 @@ git diff --check
 | 包 | 状态 | 证据 |
 |---|---|---|
 | FND-01 | completed | edge-agent scheduler/progress/pipeline/flow_sketch tests green；only-pending 不再静默遗漏 |
-| FND-02 | completed | central domain package + HTTP/batch/tool command seam；session/policy/audit/egress；targeted central tests green |
-| FND-03 | pending | — |
-| FND-04 | pending | — |
-| integrated Validation | in_progress | [Validation](../validation/f0-cross-roadmap-foundations.md)；FND-01/02 targeted 已记，FND-03/04 与全量入口待完成 |
+| FND-02 | completed | central domain package + HTTP/batch/tool command seam；session/policy/audit/egress；targeted central tests green；SS0-B egress re-export 补齐 |
+| FND-03 | completed | context_compiler/context_schema/case_eval + 5 fixtures；shadow deterministic/read-only/feature-off；payload 结构化容器与 egress 策略对齐 |
+| FND-04 | completed | artifact_manifest canonical hash/path/parent/evidence verifier；atomic write；tamper/traversal/overwrite 拒绝 |
+| integrated Validation | completed | [Validation](../validation/f0-cross-roadmap-foundations.md)；四包 targeted + `scripts\test.ps1` 全量入口通过 |
 
 ## 完成条件
 
