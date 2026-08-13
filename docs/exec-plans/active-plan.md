@@ -21,4 +21,4 @@ MS-00、MS-F0、MS-01、MS-02 已关闭。MS-02 旁路接入证据见 [Validatio
 
 ## 下一步
 
-完成 MS-03 Research：五类 producer 的 score/admission 契约、预算定标、过滤前行为窗口和 Event v1 兼容策略。
+落实 MS-03 WP0 Observation ledger（已开始），再进入 Behavior 前移与 RoutePolicy。不把 SEQ_CLS 分数当生产置信度。

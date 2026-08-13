@@ -41,6 +41,7 @@ from .classification_model_client import (
     SeqClsModelClient,
 )
 from .seqcls_shadow import maybe_record_seqcls_shadow, seqcls_shadow_enabled
+from .observation_ledger import ObservationLedger, svm_signal
 from .classification_guardrail_policy import GuardrailPolicy
 from .classification_guardrails import apply_guardrails
 from .evidence_cache import EvidenceCache
@@ -460,6 +461,9 @@ async def attach_central_reporting(task: Task) -> dict[str, Any]:
         return {"status": "skipped", "message": "task.result is empty"}
 
     meta = task.result.setdefault("meta", {})
+    ledger = getattr(task, "observation_ledger", None)
+    if ledger is not None:
+        meta["observation_ledger"] = ledger.snapshot()["counts"]
     threats = task.result.get("threats") or []
     primary_threat: dict[str, Any] = {}
     if threats and isinstance(threats[0], dict):
@@ -597,6 +601,8 @@ async def run_detection_pipeline(task_id: str):
         tokenizer = TrafficTokenizer(max_token_length=MAX_TOKEN_LENGTH)
         model_client = build_classification_model_client()
         seqcls_client = build_seqcls_model_client()
+        observation_ledger = ObservationLedger()
+        task.observation_ledger = observation_ledger
  
         window_manager = SuspiciousWindowManager(
 
@@ -737,6 +743,13 @@ async def run_detection_pipeline(task_id: str):
                         if boundary_prov == "true":
                             boundary_recalled_count += 1
 
+                        observation_ledger.record(
+                            svm_signal(
+                                subject=":".join(str(part) for part in flow_key),
+                                prediction=int(svm_result.get("prediction", 0) or 0),
+                                confidence=float(svm_result.get("confidence")) if svm_result.get("confidence") is not None else None,
+                            )
+                        )
                         if svm_result.get("prediction", 0) == 1:
                             confidence = float(svm_result.get("confidence", 0.5))
                             suspicious_flows.add(flow_key)
@@ -1049,10 +1062,17 @@ async def run_detection_pipeline(task_id: str):
                 if boundary_prov == "true":
                     boundary_recalled_count += 1
 
+                flow_key = flow_key_from_dict(flow.five_tuple.to_dict())
+                observation_ledger.record(
+                    svm_signal(
+                        subject=":".join(str(part) for part in flow_key),
+                        prediction=int(svm_result.get("prediction", 0) or 0),
+                        confidence=float(svm_result.get("confidence")) if svm_result.get("confidence") is not None else None,
+                    )
+                )
                 if svm_result.get("prediction", 0) == 1:
                     confidence = float(svm_result.get("confidence", 0.5))
                     svm_positive_count += 1
-                    flow_key = flow_key_from_dict(flow.five_tuple.to_dict())
                     packets = getattr(flow, "packets", None)
                     if packets:
                         for packet in packets:

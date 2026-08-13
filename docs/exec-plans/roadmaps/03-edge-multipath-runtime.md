@@ -8,6 +8,10 @@ updated_at: 2026-08-13
 
 # MS-03：Edge 多路径检测闭环
 
+## 当前状态
+
+[Research](../research/03-edge-multipath-runtime.md) 已 resolved。[Development Spec](../development/03-edge-multipath-runtime.md) 已批准 WP0。Observation ledger 已接入 SVM 阴/阳计数，生产 Event wire 未改。
+
 ## 可验证结果
 
 规则/IOC、廉价评分、Novelty/OOD、行为聚合和已接入模型通过确定性 RoutePolicy 分配资源，融合为可审计 Event；单一 producer 不再拥有静默永久丢弃权。

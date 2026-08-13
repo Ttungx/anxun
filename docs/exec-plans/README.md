@@ -13,6 +13,8 @@
 | [MS-02 Development Spec](development/02-edge-model-runtime-integration.md) | implemented | 已落实的实现授权 |
 | [MS-02 Validation](validation/02-edge-model-runtime-integration.md) | passed | 旁路接入与隔离证据 |
 | [MS-03 Roadmap](roadmaps/03-edge-multipath-runtime.md) | active milestone | 当前唯一 active Milestone |
+| [MS-03 Research](research/03-edge-multipath-runtime.md) | resolved | 硬级联与记账边界 |
+| [MS-03 Development Spec](development/03-edge-multipath-runtime.md) | approved | WP0 记账授权 |
 | [MS-01 Validation](validation/01-edge-model-baseline.md) | passed | 模型训练、离线包、资源与证据限制 |
 | [tech-debt.md](tech-debt.md) | active | 跨 Milestone 债务队列 |
 
