@@ -38,6 +38,8 @@ from .adjudication_helpers import (
 )
 from .batch_adjudicator import BatchAdjudicator
 from .case_view import build_case_view_bundle
+from .context_compiler import context_shadow_enabled
+from .context_jit import compile_jit_context_frame
 from .cross_edge_correlator import correlate_cross_edge
 from .domain import (
     DomainCommand,
@@ -659,6 +661,37 @@ async def get_case_timeline(
         case_id=case_id,
         entries=[CaseTimelineEntry(**item) for item in timeline],
     )
+
+
+@app.get("/api/v1/cases/{case_id}/jit-context")
+async def get_jit_context(
+    case_id: str,
+    timeline_limit: int | None = Query(default=None, ge=1, le=200),
+) -> dict[str, Any]:
+    """Shadow-only JIT Context pull. Default off; never writes; not a runner payload."""
+    if not context_shadow_enabled():
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error_code": "CONTEXT_SHADOW_DISABLED",
+                "message": "JIT context shadow pull is disabled.",
+            },
+        )
+    if not store.get_case(case_id):
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error_code": "CASE_NOT_FOUND",
+                "message": f"Case `{case_id}` does not exist.",
+            },
+        )
+    _bundle, frame = await asyncio.to_thread(
+        compile_jit_context_frame,
+        store,
+        case_id,
+        timeline_limit=timeline_limit,
+    )
+    return frame.to_dict()
 
 
 @app.get("/api/v1/cases/{case_id}/actions", response_model=CaseActionListResponse)
