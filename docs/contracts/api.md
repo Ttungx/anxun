@@ -46,6 +46,7 @@ POST /api/v1/actions 由 review / investigation loop 按需触发；Central 可�
 - `GET /api/v1/cases`
 - `GET /api/v1/cases/{case_id}`
 - `GET /api/v1/cases/{case_id}/timeline`
+- `GET /api/v1/cases/{case_id}/jit-context`（`CENTRAL_CONTEXT_SHADOW_ENABLED` 默认关闭；关闭时 404 `CONTEXT_SHADOW_DISABLED`；不替换裁决载荷）
 - `GET /api/v1/cases/{case_id}/actions`
 - `POST /api/v1/cases/{case_id}/actions/{action_id}/ack`
 - `POST /api/v1/cases/{case_id}/review`
