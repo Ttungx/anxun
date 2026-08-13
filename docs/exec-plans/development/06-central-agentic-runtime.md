@@ -1,0 +1,30 @@
+---
+name: ms06-central-agentic-runtime-development
+description: MS-06 Shadow investigation 脚手架实现授权
+type: development-spec
+status: approved
+updated_at: 2026-08-13
+---
+
+# MS-06 Development Spec：Shadow investigation 脚手架
+
+本切片只做默认关闭的 runner shadow-eval。不替换 current runner，不引入 pi-agent-core。
+
+## WP0（已落实）
+
+- 新增 `app/agent/shadow_eval.py`：`shadow_agentic_enabled()` + `shadow_eval_run(...)`。
+- `AgentResult.shadow_eval` 可空；响应映射不输出该字段。
+- `CentralAgentRunner.run` 在 completed / max_iter 终态按需附加 shadow-eval。
+- 编译失败不得打断生产 run。
+
+## 不变量
+
+- `runner.run` 的 payload 仍是 `bundle.to_dict()`。
+- `CENTRAL_AGENTIC_SHADOW_ENABLED` 默认 false。
+- 不改 `case_eval.py` mechanics、不改 `intent_router`、不写 store。
+
+## 验证
+
+- 默认关闭时 `shadow_eval is None`，现有 runner 测试保持绿色。
+- 开启 + 真实 store：返回 `frame_hash` 与 mechanics；timeline 条数不变。
+- 定向：`pytest services/central-agent/tests/test_shadow_eval.py services/central-agent/tests/test_agent_runner.py services/central-agent/tests/test_case_eval.py services/central-agent/tests/test_jit_context_compiler.py`
