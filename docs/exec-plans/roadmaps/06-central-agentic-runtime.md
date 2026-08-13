@@ -2,11 +2,21 @@
 name: ms06-central-agentic-runtime
 description: 以 Shadow 对照建立可恢复、假设驱动的 Central Agentic Runtime
 type: milestone
-status: active
+status: validated
 updated_at: 2026-08-13
 ---
 
 # MS-06：Central Agentic Runtime
+
+## 关闭范围（2026-08-13）
+
+本 Milestone 以 **shadow-eval 脚手架** 关闭，不是 pi-agent-core 替换。
+
+已验证：默认关闭的 runner shadow-eval、JSONL 对照账本、同案首末对照报告。
+
+未晋升（[TD-034](../tech-debt.md)）：pi-agent-core、净收益对照、hypothesis/abstain/resume 语义。
+
+后续不得把本次关闭写成「Agent Kernel 已替换 current runner」。
 
 ## 可验证结果
 

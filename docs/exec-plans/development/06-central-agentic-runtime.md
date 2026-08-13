@@ -2,7 +2,7 @@
 name: ms06-central-agentic-runtime-development
 description: MS-06 Shadow investigation 脚手架实现授权
 type: development-spec
-status: approved
+status: implemented
 updated_at: 2026-08-13
 ---
 
@@ -22,6 +22,12 @@ updated_at: 2026-08-13
 - 新增 `app/agent/shadow_ledger.py`：JSONL sidecar（`*.shadow-eval.jsonl`），按 case_id 追加可对照记录。
 - runner 在算出 `shadow_eval` 后写入账本；关闭开关时不落盘。
 - 不写 case timeline / correction；不改 HTTP 契约。
+
+## WP2（已落实）
+
+- `summarize_shadow_evals(store, case_id)`：同案首末对照；少于 2 条则 `complete=false`。
+- 只比较 hash / terminal / mechanics_passed，不解释模型质量。
+- 不改 HTTP 契约，不引入 pi-agent-core。
 
 ## 不变量
 
