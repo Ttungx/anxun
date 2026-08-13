@@ -16,9 +16,13 @@
 | [MS-03 Research](research/03-edge-multipath-runtime.md) | resolved | 硬级联与记账边界 |
 | [MS-03 Development Spec](development/03-edge-multipath-runtime.md) | implemented | WP0–WP3 已落实 |
 | [MS-03 Validation](validation/03-edge-multipath-runtime.md) | passed | 记账/shadow/策略；cutover 未晋升 |
-| [MS-04 Roadmap](roadmaps/04-central-domain-kernel.md) | active milestone | 当前唯一 active Milestone |
+| [MS-04 Roadmap](roadmaps/04-central-domain-kernel.md) | validated | Policy enforce 门；完整状态机未晋升 |
 | [MS-04 Research](research/04-central-domain-kernel.md) | resolved | Policy enforce 与 DomainResult.ok |
-| [MS-04 Development Spec](development/04-central-domain-kernel.md) | approved | WP0 Policy enforce 门 |
+| [MS-04 Development Spec](development/04-central-domain-kernel.md) | implemented | WP0 已落实 |
+| [MS-04 Validation](validation/04-central-domain-kernel.md) | passed | enforce 默认关；deny 不写 Case |
+| [MS-05 Roadmap](roadmaps/05-investigation-context-substrate.md) | active milestone | 当前唯一 active Milestone |
+| [MS-05 Research](research/05-investigation-context-substrate.md) | resolved | JIT 复用 compiler，不建 Graph |
+| [MS-05 Development Spec](development/05-investigation-context-substrate.md) | approved | WP0 JIT timeline 展开 |
 | [MS-01 Validation](validation/01-edge-model-baseline.md) | passed | 模型训练、离线包、资源与证据限制 |
 | [tech-debt.md](tech-debt.md) | active | 跨 Milestone 债务队列 |
 

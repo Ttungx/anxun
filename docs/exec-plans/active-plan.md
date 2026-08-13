@@ -1,6 +1,6 @@
 ---
 name: active-plan
-description: 探微 MS-04 Central Domain / Policy Kernel 入口
+description: 探微 MS-05 Investigation Context 入口
 type: pointer
 status: active
 updated_at: 2026-08-13
@@ -8,16 +8,15 @@ updated_at: 2026-08-13
 
 # 当前执行计划
 
-MS-00、MS-F0、MS-01、MS-02 已关闭。MS-03 以脚手架验证关闭，cutover 未晋升，见 [Validation](validation/03-edge-multipath-runtime.md) 与 TD-031。
-
-[MS-04](roadmaps/04-central-domain-kernel.md) 是唯一 active Milestone。F0 DomainCommand / Policy dry-run / audit seam 是起点。
+MS-00～MS-04 已关闭（MS-03 cutover=TD-031；MS-04 完整状态机=TD-032）。[MS-05](roadmaps/05-investigation-context-substrate.md) 是唯一 active Milestone。本切片只做 JIT Context 隔离，复用 F0 compiler，不建 Graph。
 
 ## 当前门
 
-- 一个事实写入真源；Policy 默认不阻断现网路径，除非显式 enforce。
-- Agent/LLM 不能直接写权威 Case 状态。
-- 出境仍走现有 deny-list。
+- Graph/Context 不得成为第二事实库；投影必须可从 store 重建。
+- 不改 CaseViewBundle 生产接线（`main.py` / `batch_adjudicator`）。
+- Agent 不能通过写图绕过 Domain 状态机。
+- 不自动把调查记忆晋升为制度知识。
 
 ## 下一步
 
-WP0 Policy enforce 已落地：默认关闭；开启后 deny 不写 Case。HTTP/agent 检查 `DomainResult.ok`。下一步补 Validation 后进入 MS-05。
+WP0 已落地：`compile_jit_context_frame` 按需扩大 timeline，可从 store 重建。下一刀仍禁止 Graph，不接线生产 runner。

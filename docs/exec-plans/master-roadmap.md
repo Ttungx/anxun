@@ -47,9 +47,9 @@ MS-01 + MS-F0/FND-01,FND-04
   -> MS-02 Edge 模型运行时接入（validated）
     -> MS-03 Edge 多路径检测闭环（validated，cutover 未晋升）
       + MS-F0/FND-02
-        -> MS-04 Central Domain / Policy Kernel（当前 active）
+        -> MS-04 Central Domain / Policy Kernel（validated，完整状态机未晋升）
           + MS-F0/FND-03
-            -> MS-05 Investigation Memory / Graph / Context
+            -> MS-05 Investigation Memory / Graph / Context（当前 active）
               + MS-F0/FND-03
                 -> MS-06 Central Agentic Runtime
                   + MS-F0/FND-04
@@ -69,7 +69,7 @@ MS-01 + MS-F0/FND-01,FND-04
 | MS-F0 | [跨 Roadmap 前置基础工程](archive/msf0/roadmaps/f0-cross-roadmap-foundations.md) | 运行时可靠性、兼容 Domain seam、Context/Eval shadow 与 artifact lineage 可机械验证 | 单元/契约/场景 mechanics + 回滚 |
 | MS-02 | [Edge 模型运行时接入](roadmaps/02-edge-model-runtime-integration.md) | 已接受 `SEQ_CLS` ModelPackage 可在默认关闭的旁路中加载、预测和生成不可裁决 Signal | 包校验 + provider/client 契约 + bounded replay + 故障回滚 |
 | MS-03 | [Edge 多路径检测闭环](roadmaps/03-edge-multipath-runtime.md) | 单一硬过滤改为保留证据的多路径 Event 生成 | Scenario 对照 + 故障/过载降级 + 本地闭环 |
-| MS-04 | [Central Domain / Policy Kernel](roadmaps/04-central-domain-kernel.md) | Case/Incident、Session、策略和出境边界成为确定性领域真源 | 状态机/权限/出境测试 + 恢复与审计 |
+| MS-04 | [Central Domain / Policy Kernel](roadmaps/04-central-domain-kernel.md) | WP0：Policy enforce 门可阻断 deny 写入；完整 Kernel 未晋升（TD-032） | enforce 默认关 + deny 不写 Case + HTTP/agent 查 `ok` |
 | MS-05 | [Investigation Memory / Graph / Context](roadmaps/05-investigation-context-substrate.md) | 分层记忆、双图投影和 JIT 查询成为可重建调查基座 | 重建/隔离/检索测试 + current runner 场景 |
 | MS-06 | [Central Agentic Runtime](roadmaps/06-central-agentic-runtime.md) | 自主调查 runtime 经 Shadow 对照后作出明确晋升决定 | Agent Eval + 恢复/安全/成本对照 |
 | MS-07 | [选择性多 Agent](roadmaps/07-selective-multi-agent.md) | 仅在证明净收益的 Case 场景启用受限 sub-agent | 单/多 Agent 对照 + Delegation/Artifact 审计 |
@@ -108,3 +108,4 @@ Milestone 可以以“候选方案未晋升”完成验证；失败证据属于�
 - `2026-08-13`：云端训练完成后，将旧 MS-02 拆为“MS-02 模型运行时接入”和“MS-03 多路径检测闭环”；后续 Milestone 顺延一位。MS-02 只做默认关闭的 `SEQ_CLS` provider、确定性 mapping 与 bounded replay，避免用未校准离线结果直接改写生产裁决。
 - `2026-08-13`：MS-02 Validation 通过（契约/隔离/stub replay，`scripts/test.ps1` 全绿）。MS-03 成为唯一 active Milestone。
 - `2026-08-13`：MS-03 以脚手架验证关闭（ledger/shadow/RoutePolicy/Fusion meta）；生产硬级联与 cutover 未晋升（TD-031）。MS-04 成为唯一 active Milestone。
+- `2026-08-13`：MS-04 以 WP0 Policy enforce 门关闭（默认关；deny 不写 Case）。完整状态机 / Session / A0–A5 记为 TD-032，不宣称 Domain Kernel 已替换 runner。MS-05 成为唯一 active Milestone；本切片只做 JIT Context 隔离，不建 Graph。
