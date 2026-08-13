@@ -1,6 +1,6 @@
 ---
 name: active-plan
-description: 探微 MS-07 选择性多 Agent 入口
+description: 探微当前无 active Milestone；MS-08 未激活
 type: pointer
 status: active
 updated_at: 2026-08-13
@@ -8,15 +8,18 @@ updated_at: 2026-08-13
 
 # 当前执行计划
 
-MS-00～MS-06 已关闭（MS-03 cutover=TD-031；MS-04 状态机=TD-032；MS-05 Graph=TD-033；MS-06 pi-agent-core=TD-034）。[MS-07](roadmaps/07-selective-multi-agent.md) 是唯一 active Milestone。
+MS-00～MS-07 已按各自脚手架范围关闭。无 active 产品 Milestone。
+
+债务：MS-03 cutover=TD-031；MS-04 状态机=TD-032；MS-05 Graph=TD-033；MS-06 pi-agent-core=TD-034；MS-07 真实委派=TD-035。
+
+[MS-08](roadmaps/08-controlled-learning-scaffolding.md) 仍为 planned。激活条件未满足：MS-00–MS-07 生产能力未稳定，回流数据边界未验证。
 
 ## 当前门
 
-- 默认单 Investigator；不得设置覆盖所有 Case 的全局多 Agent 开关。
-- 未通过 Delegation Gate 不得创建 sub-agent。
-- 不共享完整对话，不靠多数投票解决事实冲突。
-- 不在 Edge 热路径引入认知型多 Agent。
+- 不得把脚手架关闭写成生产能力已晋升。
+- 不得激活 MS-08 或开启自动训练。
+- 生产路径仍是 SVM 硬级联 + CaseViewBundle runner。
 
 ## 下一步
 
-WP0：默认拒绝的 Delegation Gate（纯函数，默认 deny），不创建 sub-agent，不改 runner 生产路径。
+消化 TD-031～TD-035 中有证据的一项，或等待 MS-08 激活条件。不新开 Milestone。

@@ -28,7 +28,11 @@
 | [MS-06 Research](research/06-central-agentic-runtime.md) | resolved | 复用 runner + JIT，不引入 pi-agent-core |
 | [MS-06 Development Spec](development/06-central-agentic-runtime.md) | implemented | WP0–WP2 已落实 |
 | [MS-06 Validation](validation/06-central-agentic-runtime.md) | passed | 默认关闭 + 账本 + 首末对照 |
-| [MS-07 Roadmap](roadmaps/07-selective-multi-agent.md) | active milestone | 当前唯一 active Milestone |
+| [MS-07 Roadmap](roadmaps/07-selective-multi-agent.md) | validated | 默认拒绝 Gate；真实委派未晋升（TD-035） |
+| [MS-07 Research](research/07-selective-multi-agent.md) | resolved | 未证明净收益则机械拒绝 |
+| [MS-07 Development Spec](development/07-selective-multi-agent.md) | implemented | WP0 Delegation Gate 已落实 |
+| [MS-07 Validation](validation/07-selective-multi-agent.md) | passed | 默认关；开启后仍 deny |
+| [MS-08 Roadmap](roadmaps/08-controlled-learning-scaffolding.md) | planned | 激活条件未满足；不自动训练 |
 | [MS-01 Validation](validation/01-edge-model-baseline.md) | passed | 模型训练、离线包、资源与证据限制 |
 | [tech-debt.md](tech-debt.md) | active | 跨 Milestone 债务队列 |
 
