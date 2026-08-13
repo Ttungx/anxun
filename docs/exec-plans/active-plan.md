@@ -21,4 +21,4 @@ MS-00、MS-F0、MS-01、MS-02 已关闭。MS-02 旁路接入证据见 [Validatio
 
 ## 下一步
 
-WP0 补完 short_flow / provider_failed / conservation 快照。下一增量才是 Behavior 前移（shadow）。不把 SEQ_CLS 分数当生产置信度。
+WP0–WP3 脚手架已提交。生产仍硬级联。WP4 降级与 WP5 cutover 缺 Scenario/预算，记为 Evidence Debt。不把 SEQ_CLS 或 Behavior shadow 当生产裁决。

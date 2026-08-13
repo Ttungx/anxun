@@ -15,6 +15,7 @@ updated_at: 2026-08-13
 | TD-016 | Windows-first 入口仍有 bash-only 辅助脚本 | 开发体验割裂，后续 agent 可能误用 WSL 假设 | 逐步补齐 PowerShell 等价脚本；保留 bash 兼容入口 |
 | TD-017 | Central memory/correlation 缺少系统化效果样本集 | attach/merge/new assignment 的误合并或漏合并难量化 | 建立多流、多 edge、多时间窗口样本集并纳入 central-agent 测试 |
 | TD-018 | 文档中历史比赛材料可能包含旧 KPI | 后续写作或 agent 接手时误把展示指标当工程红线 | 比赛材料保留为历史/对外材料，工程约束只从核心文档读取 |
+| TD-031 | MS-03 未做同输入 Scenario、canary、cutover | 生产仍硬级联；shadow 不能当覆盖收益 | 预注册预算后做对照 replay；未晋升不得改默认 RoutePolicy |
 | TD-021 | MiniCPM5 `SEQ_CLS` 真实 GPU 加载与生产 p99 未测 | MS-02 已提供独立 provider、契约、mapper 与 stub replay；权重加载默认关闭 | MS-03 用真实包做 Scenario/Shadow；不把 stub 时延写成 SLO |
 | TD-022 | edge-agent 流式路径后续包把 SVM 置信度顶成 1.0 | 低置信度窗口绕过 promotion 门槛直接入队；guardrail 和 classification 回退值虚高 | 在 flow_cache 缓存初次评估的 svm_confidence，后续 ingest 复用；或改 window_manager.ingest 的 max 语义 |
 | TD-023 | console mock fallback 在 central 不可用时伪造威胁数据 | 操作员看到假 edge 状态和 C2 威胁分析（0.92 置信度） | mock 数据只在 DEMO_MODE 时启用；降级时返回 `{degraded: true}` 标记 |
