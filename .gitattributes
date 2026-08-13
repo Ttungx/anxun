@@ -50,3 +50,6 @@ Dockerfile text eol=lf
 *.dll  binary
 *.db   binary
 *.sqlite binary
+
+# 冻结训练数据：字节敏感（manifest 记录内容 hash），禁止任何换行符/编码转换
+training/adapter_pipeline/data/ustc_e0_local/** -text

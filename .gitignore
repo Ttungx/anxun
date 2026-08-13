@@ -56,6 +56,7 @@ training/trafficllm_raw_data/
 # Generated adapter-pipeline data, checkpoints, and reports
 training/adapter_pipeline/data/*
 !training/adapter_pipeline/data/.gitkeep
+!training/adapter_pipeline/data/ustc_e0_local/
 training/adapter_pipeline/artifacts/*
 !training/adapter_pipeline/artifacts/.gitkeep
 training/adapter_pipeline/reports/*
