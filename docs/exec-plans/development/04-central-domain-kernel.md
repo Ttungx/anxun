@@ -2,7 +2,7 @@
 name: ms04-central-domain-kernel-development
 description: MS-04 Domain / Policy Kernel 实现授权
 type: development-spec
-status: approved
+status: implemented
 updated_at: 2026-08-13
 ---
 

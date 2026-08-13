@@ -2,11 +2,21 @@
 name: ms04-central-domain-policy-kernel
 description: 建立拥有事实、状态、权限、出境和审计的 Central Security Domain Kernel
 type: milestone
-status: active
+status: validated
 updated_at: 2026-08-13
 ---
 
 # MS-04：Central Domain / Policy Kernel
+
+## 关闭范围（2026-08-13）
+
+本 Milestone 以 **WP0 Policy enforce 门** 关闭，不是完整 Domain Kernel。
+
+已验证：`CENTRAL_DOMAIN_POLICY_ENFORCE` 默认 false；enforce 且 deny 时不写 store；HTTP/agent 检查 `DomainResult.ok`。
+
+未晋升（[TD-032](../tech-debt.md)）：完整 Case/Incident 状态机、Investigation Session 跨进程恢复、A0–A5 权限矩阵、Policy 默认 enforce。
+
+产品退出门仍有效。后续不得把本次关闭写成「Domain 已替换 current runner」。
 
 ## 可验证结果
 

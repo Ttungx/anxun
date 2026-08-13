@@ -22,7 +22,7 @@ updated_at: 2026-08-13
 | TD-024 | central-agent 全局 `_chat_history` 跨用户共享 | 多用户部署下对话历史互相泄漏 | 接入 ConversationStore（按 conversation_id 隔离）；当前文件已存在但未接线 |
 | TD-025 | 同步 httpx/scapy 在 async 端点中阻塞事件循环 | central 不可达时 console 冻结 30-120s；edge 大 pcap 期间 /health 冻结 | console 改用 httpx.AsyncClient；edge scapy 读取用 asyncio.to_thread |
 | TD-026 | cross-edge 合案不感知评审/裁决状态 | 未裁决案件被"看起来已评审"；已终态案件状态被覆盖为 merged | 合并前检查 has_been_reviewed/status；迁移时剥离 case_reviewed 条目 |
-| TD-027 | domain command resolve 路径忽略 DomainResult.ok | resolve 失败仍追加 case_reviewed timeline 和 correction，落库与响应自相矛盾 | 检查 DomainResult.ok，失败即中断并返回明确错误 |
+| TD-032 | MS-04 完整 Case/Incident 状态机、Session 恢复与 A0–A5 未晋升 | Policy enforce 门已落地，但 Domain 仍不是完整领域真源 | 后续独立切片；未完成前不得宣称 Kernel 已替换 runner |
 | TD-028 | svm_filter_rate 和 normal_flows_dropped 两端口径不一致 | 同一检测结果在 edge/console 显示不同过滤率 | 统一口径或透传 edge 原始字段，重算仅作缺失兜底 |
 | TD-029 | extract_flows 异常静默转空列表 | 坏 pcap 被伪装成"无有效流" completed 结果并正常上报 central | 区分空文件和读取失败，异常时 fail 任务或返回 partial + error 标志 |
 | TD-030 | central-agent utc_now_iso 与其他服务格式不一致（带微秒 + `+00:00` vs 无微秒 + `Z`） | timeline 排序依赖微秒精度，不能简单去掉微秒统一；内存对象时间戳与 DB 格式不统一 | 统一 _normalize_timestamp 输出格式为无微秒 + `Z`，但需迁移已有数据或兼容混合格式排序 |
@@ -34,6 +34,7 @@ updated_at: 2026-08-13
 | TD-015 | SVM 训练/推理特征不一致导致异常召回率低 | 统一特征提取器 + RBF 重训，异常检测率从 63% 提升至 93%（见 latest report `services/svm-filter-service/models/saved/metadata.json`） |
 | TD-019 | 核心文档保留 WSL 和固定带宽压降旧约束 | 2026-07-01 重写 AGENTS、architecture、deployment、api specs、active plan；Windows-first 与当前 2.0.0 架构成为新真源 |
 | TD-020 | Compose adapter 默认值与容器契约测试冲突 | 2026-08-09 决定 adapter 默认禁用、经验证 ModelPackage 显式启用；同步 Compose 与部署文档，全量入口通过 |
+| TD-027 | domain command resolve 路径忽略 DomainResult.ok | MS-04 WP0：enforce deny 返回 `ok=false`；HTTP/agent 检查后不写 store |
 
 ## 审查周期
 
