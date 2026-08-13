@@ -74,3 +74,23 @@ def compare_shadow_evals(
         "same_terminal": left.get("terminal_category") == right.get("terminal_category"),
         "same_mechanics_passed": left.get("mechanics_passed") == right.get("mechanics_passed"),
     }
+
+
+def summarize_shadow_evals(store: Any, case_id: str) -> dict[str, Any]:
+    """First-vs-last report for one case. Incomplete when fewer than two records."""
+    records = list_shadow_evals(store, case_id)
+    report: dict[str, Any] = {
+        "case_id": case_id,
+        "shadow": True,
+        "record_count": len(records),
+        "complete": len(records) >= 2,
+    }
+    if len(records) < 2:
+        report["comparison"] = None
+        return report
+    first = records[0]
+    last = records[-1]
+    report["first_recorded_at"] = first.get("recorded_at")
+    report["last_recorded_at"] = last.get("recorded_at")
+    report["comparison"] = compare_shadow_evals(first, last)
+    return report

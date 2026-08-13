@@ -21,6 +21,7 @@ from app.agent.shadow_ledger import (  # noqa: E402
     ledger_path_for_store,
     list_shadow_evals,
     record_shadow_eval,
+    summarize_shadow_evals,
 )
 from app.llm_client import ChatResult  # noqa: E402
 from app.storage import ReportStore  # noqa: E402
@@ -190,3 +191,79 @@ def test_runner_persists_ledger_when_enabled(store: ReportStore) -> None:
     assert result.shadow_eval is not None
     assert len(records) == 1
     assert records[0]["frame_hash"] == result.shadow_eval["frame_hash"]
+
+
+def test_summarize_incomplete_with_fewer_than_two_records(store: ReportStore) -> None:
+    os.environ["CENTRAL_AGENTIC_SHADOW_ENABLED"] = "true"
+    stored = store.insert_event(_event_payload())
+    report = shadow_eval_run(
+        store,
+        stored["case_id"],
+        intent="adjudicate",
+        trace=[],
+        terminal_category="completed",
+        allowed_tools=["get_correlation"],
+    )
+    assert report is not None
+    record_shadow_eval(store, stored["case_id"], report)
+    summary = summarize_shadow_evals(store, stored["case_id"])
+    assert summary["complete"] is False
+    assert summary["record_count"] == 1
+    assert summary["comparison"] is None
+
+
+def test_summarize_first_vs_last_when_store_unchanged(store: ReportStore) -> None:
+    os.environ["CENTRAL_AGENTIC_SHADOW_ENABLED"] = "true"
+    stored = store.insert_event(_event_payload())
+    first = shadow_eval_run(
+        store,
+        stored["case_id"],
+        intent="adjudicate",
+        trace=[],
+        terminal_category="completed",
+        allowed_tools=["get_correlation"],
+    )
+    second = shadow_eval_run(
+        store,
+        stored["case_id"],
+        intent="adjudicate",
+        trace=[],
+        terminal_category="completed",
+        allowed_tools=["get_correlation"],
+    )
+    assert first is not None and second is not None
+    record_shadow_eval(store, stored["case_id"], first)
+    record_shadow_eval(store, stored["case_id"], second)
+    summary = summarize_shadow_evals(store, stored["case_id"])
+    assert summary["complete"] is True
+    assert summary["record_count"] == 2
+    assert summary["comparison"]["same_case"] is True
+    assert summary["comparison"]["same_frame_hash"] is True
+
+
+def test_summarize_detects_hash_change(store: ReportStore) -> None:
+    os.environ["CENTRAL_AGENTIC_SHADOW_ENABLED"] = "true"
+    stored = store.insert_event(_event_payload())
+    first = shadow_eval_run(
+        store,
+        stored["case_id"],
+        intent="adjudicate",
+        trace=[],
+        terminal_category="completed",
+        allowed_tools=["get_correlation"],
+    )
+    store.append_timeline_entry(stored["case_id"], "observation_note", {"note": "later"})
+    second = shadow_eval_run(
+        store,
+        stored["case_id"],
+        intent="adjudicate",
+        trace=[],
+        terminal_category="completed",
+        allowed_tools=["get_correlation"],
+    )
+    assert first is not None and second is not None
+    record_shadow_eval(store, stored["case_id"], first)
+    record_shadow_eval(store, stored["case_id"], second)
+    summary = summarize_shadow_evals(store, stored["case_id"])
+    assert summary["complete"] is True
+    assert summary["comparison"]["same_frame_hash"] is False
