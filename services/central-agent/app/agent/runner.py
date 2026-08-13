@@ -9,6 +9,7 @@ from ..llm_client import ChatResult  # noqa: F401  (re-exported for callers/test
 from .intent_router import IntentConfig, IntentRouter
 from .result import AgentResult
 from .shadow_eval import shadow_agentic_enabled, shadow_eval_run
+from .shadow_ledger import record_shadow_eval
 from .tool_registry import ToolRegistry
 
 logger = logging.getLogger("central-agent.runner")
@@ -193,6 +194,13 @@ class CentralAgentRunner:
             terminal_category=terminal_category,
             allowed_tools=allowed_tools,
         )
+        if result.shadow_eval is not None:
+            await asyncio.to_thread(
+                record_shadow_eval,
+                self.store,
+                case_id,
+                result.shadow_eval,
+            )
         return result
 
     def _open_session(
