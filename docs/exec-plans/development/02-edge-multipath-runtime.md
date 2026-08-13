@@ -25,7 +25,7 @@ updated_at: 2026-08-10
 - 把未验收模型接入 Signal provider；
 - 以“先做后补证”方式决定采样率、阈值、队列预算或 Event 粒度。
 
-[MS-01](../roadmaps/01-edge-model-baseline.md) 当前因外部训练环境事实转为 `blocked`；[MS-F0](../roadmaps/f0-cross-roadmap-foundations.md)是唯一 active Milestone。只有 MS-01 Validation 通过、accepted ModelPackage 及其实测运行包络可用，并由 Lead 显式批准本 Spec 后，完整 MS-02 才能进入实施窗口。
+[MS-01](../roadmaps/01-edge-model-baseline.md) 当前为唯一 active Milestone；[MS-F0](../roadmaps/f0-cross-roadmap-foundations.md)已验证关闭。只有 MS-01 Validation 通过、accepted ModelPackage 及其实测运行包络可用，并由 Lead 显式批准本 Spec 后，完整 MS-02 才能进入实施窗口。
 
 ## 前置阻塞
 

@@ -10,7 +10,7 @@ updated_at: 2026-08-10
 
 ## 前瞻规划状态
 
-[Research Artifact](../research/02-edge-multipath-runtime.md)已完成，[Development Spec](../development/02-edge-multipath-runtime.md)为 `draft`。本 Roadmap 仍为 `planned`。[MS-F0](f0-cross-roadmap-foundations.md)只获准修复 pending 缺陷、补可靠性/观测和公共基础；完整 Risk Router、Signal/Fusion、降级队列、模型接入和 cutover 仍等待 MS-01 accepted ModelPackage、实测运行包络和本 Spec 批准。
+[Research Artifact](../research/02-edge-multipath-runtime.md)已完成，[Development Spec](../development/02-edge-multipath-runtime.md)为 `draft`。本 Roadmap 仍为 `planned`。[MS-F0](f0-cross-roadmap-foundations.md)已验证关闭；完整 Risk Router、Signal/Fusion、降级队列、模型接入和 cutover 仍等待 MS-01 accepted ModelPackage、实测运行包络和本 Spec 批准。
 
 ## 可验证结果
 

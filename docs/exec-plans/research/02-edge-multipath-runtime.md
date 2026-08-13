@@ -15,7 +15,7 @@ updated_at: 2026-08-10
 ## 状态与证据边界
 
 - 本工件是前瞻性 bounded JIT Research，不激活 MS-02，不授权修改生产检测路径。
-- [MS-01](../roadmaps/01-edge-model-baseline.md) 当前因外部训练环境事实转为 `blocked`；[MS-F0](../roadmaps/f0-cross-roadmap-foundations.md)是唯一 active Milestone，只承接本研究中的 pending 修复、可靠性观测和公共基础。
+- [MS-01](../roadmaps/01-edge-model-baseline.md) 当前为唯一 active Milestone；[MS-F0](../roadmaps/f0-cross-roadmap-foundations.md)已验证关闭，不再承接新增范围。
 - revision：`655eb133b863335f350023096558c5d6c704cf65`；observed_at：2026-08-10。
 - 三个只读调查分支使用 `opencode-go/deepseek-v4-flash`、`reasoning_effort=max`，分别审计硬级联调用链、目标契约/迁移和验证/渐进上线。Lead 用 CodeGraph 与源码窄范围复核关键结论。
 - 未运行 GPU、Docker、真实 pcap、现场 shadow 或完整测试入口；本文不能提供模型效果、现场漏报率或资源预算证据。

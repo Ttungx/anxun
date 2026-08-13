@@ -1,61 +1,42 @@
 ---
 name: active-plan
-description: 探微 MS-F0 四个跨 Roadmap 前置基础开发包实施入口
+description: 探微 MS-01 USTC-first 训练前置实施入口
 type: pointer
 status: active
-updated_at: 2026-08-11
+updated_at: 2026-08-12
 ---
 
 # 当前执行计划
 
 ## 当前阶段
 
-docs-harness 与 [MS-00](roadmaps/00-contract-evidence-baseline.md) 已完成；[MS-00 Validation](validation/00-contract-evidence-baseline.md) 为 `passed`。
+[MS-00](roadmaps/00-contract-evidence-baseline.md)与[MS-F0](roadmaps/f0-cross-roadmap-foundations.md)已通过各自 Validation。[MS-01](roadmaps/01-edge-model-baseline.md)仍是唯一 active Milestone；两份复审均已 `resolved`。初版 [Development Spec](development/01-edge-model-baseline.md)已 `superseded`，新版 [Development Spec v2](development/01-edge-model-baseline-v2.md)已 `approved`，授权 USTC-first WP0～WP8。[Validation](validation/01-edge-model-baseline.md)仍为 `partial`。
 
-[MS-01](roadmaps/01-edge-model-baseline.md)因用户手动探索 ModelScope A10 环境、仓库尚缺实际 preflight 与 approval blocker 事实，转为 `blocked`；它没有完成或被替代。
-
-[MS-F0](roadmaps/f0-cross-roadmap-foundations.md)是唯一 active Milestone；[Research](research/f0-cross-roadmap-foundations.md)为 `resolved`，[Development Spec](development/f0-cross-roadmap-foundations.md)为 `approved`，[Validation](validation/f0-cross-roadmap-foundations.md)为 `passed`。
-
-Current Truth 仍位于 `docs/product`、`docs/architecture`、`docs/contracts` 和 `docs/operations`。目标决策见 [architecture-deep-review.md](architecture-deep-review.md)，不得把目标状态误读为当前实现。
+Current Truth 仍位于 `docs/product`、`docs/architecture`、`docs/contracts` 和 `docs/operations`。MS-01 训练实现与实验结果在 Validation 通过前不晋升为生产真源，不启用默认 adapter。
 
 ## 当前工作
 
-1. ~~实施 [FND-01 Runtime Reliability](development/f0-runtime-reliability.md)~~ — **completed**。
-2. ~~实施 [FND-02 Central Domain Foundation](development/f1-central-domain-foundation.md)~~ — **completed**（含 SS0-B egress re-export 补齐）。
-3. ~~实施 [FND-03 Context and Evaluation Foundation](development/f2-context-evaluation-foundation.md)~~ — **completed**（payload 结构化容器策略对齐）。
-4. ~~实施 [FND-04 Artifact and Lineage Primitives](development/f3-artifact-lineage-primitives.md)~~ — **completed**。
-5. ~~targeted validation + `scripts\test.ps1` 全量入口~~ — **passed**（2026-08-11）。
+1. ~~旧 WP0 数据映射、分组去重与 snapshot identity~~ — G0 mechanics 已通过；新研究证明它仍是 packet 单元且 group key 非双向 canonical。
+2. ~~旧 WP1 五字段 serializer、MiniCPM template 与 assistant-only mask~~ — 只证明机械一致性；五字段方案不再视为可直接进入训练的已决设计。
+3. ~~旧 WP2 本地 bounded trainer smoke 与独立 adapter 重载~~ — G0 已通过，仅 1 optimizer step，不产生质量证据。
+4. ~~Alignment Review R1~~ — **accepted**；先实施 flow-level Representation v2 与 group resplit。
+5. ~~R2～R5 / D-79～D-82 与 V2 Spec 重写~~ — **accepted/approved**。
+6. ~~WP0～WP4 / E0～E4~~ — **passed**；共享包、Edge shadow materialization、USTC snapshot、token/leakage/parity、1-step save/reload 已完成。
+7. 当前：收紧 A10 launcher/evaluator、冻结 snapshot/profile/hash，并执行仓库定向验证。
+8. G1 ModelScope A10 pilot — **待迁移**；云端 quota/environment preflight 通过后可启动 100-step pilot。
+9. candidate、ModelPackage、本机部署与回滚 — 尚未开始。
 
-MS-F0 四包验证通过；遗留 dirty worktree 为验收修复（context_compiler/case_eval/llm_client），尚未提交。下一步可结合用户的 MS-01 A10 环境证据恢复 MS-01，或按 Master Roadmap 前移 MS-02。
+## 当前门
 
-用户可并行继续探索 MS-01 外部环境，但实现 agent 不接触训练、模型下载、GPU 或 adapter。
-
-## 完成门
-
-- pending-only/mixed queue 无静默遗漏，window/flow 计数可守恒；
-- Central 写路径有兼容 command seam，Session/Policy dry-run/audit/egress 可机械验证；
-- Context shadow 只读、可关闭、引用/裁剪/预算可审计，Case Eval mechanics 可重放；
-- artifact manifest/hash/path/lineage verifier 可重放且不拥有 promotion 权限；
-- legacy Event/API/CaseViewBundle/current runner 和本地闭环保持；
-- targeted/full Validation 与 rollback 通过。
-
-## 明确不做
-
-- 不训练、下载、部署或启用 MiniCPM5-1B/adapter；
-- 不实现完整 Risk Router/Signal Fusion、Domain cutover、Graph、pi、多 Agent 或学习闭环；
-- 不把 MS-F0 mechanics 证据宣传为 MS-02～MS-07 产品能力通过；
-- 不把比赛文档、`.zread` 快照或旧 active plan 当工程真源；
-- 不启用运行时自动 training；持续学习仍是 deferred future scope。
-
-## 历史基线证据
-
-- 2026-08-09 `.\scripts\test.ps1`：exit 0；SS0 通过，root 122、central 295、edge 202、SVM 32、console backend 72、model service 24、frontend 140 和 build 全部通过；
-- `python -m pytest tests/test_container_slimming_contracts.py -q`：19 passed；
-- `python -m pytest tests/train_edge_trafficllm_vllm/test_train_and_eval_wrappers.py -q`：10 passed；
-- 当前未运行 GPU、Docker、vLLM、真实 pcap 或真实 External LLM；没有产生模型效果证据。
-
-上述结果是 2026-08-09 历史基线，绑定 revision `655eb133b863335f350023096558c5d6c704cf65` 与当时工作树；不得当成 MS-F0 当前通过证据。2026-08-11 重跑 `.\scripts\test.ps1` 全量通过（SS0-B egress 场景已由 FND-02 re-export 修复）；MS-F0 四包 Validation 关闭。MS-00 关闭不提升任何模型证据等级。
+- 上游 packet train/test 存在显著 flow-group overlap，必须合并后按双向 canonical flow 重切分；
+- runtime 必须保留 packet direction、顺序和 delta time，训练必须从 packet 行聚成与 runtime 同形的 bounded flow；
+- CSIC HTTP 语义模态不得混入 generic encrypted-flow adapter；
+- G1 前修正 trainer eval、warmup、base-before 对照与自动 resume 验证；
+- DAPT-2020 继续隔离；`Scan`、`DDoS`、`Suspicious` 没有训练支持；
+- adapter 默认禁用，任何本地 smoke adapter 都不得进入生产。
+- 历史 `processed_data` 存在 DoH 误映射和无黄金依据的 confidence/rationale，不得作为 V2 输入；上游 test 也不得冒充独立 holdout。
+- 现有数据没有联合多 Signal 与可信 verdict 黄金监督；O1 的 `verdict + signal set` 推荐已经重新打开，不能直接进入训练 target。
 
 ## 下一步
 
-MS-F0 四包已完成并通过验证。结合用户提供的 A10 环境事实恢复 MS-01；若要提前切回 MS-02，必须先通过 Master Roadmap Decision Log 显式切换 active Milestone。
+把仓库、MiniCPM5 基座和冻结 USTC snapshot 迁移到 ModelScope；先运行带 quota 的 A10 preflight，再执行 100-step pilot。pilot 未回填吞吐、显存、resume、base/adapter evaluator 前不运行 candidate。

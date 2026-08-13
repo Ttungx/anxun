@@ -2,8 +2,8 @@
 name: ms01-edge-model-baseline
 description: 建立 TrafficLLM-aligned MiniCPM5-1B Edge 模型与 ModelPackage 基线
 type: milestone
-status: blocked
-updated_at: 2026-08-10
+status: active
+updated_at: 2026-08-12
 ---
 
 # MS-01：Edge MiniCPM5-1B 可信模型基线
@@ -11,10 +11,17 @@ updated_at: 2026-08-10
 ## 当前状态
 
 - MS-00 已通过 Validation；本 Milestone 于 2026-08-09 激活。
-- bounded JIT Research 已完成事实综合；Development Spec 为 `draft`，未授权训练或部署切换。
+- 原 bounded JIT Research 与 [TrafficLLM Alignment Review](../research/01a-trafficllm-alignment-review.md) 均已 `resolved`；用户接受 R1，D-77 固定 Representation v2 与 group resplit 先于 A10。
 - adapter 默认禁用；只有经验证 ModelPackage 可显式启用。
-- 2026-08-10 转为 `blocked`：用户正在手动探索 ModelScope A10 环境，仓库侧缺少持久目录、resume、quota、镜像/包锁和实际 preflight 证据。
-- 解除方式：用户回填环境事实并完成 Development Spec approval blockers；MS-F0 关闭或由 Lead 显式切换 active Milestone 后恢复。
+- 2026-08-11 用户确认 ModelScope A10 24GB 环境并授权本地最小训练验证后恢复；MS-F0 已关闭。
+- G0 本地 harness smoke 已通过，但只证明旧链路 mechanics；初版 Spec 已被 [Development Spec v2](../development/01-edge-model-baseline-v2.md) 取代。V2 已 `approved`，当前进入 WP0；A10 G1 pilot 继续暂停。尚无模型质量或部署通过证据。
+- 用户已接受 D-78 对 D-29 的重新定义；[表示与任务边界复审](../research/01b-traffic-representation-task-boundaries.md)为 `open`，O1 不再是二选一单标签/`verdict+signals`，须先裁决 canonical observation、task-scoped prediction 与数据可监督边界。
+- R2 已接受并形成 D-79：一个 Tanwei canonical observation 派生多个 deterministic provider views；当前 blocker 前移到 R3 ModelPrediction/verdict 责任边界。
+- R3 已接受并形成 D-80：adapter 只输出 task-scoped ModelPrediction，Signal/verdict 分属 mapping/fusion；当前 blocker 前移到 R4 adapter topology 与数据纳入边界。
+- R4 已接受并形成 D-81：共享基座，按 USTC malware → Botnet → DoH 渐进增加任务 LoRA；当前 blocker 前移到 R5 representation owner 与兼容迁移。
+- R5 已接受并形成 D-82：独立轻量 Python 共享包拥有 canonical observation 与 provider views；当前只剩 R6 roadmap 依赖处置与 V2 Spec 重写。
+- R6 已移交 MS-02 激活前裁决，不阻塞 MS-01；01b 已 `resolved`，当前进入 V2 Spec 重写与批准。
+- V2 Spec 已按 D-79～D-82 重写并批准；WP0～WP4 / E0～E4 已通过，下一门为 ModelScope A10 environment/quota preflight 与 100-step USTC pilot。
 
 ## 可验证结果
 

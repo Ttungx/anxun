@@ -1,16 +1,18 @@
 ---
 name: ms01-edge-model-baseline-development
-description: MS-01 MiniCPM5-1B 数据治理、A10 训练、本地 BF16+LoRA 部署与 ModelPackage 实现草案
+description: 已被 flow-level Representation v2 取代的 MS-01 初版实施规格
 type: development-spec
-status: draft
-updated_at: 2026-08-09
+status: superseded
+updated_at: 2026-08-11
 ---
 
 # MS-01 Development Spec：Edge MiniCPM5-1B 可信模型基线
 
 ## 状态与授权
 
-本 Spec 由已 resolved 的 [MS-01 Research Artifact](../research/01-edge-model-baseline.md) 约束。当前为 `draft`：允许评审和补证，不授权下载/训练 MiniCPM5-1B、启动 ModelScope Notebook、改生产默认模型、启用 adapter 或覆盖现有 checkpoint。
+本 Spec 已由 [MS-01 Development Spec v2](01-edge-model-baseline-v2.md) 取代。旧 G0 mechanics 与当时决策保留用于审计；所有尚未实施的 G1-G5 授权撤销，不得据此修改代码或启动 A10。
+
+> **Supersession reason：** [TrafficLLM Alignment Review](../research/01a-trafficllm-alignment-review.md) 发现五字段信息坍缩、packet/flow 样本错配、双向分组缺陷、上游 split 泄漏和 CSIC 模态混入；用户已接受先重建 flow-level Representation v2 与 split 的 R1。下文只代表初版历史规格。
 
 已关闭 exact-base blocker：
 
@@ -23,13 +25,15 @@ license: Apache-2.0
 production adaptation: fresh single contract LoRA; no stage1 continuation
 ```
 
-转为 `approved` 前必须补齐：
+批准时已关闭的决策：
 
-1. DoHBrw、Virut/Neris、IRC、APT→C2、app53 和 `Suspicious` 的 owner 决策与测试期望；
-2. ModelScope A10 24GB 的持久目录、会话/quota、跨会话 resume、模型来源/hash 和出网策略；实际环境由 G1 preflight 记录；
-3. local-preflight、0.8B 基线和 MiniCPM BF16 deployment 的预注册验收标准；实际值由批准后的 G0/G5 填入；
-4. 三档 profile 的采样规则、初始 rows/steps/sequence cap 和 candidate training-token hard-cap 决策规则；实际 length/hash 由 G0 生成；
-5. 质量、contract、A10 熔断、本机 8GB BF16 资源和回滚 go/no-go 数值门。
+1. DoHBrw 使用完整句子显式映射；Virut/Neris 因跨数据集冲突隔离；IRC 保留 C2；DAPT-2020 因普通 DHCP 的 Normal/C2 冲突整体隔离；app53 只提供 Normal；`Suspicious`、`Scan`、`DDoS` 明示 unsupported；
+2. ModelScope 环境固定 A10 24GB、Ubuntu 22.04、CUDA 12.8.1、Python 3.12、PyTorch 2.10.0；持久目录和剩余 quota 由每次 G1 preflight 实录；
+3. 用户授权 RTX 4060 仅做 1 optimizer step 的受控 harness smoke；它不产生质量结论；
+4. profiles 固定为 local 1 step、A10 pilot 100 step/300 万 token/2h、candidate 1 epoch/2000 万 token/4h；
+5. quality/contract/resource/rollback 数值门按本 Spec Approval 表预注册，结果产生后不得回改。
+
+训练表示只使用 Edge 当前实际提供的 `ip.len`、协议、源/目的端口和 TCP flags；绝对时间、frame number、stream ID、MAC、checksum、payload/raw/hex 不进入模型输入。上游只提供类别标签，不能据此伪造置信度或解释，因此 gold 固定 `confidence=null`、空 rationale/evidence；置信度校准是独立资格门。
 
 ## 可验证结果
 
@@ -163,11 +167,11 @@ enable_thinking: false
 
 | profile | 数据与步数 | batch/sequence 起点 | 必须证明 | 停止条件 |
 |---|---|---|---|---|
-| local-preflight | 每个合格 gold 标签 64–128 条；0 optimizer steps | 1024/2048 length audit；本机 BF16 base inference | data/hash、template/mask、cache identity、no-think、训练 dry-run、base contract | 任一 hash/mask/schema/base-load 失败 |
-| cloud-pilot | 2,000–5,000 条；先 20–50 step smoke，再扩至总计 50–200 steps | A10 24GB；BF16；batch 4 × grad accumulation 4；2048；gradient checkpointing | tokens/s、VRAM、padding、checkpoint、强制中断/跨进程 resume、quota 外推 | 2 小时、200 steps、NaN、OOM×2、resume 失败或 contract 回退 |
-| candidate | 10,000–50,000 条；1 epoch 上限 | 同一 A10；pilot 锁定 micro-batch/checkpoint 周期；2048 | 单一候选训练、固定 holdout、完整报告和 package | step/token/wall-clock/quota hard cap；吞吐低于 pilot 稳态 70% 或 contract 回退 |
+| local-preflight | 18 train / 9 eval；1 optimizer step（受控 harness smoke） | RTX 4060；BF16；batch 1；1024 | data/hash、template/mask、base forward、backward/update、adapter save/reload | 10 分钟、2 step 硬上限、任一 hash/mask/schema/base-load/OOM/NaN 失败 |
+| cloud-pilot | 每 dataset×label 最多 128 train / 32 eval，且每 label 全局最多 256；100 steps | A10 24GB；BF16；batch 4 × grad accumulation 4；2048；gradient checkpointing | tokens/s、VRAM、padding、checkpoint、强制中断/跨进程 resume、quota 外推 | 2 小时、300 万 token、NaN、OOM×2、resume 失败或 contract 回退 |
+| candidate | 每 dataset×label 最多 2500、每 label 全局最多 5000；1 epoch 上限 | 同一 A10；pilot 锁定 micro-batch/checkpoint 周期；2048 | 单一候选训练、固定 holdout、完整报告和 package | 2000 万 token/4h/quota hard cap；吞吐低于 pilot 稳态 70% 或 contract 回退 |
 
-所有 optimizer step 固定在 ModelScope A10 24GB。每档记录 loss、eval loss、grad norm、lr、tokens/s、samples/s、peak VRAM、padding ratio、step wall-clock、checkpoint 耗时和 environment snapshot。pilot 前 20–50 steps 使用官方安全起点；只有测得稳定显存余量后，才允许用同一数据做一次 gradient-checkpointing on/off 吞吐对照并锁定 candidate 配置，不做开放式超参搜索。
+除已记录的本地 1-step harness smoke 外，所有有效训练 optimizer step 固定在 ModelScope A10 24GB。每档记录 loss、eval loss、grad norm、lr、tokens/s、samples/s、peak VRAM、padding ratio、step wall-clock、checkpoint 耗时和 environment snapshot。pilot 使用官方安全起点；只有测得稳定显存余量后，才允许用同一数据做一次 batch 4×4 与 8×2 吞吐对照并锁定 candidate 配置，不做开放式超参搜索。
 
 #### 3.4 A10 preflight、缓存与恢复
 
@@ -267,7 +271,7 @@ G0 local-free
 -> G5 local BF16 deployment qualification
 ```
 
-- G0 必须完成数据修正、manifest/hash、MiniCPM token length、serializer/mask/cache identity、base-only contract、训练命令 dry-run 和测试；本机不做 optimizer step。
+- G0 必须完成数据修正、manifest/hash、MiniCPM token length、serializer/mask/cache identity、base forward 与 adapter artifact reload；用户授权且只允许 1 个 optimizer step 验证 backward/update/save，不作质量判断。
 - 唯一训练环境是 ModelScope A10 24GB；每次会话实际 GPU、驱动、CUDA、镜像、包锁、会话限制、持久盘和剩余 quota 写入 preflight report。
 - G1 固定 BF16 LoRA+SDPA，先 20–50 step smoke，再扩到总计 50–200 steps；记录 tokens/s、samples/s、peak VRAM、padding、loss/grad norm、checkpoint 耗时、强制中断/resume 和 quota 消耗。
 - G2 只使用 pilot 的 `remaining_training_tokens / measured_effective_tokens_per_second / 3600` 外推并与剩余 quota 比较；理论 TFLOPS 不能授权 candidate。
@@ -352,11 +356,11 @@ Cloudflare Tunnel 只允许把 Notebook 临时暴露给受控 evaluator 做开�
 | exact base | **已固定**：`openbmb/MiniCPM5-1B@4e9de7a0778dc1c362e983e6858f0e77542cbdca`、Apache-2.0、原生 template、fresh contract LoRA |
 | hardware | **已固定**：ModelScope A10 24GB BF16 LoRA；本机 RTX 4060 8GB/32GB BF16 vLLM + static LoRA；实际驱动/镜像/包锁由 G1/G5 绑定 |
 | data gate | profile/hash；rows/training tokens；flow overlap；length/truncation；dataset×label cap |
-| budget | **建议待确认**：G1 wall-clock ≤2h；candidate/total GPU-hour 与 quota 由 G1 外推后批准；没有付费备份 |
-| quality gate | **建议待确认**：相对 0.8B adapter macro-F1 至少 +3pp 且 bootstrap 95% CI 下界 >0；任何训练支持类 recall 不退化超过 2pp；dataset holdout 单列 |
-| contract gate | **建议待确认**：固定 no-think；contract-ok ≥99.5%，parse failure ≤0.5%，非空 think leakage=0，unsupported 标签不得伪装为已训练 |
-| resource gate | **建议待确认**：A10 pilot 无 OOM/NaN 且强制中断/resume 连续；本机 BF16 context=2K、concurrency=1、VRAM headroom ≥1GB、端到端 p95 ≤25s、1h soak 无崩溃 |
-| rollback gate | **建议待确认**：5 分钟内恢复上一 accepted/base-only package；`/health`、classification contract 和错误语义全通过 |
+| budget | G1 wall-clock ≤2h/300 万 token；candidate ≤4h/2000 万 token；GPU-hour 由 G1 实测外推且不得超过显式剩余 quota 的 90%；没有付费备份 |
+| quality gate | 相对 0.8B adapter macro-F1 至少 +3pp 且 bootstrap 95% CI 下界 >0；任何训练支持类 recall 不退化超过 2pp；dataset holdout 单列 |
+| contract gate | 固定 no-think；contract-ok ≥99.5%，parse failure ≤0.5%，非空 think leakage=0，unsupported 标签不得伪装为已训练 |
+| resource gate | A10 pilot 无 OOM/NaN 且强制中断/resume 连续；本机 BF16 context=2K、concurrency=1、VRAM headroom ≥1GB、端到端 p95 ≤25s、1h soak 无崩溃 |
+| rollback gate | 5 分钟内恢复上一 accepted/base-only package；`/health`、classification contract 和错误语义全通过 |
 
 任何门必须在 MiniCPM5-1B candidate 结果产生前预注册；不能看结果后修改。
 
@@ -364,7 +368,7 @@ Cloudflare Tunnel 只允许把 Notebook 临时暴露给受控 evaluator 做开�
 
 1. **WP0 Evidence correction**：修映射、标签冲突、flow overlap、registry 和测试；产出三个分级 snapshot。
 2. **WP1 Serializer alignment**：建立 canonical serializer、field-aware truncation、MiniCPM length audit 和 no-think train/eval/runtime 一致性测试。
-3. **WP2 Training harness**：抽取 causal-LM core，接入 TRL assistant-only loss、exact revision、template cache identity、fresh adapter、immutable config、telemetry、checkpoint/resume 和 quota watchdog；只支持 A10 BF16 LoRA，本机只运行无 optimizer 的 preflight。
+3. **WP2 Training harness**：抽取 causal-LM core，接入 TRL assistant-only loss、exact revision、template cache identity、fresh adapter、immutable config、telemetry、checkpoint/resume 和 quota watchdog；有效训练只支持 A10 BF16 LoRA，本机仅有显式授权的 1-step harness smoke。
 4. **WP3 Reproduction + baseline**：在固定小 snapshot 复现上游 tokenizer/stage1/task PEFT，并生成 majority/规则、0.8B、MiniCPM base 的质量与资源报告。
 5. **WP4 ModelScope A10 pilot**：完成 environment/base/hash preflight；执行 20–50 step smoke 和 50–200 step pilot，验证 BF16、强制中断/resume、contract、吞吐和 quota 外推。
 6. **WP5 Bounded candidate run**：G2 owner 放行后只训练 MiniCPM5-1B，一个 candidate、1 epoch/token cap，执行最小消融和公平对照。
@@ -423,7 +427,10 @@ GPU/模型实验命令、环境、exit code、日志摘要、报告 hash 和失�
 - `2026-08-09`：用户确认 `openbmb/MiniCPM5-1B@4e9de7a0778dc1c362e983e6858f0e77542cbdca` 为唯一 Adaptation base；D-75 取代固定 7/8B 的 D-32。
 - `2026-08-09`：Production 使用终版 checkpoint + fresh single contract LoRA；stage1 只留 Reproduction，adapter 独立保存但绑定 exact base revision。
 - `2026-08-09`：曾建议本机 Q4_K_M 量化部署；该建议已被后续 D-76 明确取代，不再构成当前实施要求。
-- `2026-08-09`：用户固定所有训练使用 ModelScope A10 24GB BF16 LoRA；本机不做 optimizer step，quota 不足时停止重规划，不自动切付费云。
+- `2026-08-09`：用户固定所有训练使用 ModelScope A10 24GB BF16 LoRA；本机不做 optimizer step，quota 不足时停止重规划，不自动切付费云。`2026-08-11` 的受控 1-step harness smoke 已局部 supersede 本机零 step 约束。
 - `2026-08-09`：D-76 确认本机 RTX 4060 直接部署 exact BF16 base + 独立 LoRA + vLLM；MS-01 不 merge、不生成 GGUF、不量化。
+- `2026-08-11`：用户确认 ModelScope A10 24GB 环境并授权 RTX 4060 最小训练验证；G0 采用 1 optimizer step，替代旧“本机 0 step”约束。
+- `2026-08-11`：TrafficLLM 仅迁移共享 base + 独立 adapter、领域 serializer、分层抽样；不迁移 ChatGLM tokenizer、P-Tuning v2、raw payload、row-random split 或 20K-step 超参。
+- `2026-08-11`：DAPT-2020 因 capture-level APT 标签把普通 DHCP 同时映射 Normal/C2，当前训练 profiles 整体隔离。
 - `2026-08-09`：用户确认候选不限 Qwen，但生产候选必须是纯文本，不采用多模态。
-- `2026-08-09`：exact base、A10 24GB 和本机 BF16 部署 blocker 已关闭；数据标签决策、持久化/resume、candidate token cap 和数值质量/资源/回滚门未确认，Spec 保持 `draft`。
+- `2026-08-09`：exact base、A10 24GB 和本机 BF16 部署 blocker 已关闭；当时 Spec 保持 `draft`。该状态已由 `2026-08-11` 的批准决定 supersede。

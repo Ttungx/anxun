@@ -15,7 +15,7 @@ updated_at: 2026-08-10
 ## 当前事实
 
 - MS-00 evidence registry 保存部分 path/hash/metadata，但不是通用 artifact 实现。
-- MS-01 draft 定义未来 ModelPackage manifest，当前对应 `model_package.py`/builder 尚未成为 Current Truth。
+- MS-01 approved Spec 定义未来 ModelPackage manifest，当前对应 `model_package.py`/builder 尚未成为 Current Truth。
 - correction exporter 的 manifest 只有 profile/count/labels/source path，不绑定输出内容 hash、code revision、parents 或授权。
 - 仓库没有公共 shared Python package；强行让多个 runtime 服务跨目录 import 会增加部署耦合。
 
@@ -120,4 +120,3 @@ git diff --check
 ## 回滚
 
 离线工具无人调用即无 runtime 影响；删除调用点即可回滚。已生成 manifest 保留审计价值，不覆盖或改写。
-

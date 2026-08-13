@@ -3,7 +3,7 @@ name: architecture-deep-review
 description: 探微上层架构深审、共同决策、研究缺口与目标路线的过程性单文件工作稿
 type: decision-record
 status: converged-draft
-updated_at: 2026-08-09
+updated_at: 2026-08-12
 ---
 
 # 探微上层架构深审工作稿
@@ -107,7 +107,7 @@ LoRA rank、训练步数、具体脚本、服务参数、数据库字段和接�
 | D-26 | TrafficLLM 的可信模型假设仅保留在方法复现实验内；系统层纳入现实模型风险，但 v1 只建设最低可验证保障 | 已确认 |
 | D-27 | 所有外部内容、检索结果、历史记忆和 agent artifact 默认是不可信数据；Correction 默认是隔离的 Learning Candidate | 已确认 |
 | D-28 | TrafficLLM 相关证据分为 Reproduction、Adaptation、Production 三条轨道，轨道间不得越级推导 | 已确认 |
-| D-29 | `TrafficLLM-aligned` 由五维保真清单定义；Adaptation 的偏离必须显式记录并通过消融验证 | 已确认 |
+| D-29 | `TrafficLLM-aligned` 由五维保真清单定义；Adaptation 的偏离必须显式记录并通过消融验证 | 已被 D-78 取代 |
 | D-30 | Edge 采用共享基座与少量安全任务 adapter；确定性 capability/risk routing 选取任务，统一 adapter 仅作 challenger | 已确认 |
 | D-31 | Edge 模型只产生受限 ModelPrediction；校准、Signal Claim、Event 和 provenance 由确定性 runtime 负责 | 已确认 |
 | D-32 | 当前 Edge 模型规格固定为 7/8B；3/4B、0.8B、蒸馏和小模型降级方案全部延期 | 已被 D-75 取代 |
@@ -155,6 +155,12 @@ LoRA rank、训练步数、具体脚本、服务参数、数据库字段和接�
 | D-74 | 先以 TypeScript pi Investigator 做 Shadow Spike；通过 Agent Eval 和安全门后替换当前 runner，RPC 双 runner 不永久保留 | 已确认 |
 | D-75 | D-32 的固定 7/8B 规格被取代；MS-01 以 `openbmb/MiniCPM5-1B@4e9de7a0778dc1c362e983e6858f0e77542cbdca` 为唯一 Adaptation 基座，若未通过预注册门则拒绝候选并重新打开规格决策 | 已确认 |
 | D-76 | MS-01 canonical deployment 保持 BF16 基座与独立 LoRA，通过本地 vLLM 静态加载；merge、GGUF 和权重量化不进入本 Milestone 必经路径 | 已确认 |
+| D-77 | MS-01 在任何 A10 optimizer run 前建立 flow-level Representation v2：runtime 保留 packet direction/order/delta-time，上游 packet rows 合并为双向 canonical flow 后重新 group split；CSIC 不混入 generic encrypted-flow adapter | 已确认 |
+| D-78 | `TrafficLLM-aligned` 不再是项目目标或整套方法保真承诺；探微拥有问题、任务、表示和系统契约，TrafficLLM 组件只作为可证伪的方法先验，按 lineage、parity、消融和系统增量价值逐项晋升 | 已确认，取代 D-29 |
+| D-79 | 探微拥有一个 canonical traffic observation 语义契约；SVM、LLM、规则与协议解析器消费同一 observation 产生的版本化 deterministic provider views，不共享强制统一编码，也不得各自重建原始输入真源 | 已确认 |
+| D-80 | Edge adapter 只输出 task-scoped ModelPrediction（任务内 raw label 或 abstain）；版本化 deterministic mapping 才能产生 Signal Claim，fusion 推导 verdict，模型不得直接拥有跨 producer verdict 或 Incident 语义 | 已确认 |
+| D-81 | MiniCPM5-1B 采用共享基座与渐进式任务 LoRA：先独立验证 USTC malware task，再按独立证据门引入 Botnet、DoH；每个 adapter 可独立接受、拒绝、更新和回滚，统一多任务 adapter 仅可作为后续 challenger | 已确认 |
+| D-82 | canonical observation、schema invariants 与 deterministic provider views 由独立轻量 Python 共享包拥有；Edge runtime 与 training 共同依赖该包，包不得依赖 torch/transformers/pandas，也不得复制两份字段真源 | 已确认 |
 
 ## 产品定位与检测承诺
 
@@ -1376,9 +1382,9 @@ Central rationale 可用于 central agent eval、调查策略和解释训练，�
 
 > 状态：`passed`。已完成最终共同确认，本文已从 `active-draft` 晋升为 `converged-draft`。
 
-审计结果：D-01～D-76 连续；74 项为当前已确认方向，D-06 被 D-32 收敛，D-32 又被 D-75 显式取代。R-01～R-07 均为 `confirmed-direction`，R-08 为已确认的未来范围。没有剩余 `partial-confirmed`、`runtime-open` 或未裁决架构分支。
+审计结果：D-01～D-82 连续；79 项为当前已确认方向，D-06 被 D-32 收敛、D-32 又被 D-75 取代，D-29 被 D-78 取代。R-01～R-07 均为 `confirmed-direction`，R-08 为已确认的未来范围。MS-01 只剩里程碑依赖边处置与 Development Spec 重写，不改变其余已收敛架构方向。
 
-跨主题不变量一致：Edge 本地闭环不依赖 Central；MiniCPM5-1B 只产生 ModelPrediction/Signal；Central 不接收原始流量；pi-agent-core 负责 Agent 执行而不拥有安全事实；Investigation Session 独立于 context 与 pi transcript；Graph 是可重建投影；动作受 Policy Engine；学习候选隔离且生产模型不在线自更新。
+跨主题不变量一致：Edge 本地闭环不依赖 Central；MiniCPM5-1B 只产生任务域内 ModelPrediction，确定性 runtime 才能映射 Signal；Central 不接收原始流量；pi-agent-core 负责 Agent 执行而不拥有安全事实；Investigation Session 独立于 context 与 pi transcript；Graph 是可重建投影；动作受 Policy Engine；学习候选隔离且生产模型不在线自更新。
 
 剩余未知均属于 Evidence Debt：现场部署事实、真实误报与漏报、MiniCPM5-1B/TrafficLLM 增量收益、RoutePolicy 参数、Agent Eval 阈值、pi Shadow Spike 工程收益、图存储规模和未来学习 retention。它们必须通过实验、pilot 或开发阶段验证，不能继续用讨论替代证据，也不阻止目标架构收敛。
 
@@ -1427,3 +1433,9 @@ Central rationale 可用于 central agent eval、调查策略和解释训练，�
 - `2026-08-05`：最终共同确认通过，工作稿晋升为 `converged-draft`；下一阶段转入分期 roadmap 与逐期开发规格。
 - `2026-08-09`：用户重新打开 Edge 模型规格并确认 MiniCPM5-1B；新增 D-75 显式取代 D-32，固定 MS-01 Adaptation 基座，不改证据、责任和失败边界。
 - `2026-08-09`：确认 MiniCPM5-1B 本地无需量化；新增 D-76，canonical deployment 使用 BF16 base + 独立 LoRA + vLLM，量化与 merge 移出 MS-01 必经路径。
+- `2026-08-11`：接受 TrafficLLM Alignment Review R1；新增 D-77，Representation v2、双向 flow aggregation 与 group resplit 必须先于 A10，CSIC 与 generic encrypted-flow adapter 分轨。
+- `2026-08-12`：接受对 D-29 的重新定义；新增 D-78，明确 TrafficLLM 只提供可证伪的方法先验，探微拥有任务、表示与系统契约。表示和任务边界的细化转入 MS-01 开放研究，不提前冒充已决契约。
+- `2026-08-12`：接受表示复审 R2；新增 D-79，固定一个 canonical observation 与多个 deterministic provider views 的分层，不强迫异构 producer 共用同一编码。
+- `2026-08-12`：接受输出边界 R3；新增 D-80，adapter 保留 TrafficLLM 式 task supervision，但模型只拥有任务内预测；Signal、verdict 与 Incident 分别留给 deterministic mapping、fusion 与领域过程。
+- `2026-08-12`：接受 adapter 拓扑 R4；新增 D-81，共享 MiniCPM5-1B 基座，按 USTC malware、Botnet、DoH 渐进增加任务 LoRA，各 adapter 独立晋升或拒绝。
+- `2026-08-12`：接受 representation owner R5；新增 D-82，以独立无 ML 重依赖 Python 共享包作为 observation 与 provider view 唯一代码真源，Edge 和 training 共同消费。

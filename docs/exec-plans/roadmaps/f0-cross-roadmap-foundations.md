@@ -2,8 +2,8 @@
 name: msf0-cross-roadmap-foundations
 description: 在 MS-01 外部训练环境探索期间落实低返工的运行时、领域、Context/Eval 与 artifact 基础
 type: milestone
-status: active
-updated_at: 2026-08-10
+status: validated
+updated_at: 2026-08-11
 ---
 
 # MS-F0：跨 Roadmap 前置基础工程
@@ -11,8 +11,8 @@ updated_at: 2026-08-10
 ## 当前状态
 
 - 用户于 2026-08-10 明确要求把四个可提前开发包整理为工程文档，并在新会话启动实现。
-- [MS-01](01-edge-model-baseline.md) 因 ModelScope A10 环境事实和 approval blockers 仍由用户手动探索，转为 `blocked`；它没有完成、取消或被本阶段替代。
-- 本 Milestone 是当前唯一 active Milestone；[Development Spec](../development/f0-cross-roadmap-foundations.md)为 `approved`。
+- 四个基础包已实施并通过 [Validation](../validation/f0-cross-roadmap-foundations.md)；本 Milestone 已关闭。
+- [MS-01](01-edge-model-baseline.md) 已恢复为当前唯一 active Milestone；MS-F0 不再授权新增范围。
 - 本阶段只抽取 MS-02～MS-07 中不依赖 accepted ModelPackage、领域 cutover、Graph、pi、多 Agent或学习闭环的低返工基础。
 
 ## 可验证结果
@@ -87,4 +87,3 @@ FND-01 与 FND-04 可并行；FND-03 只在 FND-02 的最小引用/audit 语义�
 ## 晋升位置
 
 通过后只把实际验证的可靠性、兼容命令、Session、shadow Context/Eval 和 artifact 工具行为晋升到对应 Current Truth。完整 MS-02～MS-07 能力继续由原 Milestone 验收。
-

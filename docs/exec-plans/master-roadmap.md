@@ -3,7 +3,7 @@ name: tanwei-master-roadmap
 description: 探微从当前基线迁移到端云协同自主调查与响应系统的总路线
 type: roadmap
 status: active
-updated_at: 2026-08-10
+updated_at: 2026-08-11
 ---
 
 # 探微 Master Roadmap
@@ -39,9 +39,9 @@ updated_at: 2026-08-10
 ## 依赖图
 
 ```text
-MS-00 契约与证据基线
-  |-> MS-01 Edge MiniCPM5-1B 可信模型基线（外部环境事实阻塞）
-  `-> MS-F0 跨 Roadmap 前置基础工程（当前 active）
+MS-00 契约与证据基线（validated）
+  |-> MS-01 Edge MiniCPM5-1B 可信模型基线（当前 active）
+  `-> MS-F0 跨 Roadmap 前置基础工程（validated）
 
 MS-01 + MS-F0/FND-01,FND-04
   -> MS-02 Edge 多路径检测闭环
@@ -91,6 +91,7 @@ Milestone 可以以“候选方案未晋升”完成验证；失败证据属于�
 - 本 Roadmap 已于 2026-08-05 获用户确认并转为 `active`；MS-00 于 2026-08-09 验证关闭。
 - 2026-08-10 用户继续手动探索 MS-01 外部训练环境；MS-01 转 `blocked`，解除条件是回填环境事实和 approval blockers。
 - 2026-08-10 用户批准四个低返工前置开发包；MS-F0 成为当前唯一 active Milestone。
+- 2026-08-11 MS-F0 Validation 关闭；用户确认 ModelScope A10 环境并授权本地最小训练验证，MS-01 恢复为当前唯一 active Milestone。
 - 只允许通过显式 Decision Log 调整顺序、拆分或合并 Milestone。
 - Milestone 退出时必须保存 Validation、更新 Current Truth、登记 Evidence Debt，并前移 active pointer。
 - MS-07 是未来范围；只有 MS-00–MS-06 稳定且回流数据边界可验证时才激活。
@@ -100,3 +101,4 @@ Milestone 可以以“候选方案未晋升”完成验证；失败证据属于�
 
 - `2026-08-10`：把“验收顺序”与“代码硬依赖”拆开；新增 MS-F0，但不改变 MS-02～MS-07 的最终退出门。
 - `2026-08-10`：MS-F0 完成后优先恢复 MS-01；若用户已取得环境证据，可通过新的显式决定调整恢复时点。
+- `2026-08-11`：MS-F0 完成后按原顺序恢复 MS-01；G0 本地 1-step harness smoke 通过后进入 A10 G1 pilot。
