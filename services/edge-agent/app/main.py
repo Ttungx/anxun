@@ -593,8 +593,10 @@ async def run_detection_pipeline(task_id: str):
         )
         tokenizer = TrafficTokenizer(max_token_length=MAX_TOKEN_LENGTH)
         model_client = build_classification_model_client()
-
+        seqcls_client = build_seqcls_model_client()
+ 
         window_manager = SuspiciousWindowManager(
+
             packet_limit=32,
             time_limit_seconds=2,
             idle_timeout_seconds=1,
@@ -1158,6 +1160,14 @@ async def run_detection_pipeline(task_id: str):
                     five_tuple=five_tuple_to_dict(scheduled.flow_key),
                 )
 
+                try:
+                    seqcls_result = await seqcls_client.classify(
+                        task_id=task.task_id,
+                        observation={"flow_key": scheduled.flow_key}
+                    )
+                    logger.info(f"[Task {task_id}] SEQ_CLS shadow_only: {seqcls_result.get('raw_label')}")
+                except Exception as exc:
+                    logger.warning(f"SEQ_CLS call failed (default disabled): {exc}")
                 try:
                     content = await model_client.classify(
                         system_prompt="You are a network traffic classifier. Return JSON only.",
