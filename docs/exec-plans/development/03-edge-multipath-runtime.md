@@ -2,7 +2,7 @@
 name: ms03-edge-multipath-runtime-development
 description: MS-03 多路径检测闭环实现授权
 type: development-spec
-status: approved
+status: implemented
 updated_at: 2026-08-13
 ---
 

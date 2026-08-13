@@ -27,6 +27,7 @@ sense -> filter -> analyze -> fuse -> report -> act
 - 证据缓存是短期补证机制，不是长期归档。
 - edge 运行时保持轻量，不引入 torch/transformers/tensorflow/pandas。
 - `ENABLE_SEQCLS_SHADOW=false` 时不调用 `central-edge-seqcls-service`。开启后只写本地 shadow Signal，不改变当前检测终态或 EventPackageIn。
+- SVM 前 Behavior 与 Fusion 快照默认 shadow_only，不改 incidents / EventPackageIn。生产检测仍是硬级联；多路径 cutover 未晋升。
 
 ## Assessment provenance
 

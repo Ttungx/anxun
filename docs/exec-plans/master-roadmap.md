@@ -45,9 +45,9 @@ MS-00 契约与证据基线（validated）
 
 MS-01 + MS-F0/FND-01,FND-04
   -> MS-02 Edge 模型运行时接入（validated）
-    -> MS-03 Edge 多路径检测闭环（当前 active）
+    -> MS-03 Edge 多路径检测闭环（validated，cutover 未晋升）
       + MS-F0/FND-02
-        -> MS-04 Central Domain / Policy Kernel
+        -> MS-04 Central Domain / Policy Kernel（当前 active）
           + MS-F0/FND-03
             -> MS-05 Investigation Memory / Graph / Context
               + MS-F0/FND-03
@@ -107,3 +107,4 @@ Milestone 可以以“候选方案未晋升”完成验证；失败证据属于�
 - `2026-08-11`：MS-F0 完成后按原顺序恢复 MS-01；G0 本地 1-step harness smoke 通过后进入 A10 G1 pilot。
 - `2026-08-13`：云端训练完成后，将旧 MS-02 拆为“MS-02 模型运行时接入”和“MS-03 多路径检测闭环”；后续 Milestone 顺延一位。MS-02 只做默认关闭的 `SEQ_CLS` provider、确定性 mapping 与 bounded replay，避免用未校准离线结果直接改写生产裁决。
 - `2026-08-13`：MS-02 Validation 通过（契约/隔离/stub replay，`scripts/test.ps1` 全绿）。MS-03 成为唯一 active Milestone。
+- `2026-08-13`：MS-03 以脚手架验证关闭（ledger/shadow/RoutePolicy/Fusion meta）；生产硬级联与 cutover 未晋升（TD-031）。MS-04 成为唯一 active Milestone。

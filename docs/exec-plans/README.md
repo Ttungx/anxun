@@ -12,10 +12,11 @@
 | [MS-02 Research](research/02-edge-model-runtime-integration.md) | resolved | 已核验 package、服务和证据边界 |
 | [MS-02 Development Spec](development/02-edge-model-runtime-integration.md) | implemented | 已落实的实现授权 |
 | [MS-02 Validation](validation/02-edge-model-runtime-integration.md) | passed | 旁路接入与隔离证据 |
-| [MS-03 Roadmap](roadmaps/03-edge-multipath-runtime.md) | active milestone | 当前唯一 active Milestone |
+| [MS-03 Roadmap](roadmaps/03-edge-multipath-runtime.md) | validated | 脚手架关闭；cutover 为 TD-031 |
 | [MS-03 Research](research/03-edge-multipath-runtime.md) | resolved | 硬级联与记账边界 |
-| [MS-03 Development Spec](development/03-edge-multipath-runtime.md) | approved | WP0–WP3 脚手架已授权 |
-| [MS-03 Validation](validation/03-edge-multipath-runtime.md) | partial | 记账/shadow/策略；cutover 未做 |
+| [MS-03 Development Spec](development/03-edge-multipath-runtime.md) | implemented | WP0–WP3 已落实 |
+| [MS-03 Validation](validation/03-edge-multipath-runtime.md) | passed | 记账/shadow/策略；cutover 未晋升 |
+| [MS-04 Roadmap](roadmaps/04-central-domain-kernel.md) | active milestone | 当前唯一 active Milestone |
 | [MS-01 Validation](validation/01-edge-model-baseline.md) | passed | 模型训练、离线包、资源与证据限制 |
 | [tech-debt.md](tech-debt.md) | active | 跨 Milestone 债务队列 |
 

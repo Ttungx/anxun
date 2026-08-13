@@ -2,7 +2,7 @@
 name: ms03-edge-multipath-runtime
 description: 把 Edge 硬级联迁移为保留证据的多路径检测闭环
 type: milestone
-status: active
+status: validated
 updated_at: 2026-08-13
 ---
 

@@ -2,13 +2,13 @@
 name: ms03-edge-multipath-runtime-validation
 description: MS-03 多路径脚手架与隔离证据
 type: validation
-status: partial
+status: passed
 updated_at: 2026-08-13
 ---
 
 # MS-03 Validation
 
-生产路径仍是硬级联。本阶段验证的是记账、shadow 与策略版本，不是 cutover。
+`scripts/test.ps1` 于 2026-08-13 通过。生产路径仍是硬级联。本阶段验证的是记账、shadow 与策略版本；cutover **未晋升**，记为 TD-031。
 
 ## 已取得
 
