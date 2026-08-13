@@ -92,17 +92,6 @@ def main() -> None:
         ],
         check=True,
     )
-    receipt_command = [
-        sys.executable,
-        str(scripts / "validate_run_receipt.py"),
-        "--run-root",
-        str(work_dir),
-        "--report-file",
-        str(work_dir / "run_receipt.json"),
-    ]
-    if args.resume_from_checkpoint:
-        receipt_command.append("--require-resume")
-    subprocess.run(receipt_command, check=True)
     subprocess.run(
         [
             sys.executable,
@@ -118,6 +107,17 @@ def main() -> None:
         ],
         check=True,
     )
+    receipt_command = [
+        sys.executable,
+        str(scripts / "validate_run_receipt.py"),
+        "--run-root",
+        str(work_dir),
+        "--report-file",
+        str(work_dir / "run_receipt.json"),
+    ]
+    if args.resume_from_checkpoint:
+        receipt_command.append("--require-resume")
+    subprocess.run(receipt_command, check=True)
 
 
 if __name__ == "__main__":
