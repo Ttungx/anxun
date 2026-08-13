@@ -50,6 +50,7 @@ PY_TEST_TARGETS=(
   "services/svm-filter-service"
   "services/console/backend"
   "services/central-edge-model-service"
+  "services/central-edge-seqcls-service"
 )
 
 for target in "${PY_TEST_TARGETS[@]}"; do

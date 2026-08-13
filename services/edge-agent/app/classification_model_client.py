@@ -136,9 +136,8 @@ class OpenAICompatibleModelClient:
 @dataclass
 class SeqClsModelClient:
     base_url: str
-    model_name: str
-    api_key: str | None = None
     timeout_seconds: float = 30.0
+    api_key: str | None = None
     http_client: httpx.AsyncClient | None = None
 
     async def classify(
@@ -146,11 +145,15 @@ class SeqClsModelClient:
         *,
         task_id: str,
         observation: dict[str, Any],
+        request_id: str | None = None,
     ) -> dict[str, Any]:
         payload = {
+            "schema_version": "tanwei-seqcls-request/v1",
             "task_id": task_id,
             "observation": observation,
         }
+        if request_id:
+            payload["request_id"] = request_id
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -165,17 +168,39 @@ class SeqClsModelClient:
                 headers=headers,
             )
             response.raise_for_status()
-            return response.json()
+            body = response.json()
         except httpx.TimeoutException as exc:
             raise ModelServiceError(
-                error_code="MODEL_SERVICE_UNAVAILABLE",
+                error_code="SEQCLS_TIMEOUT",
                 message="SeqCls service timeout",
             ) from exc
         except httpx.ConnectError as exc:
             raise ModelServiceError(
-                error_code="MODEL_SERVICE_UNAVAILABLE",
+                error_code="SEQCLS_UNAVAILABLE",
                 message="SeqCls service request failed",
+            ) from exc
+        except httpx.HTTPStatusError as exc:
+            raise ModelServiceError(
+                error_code="SEQCLS_HTTP_ERROR",
+                message=f"SeqCls service returned HTTP {exc.response.status_code}",
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise ModelServiceError(
+                error_code="SEQCLS_UNAVAILABLE",
+                message=f"SeqCls service request failed: {exc}",
+            ) from exc
+        except ValueError as exc:
+            raise ModelServiceError(
+                error_code="SEQCLS_INVALID_RESPONSE",
+                message="SeqCls service returned invalid JSON",
             ) from exc
         finally:
             if owns_client:
                 await client.aclose()
+
+        if not isinstance(body, dict):
+            raise ModelServiceError(
+                error_code="SEQCLS_INVALID_RESPONSE",
+                message="SeqCls service returned a non-object prediction",
+            )
+        return body

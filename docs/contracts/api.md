@@ -32,7 +32,7 @@ Status stage enum:
 - `GET /api/v1/events/{event_id}/context`
 - `POST /api/v1/actions`
 
-POST /api/v1/actions 由 review / investigation loop 按需触发，当前动作包括 `increase_observation` 和 `track_entity`。
+POST /api/v1/actions 由 review / investigation loop 按需触发；Central 可派发集合与 Edge 支持集合见 [case collaboration](case-collaboration.md)。
 
 ## Central API
 
@@ -54,11 +54,17 @@ POST /api/v1/actions 由 review / investigation loop 按需触发，当前动作
 - `GET /metrics`
 - `POST /api/v1/chat`
 
+## SEQ_CLS provider
+
+- `GET /health`
+- `POST /v1/classify`
+
+默认不启动。契约见 [seqcls-provider](seqcls-provider.md)。
+
 ## 细分契约
 
 - event package：`docs/contracts/event-package.md`
 - case collaboration：`docs/contracts/case-collaboration.md`
+- SEQ_CLS provider：`docs/contracts/seqcls-provider.md`
 
-`/api/v1/chat` 在 External LLM 未配置时返回
-`503 EXTERNAL_LLM_NOT_CONFIGURED`，不伪造正常研判结论。External LLM 出境只发送
-显式 allowlist 字段，并受消息和总 payload 大小限制。
+`/api/v1/chat` 在 External LLM 未配置时返回 `503 EXTERNAL_LLM_NOT_CONFIGURED`，不伪造正常研判结论。External LLM 出境字段和大小见[数据边界](../architecture/data-boundary.md)。

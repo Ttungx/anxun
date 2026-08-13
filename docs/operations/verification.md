@@ -22,6 +22,7 @@ bash ./scripts/test.sh
 - `svm-filter-service`
 - `console/backend`
 - `central-edge-model-service`
+- `central-edge-seqcls-service`
 - console frontend vitest
 - console frontend build
 

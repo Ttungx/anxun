@@ -20,7 +20,8 @@ central-agent -> external LLM API
 | `console` | 操作入口、任务发起、case/correlation/observability/chat 展示 |
 | `edge-agent` | 流量接入、SVM 初筛、窗口化、LLM 分类、行为融合、证据缓存、动作执行 |
 | `svm-filter-service` | 轻量 SVM 初筛 |
-| `central-edge-model-service` | OpenAI-compatible edge 分类模型代理 |
+| `central-edge-model-service` | OpenAI-compatible 生成式 edge 分类模型代理 |
+| `central-edge-seqcls-service` | 默认关闭的 MiniCPM5 `SEQ_CLS` 旁路；只产生不可裁决预测 |
 | `central-agent` | event ingest、case assignment、memory/correlation、LLM tool runner、review/correction/action |
 
 ## 关键边界
@@ -36,4 +37,4 @@ central-agent -> external LLM API
 - edge 本地闭环：`docs/architecture/edge.md`
 - central 记忆与 agent loop：`docs/architecture/central.md`
 - 数据边界：`docs/architecture/data-boundary.md`
-- console 前端重构（视觉真源 + token 体系）：`docs/architecture/console-frontend-refactor.md`
+- console 视觉真源与 token 体系：`design-system/tanwei-console/MASTER.md`

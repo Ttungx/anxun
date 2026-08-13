@@ -15,7 +15,7 @@ for path in (SERVICE_DIR, APP_DIR):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
-from app.classification_model_client import ModelServiceError, OpenAICompatibleModelClient
+from app.classification_model_client import ModelServiceError, OpenAICompatibleModelClient, SeqClsModelClient
 
 
 class ModelClientTests(unittest.IsolatedAsyncioTestCase):
@@ -223,6 +223,41 @@ class ModelClientTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(exc.exception.error_code, "MODEL_SERVICE_UNAVAILABLE")
         self.assertEqual(exc.exception.message, "Model service returned invalid response format")
+
+
+class SeqClsModelClientTests(unittest.IsolatedAsyncioTestCase):
+    async def test_posts_versioned_classify_request(self):
+        captured = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            captured["path"] = request.url.path
+            captured["body"] = json.loads(request.content.decode("utf-8"))
+            return httpx.Response(
+                200,
+                json={
+                    "schema_version": "tanwei-seqcls-prediction/v1",
+                    "raw_label": "Gmail",
+                    "score_value": 0.8,
+                },
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://seqcls") as http_client:
+            client = SeqClsModelClient(base_url="http://seqcls", http_client=http_client)
+            body = await client.classify(task_id="encrypted-malware-traffic/v1", observation={"ok": True})
+
+        self.assertEqual(captured["path"], "/v1/classify")
+        self.assertEqual(captured["body"]["schema_version"], "tanwei-seqcls-request/v1")
+        self.assertEqual(body["raw_label"], "Gmail")
+
+    async def test_timeout_is_typed_error(self):
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.TimeoutException("timeout")
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://seqcls") as http_client:
+            client = SeqClsModelClient(base_url="http://seqcls", http_client=http_client)
+            with self.assertRaises(ModelServiceError) as exc:
+                await client.classify(task_id="encrypted-malware-traffic/v1", observation={})
+        self.assertEqual(exc.exception.error_code, "SEQCLS_TIMEOUT")
 
 
 if __name__ == "__main__":

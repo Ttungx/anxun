@@ -3,14 +3,14 @@ name: tanwei-master-roadmap
 description: 探微从当前基线迁移到端云协同自主调查与响应系统的总路线
 type: roadmap
 status: active
-updated_at: 2026-08-11
+updated_at: 2026-08-13
 ---
 
 # 探微 Master Roadmap
 
 ## 目标与边界
 
-本路线把[架构深审](architecture-deep-review.md)转为可验证迁移顺序。目标不是一次性重写系统，而是在持续可运行、可回滚、声明不超过证据的前提下，逐步建立：可信 Edge 检测、Central 领域内核、自主调查、选择性多 Agent 和受控学习脚手架。
+本路线把[架构深审结论](architecture-deep-review.md)转为可验证迁移顺序。目标不是一次性重写系统，而是在持续可运行、可回滚、声明不超过证据的前提下，逐步建立可信 Edge 检测、Central 领域内核、自主调查、选择性多 Agent 和受控学习脚手架。
 
 本文件只决定阶段结果、依赖和证据门。每个 Milestone 进入执行窗口后，才进行 bounded JIT Research 并编写 Development Spec。
 
@@ -40,38 +40,40 @@ updated_at: 2026-08-11
 
 ```text
 MS-00 契约与证据基线（validated）
-  |-> MS-01 Edge MiniCPM5-1B 可信模型基线（当前 active）
+  |-> MS-01 Edge MiniCPM5-1B 可信模型基线（validated）
   `-> MS-F0 跨 Roadmap 前置基础工程（validated）
 
 MS-01 + MS-F0/FND-01,FND-04
-  -> MS-02 Edge 多路径检测闭环
-    + MS-F0/FND-02
-      -> MS-03 Central Domain / Policy Kernel
-        + MS-F0/FND-03
-          -> MS-04 Investigation Memory / Graph / Context
-            + MS-F0/FND-03
-              -> MS-05 Central Agentic Runtime
-                + MS-F0/FND-04
-                  -> MS-06 选择性多 Agent
-                    + MS-F0/FND-04
-                      -> MS-07 受控学习脚手架（条件激活）
+  -> MS-02 Edge 模型运行时接入（validated）
+    -> MS-03 Edge 多路径检测闭环（当前 active）
+      + MS-F0/FND-02
+        -> MS-04 Central Domain / Policy Kernel
+          + MS-F0/FND-03
+            -> MS-05 Investigation Memory / Graph / Context
+              + MS-F0/FND-03
+                -> MS-06 Central Agentic Runtime
+                  + MS-F0/FND-04
+                    -> MS-07 选择性多 Agent
+                      + MS-F0/FND-04
+                        -> MS-08 受控学习脚手架（条件激活）
 ```
 
-迁移验收顺序仍保持 Edge 效果优先。MS-F0 只抽取不依赖模型产物、默认兼容/dry-run/read-only/shadow/offline 的低返工基础；它不提前关闭 MS-02～MS-07 的产品证据门。仓库同一时间最多一个 active Milestone；Milestone 内部可并行委托写集独立的实现分支。
+迁移验收顺序仍保持 Edge 效果优先。MS-F0 只抽取不依赖模型产物、默认兼容/dry-run/read-only/shadow/offline 的低返工基础；它不提前关闭 MS-02～MS-08 的产品证据门。仓库同一时间最多一个 active Milestone；Milestone 内部可并行委托写集独立的实现分支。
 
 ## Milestone 总表
 
 | ID | Milestone | 可验证结果 | 主要放行证据 |
 |---|---|---|---|
-| MS-00 | [契约与证据基线](roadmaps/00-contract-evidence-baseline.md) | 领域语义、威胁覆盖、评估资产和迁移边界可执行 | 契约测试 + System Scenario v0 + 当前基线报告 |
-| MS-01 | [Edge MiniCPM5-1B 可信模型基线](roadmaps/01-edge-model-baseline.md) | TrafficLLM-aligned MiniCPM5-1B ModelPackage 可复现、可比较、可回滚 | 方法复现 + 隔离数据评估 + 成本基线 |
-| MS-F0 | [跨 Roadmap 前置基础工程](roadmaps/f0-cross-roadmap-foundations.md) | 运行时可靠性、兼容 Domain seam、Context/Eval shadow 与 artifact lineage 可机械验证 | 单元/契约/场景 mechanics + 回滚 |
-| MS-02 | [Edge 多路径检测闭环](roadmaps/02-edge-multipath-runtime.md) | 单一硬过滤改为保留证据的多路径 Event 生成 | Scenario 对照 + 故障/过载降级 + 本地闭环 |
-| MS-03 | [Central Domain / Policy Kernel](roadmaps/03-central-domain-kernel.md) | Case/Incident、Session、策略和出境边界成为确定性领域真源 | 状态机/权限/出境测试 + 恢复与审计 |
-| MS-04 | [Investigation Memory / Graph / Context](roadmaps/04-investigation-context-substrate.md) | 分层记忆、双图投影和 JIT 查询成为可重建调查基座 | 重建/隔离/检索测试 + current runner 场景 |
-| MS-05 | [Central Agentic Runtime](roadmaps/05-central-agentic-runtime.md) | 自主调查 runtime 经 Shadow 对照后作出明确晋升决定 | Agent Eval + 恢复/安全/成本对照 |
-| MS-06 | [选择性多 Agent](roadmaps/06-selective-multi-agent.md) | 仅在证明净收益的 Case 场景启用受限 sub-agent | 单/多 Agent 对照 + Delegation/Artifact 审计 |
-| MS-07 | [受控学习脚手架](roadmaps/07-controlled-learning-scaffolding.md) | 回流、lineage、challenger 和晋升/回滚契约可用但不自动训练 | lineage 重放 + 污染隔离 + promotion 演练 |
+| MS-00 | [契约与证据基线](archive/ms00/roadmaps/00-contract-evidence-baseline.md) | 领域语义、威胁覆盖、评估资产和迁移边界可执行 | 契约测试 + System Scenario v0 + 当前基线报告 |
+| MS-01 | [Edge MiniCPM5-1B 可信模型基线](archive/ms01/roadmaps/01-edge-model-baseline.md) | MiniCPM5-1B offline ModelPackage 可复现、可比较、可回滚 | 方法复现 + 隔离数据评估 + 成本基线 |
+| MS-F0 | [跨 Roadmap 前置基础工程](archive/msf0/roadmaps/f0-cross-roadmap-foundations.md) | 运行时可靠性、兼容 Domain seam、Context/Eval shadow 与 artifact lineage 可机械验证 | 单元/契约/场景 mechanics + 回滚 |
+| MS-02 | [Edge 模型运行时接入](roadmaps/02-edge-model-runtime-integration.md) | 已接受 `SEQ_CLS` ModelPackage 可在默认关闭的旁路中加载、预测和生成不可裁决 Signal | 包校验 + provider/client 契约 + bounded replay + 故障回滚 |
+| MS-03 | [Edge 多路径检测闭环](roadmaps/03-edge-multipath-runtime.md) | 单一硬过滤改为保留证据的多路径 Event 生成 | Scenario 对照 + 故障/过载降级 + 本地闭环 |
+| MS-04 | [Central Domain / Policy Kernel](roadmaps/04-central-domain-kernel.md) | Case/Incident、Session、策略和出境边界成为确定性领域真源 | 状态机/权限/出境测试 + 恢复与审计 |
+| MS-05 | [Investigation Memory / Graph / Context](roadmaps/05-investigation-context-substrate.md) | 分层记忆、双图投影和 JIT 查询成为可重建调查基座 | 重建/隔离/检索测试 + current runner 场景 |
+| MS-06 | [Central Agentic Runtime](roadmaps/06-central-agentic-runtime.md) | 自主调查 runtime 经 Shadow 对照后作出明确晋升决定 | Agent Eval + 恢复/安全/成本对照 |
+| MS-07 | [选择性多 Agent](roadmaps/07-selective-multi-agent.md) | 仅在证明净收益的 Case 场景启用受限 sub-agent | 单/多 Agent 对照 + Delegation/Artifact 审计 |
+| MS-08 | [受控学习脚手架](roadmaps/08-controlled-learning-scaffolding.md) | 回流、lineage、challenger 和晋升/回滚契约可用但不自动训练 | lineage 重放 + 污染隔离 + promotion 演练 |
 
 ## 全局停止条件
 
@@ -92,13 +94,16 @@ Milestone 可以以“候选方案未晋升”完成验证；失败证据属于�
 - 2026-08-10 用户继续手动探索 MS-01 外部训练环境；MS-01 转 `blocked`，解除条件是回填环境事实和 approval blockers。
 - 2026-08-10 用户批准四个低返工前置开发包；MS-F0 成为当前唯一 active Milestone。
 - 2026-08-11 MS-F0 Validation 关闭；用户确认 ModelScope A10 环境并授权本地最小训练验证，MS-01 恢复为当前唯一 active Milestone。
+- 2026-08-13 MS-01 以 `Method-Reproduced` 关闭：生成式 candidate rejected，USTC `SEQ_CLS` offline challenger 及本机运行/回滚包络通过；MS-02 激活。
 - 只允许通过显式 Decision Log 调整顺序、拆分或合并 Milestone。
 - Milestone 退出时必须保存 Validation、更新 Current Truth、登记 Evidence Debt，并前移 active pointer。
-- MS-07 是未来范围；只有 MS-00–MS-06 稳定且回流数据边界可验证时才激活。
+- MS-08 是未来范围；只有 MS-00–MS-07 稳定且回流数据边界可验证时才激活。
 - Roadmap 完成表示迁移证据闭环完成，不表示系统已覆盖所有网络威胁。
 
 ## Decision Log
 
-- `2026-08-10`：把“验收顺序”与“代码硬依赖”拆开；新增 MS-F0，但不改变 MS-02～MS-07 的最终退出门。
+- `2026-08-10`：把“验收顺序”与“代码硬依赖”拆开；新增 MS-F0；当时定义的 MS-02～MS-07 产品退出门仍保留，其编号于 2026-08-13 拆分后顺延。
 - `2026-08-10`：MS-F0 完成后优先恢复 MS-01；若用户已取得环境证据，可通过新的显式决定调整恢复时点。
 - `2026-08-11`：MS-F0 完成后按原顺序恢复 MS-01；G0 本地 1-step harness smoke 通过后进入 A10 G1 pilot。
+- `2026-08-13`：云端训练完成后，将旧 MS-02 拆为“MS-02 模型运行时接入”和“MS-03 多路径检测闭环”；后续 Milestone 顺延一位。MS-02 只做默认关闭的 `SEQ_CLS` provider、确定性 mapping 与 bounded replay，避免用未校准离线结果直接改写生产裁决。
+- `2026-08-13`：MS-02 Validation 通过（契约/隔离/stub replay，`scripts/test.ps1` 全绿）。MS-03 成为唯一 active Milestone。

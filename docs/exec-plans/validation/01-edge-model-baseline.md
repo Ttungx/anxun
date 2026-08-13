@@ -29,21 +29,4 @@ MS-01 以 `Method-Reproduced` 关闭。完整实验、命令、失败路径和�
 
 ## 移交 MS-02
 
-当前 `central-edge-model-service` 是 CausalLM/OpenAI-compatible 生成式路径，不能加载该 `SEQ_CLS` package。以下仍未完成：
-
-- task-scoped provider、`ModelPrediction -> deterministic Signal` mapping、timeout/failure 和进程级 rollback 由 MS-02 接入；
-- calibration、abstention、生产 p99、过载策略、完整 shadow/canary/cutover 由 MS-03 评估；
-- capture/scenario provenance、真正独立 holdout 与漂移证据。
-
-这些缺口不阻止 MS-01 作为离线模型基线关闭，但阻止 adapter 被描述为已上线生产模型。
-
-## Central Edge SeqCls Service (MS-02)
-
-- new independent service `central-edge-seqcls-service` with `/v1/classify` endpoint (sample prediction with `uncalibrated_softmax`, `shadow_only`)
-- default_enabled=false, rollbackable
-- SeqClsModelClient integrated in edge-agent (build function added)
-- docker-compose.yml updated with disabled service
-- package id=`minicpm5-1b-ustc-seqcls-v1` ready for bounded replay
-- EventPackageIn v1 compatible, no raw bytes, no verdict authority
-
-Validation for MS-02 will be added after WP0-WP5 completion and scripts/test.ps1 pass.
+当前 `central-edge-model-service` 是 CausalLM/OpenAI-compatible 生成式路径，不能加载该 `SEQ_CLS` package。MS-02 接入证据见 [02-edge-model-runtime-integration](02-edge-model-runtime-integration.md)。calibration、生产 p99、shadow/canary/cutover 仍属 MS-03。这些缺口不阻止 MS-01 作为离线模型基线关闭。

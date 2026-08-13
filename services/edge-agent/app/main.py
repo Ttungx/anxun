@@ -40,6 +40,7 @@ from .classification_model_client import (
     OpenAICompatibleModelClient,
     SeqClsModelClient,
 )
+from .seqcls_shadow import maybe_record_seqcls_shadow, seqcls_shadow_enabled
 from .classification_guardrail_policy import GuardrailPolicy
 from .classification_guardrails import apply_guardrails
 from .evidence_cache import EvidenceCache
@@ -129,6 +130,7 @@ SEQCLS_BASE_URL = os.environ.get("SEQCLS_BASE_URL", "http://central-edge-seqcls-
 SEQCLS_REQUEST_TIMEOUT_SECONDS = float(
     os.environ.get("SEQCLS_REQUEST_TIMEOUT_SECONDS", "30")
 )
+ENABLE_SEQCLS_SHADOW = seqcls_shadow_enabled()
 MAX_TIME_WINDOW = int(os.environ.get("MAX_TIME_WINDOW", "60"))
 MAX_PACKET_COUNT = int(os.environ.get("MAX_PACKET_COUNT", "10"))
 MAX_TOKEN_LENGTH = int(os.environ.get("MAX_TOKEN_LENGTH", "690"))
@@ -408,10 +410,11 @@ def build_classification_model_client() -> ClassificationModelClient:
     )
 
 
-def build_seqcls_model_client() -> SeqClsModelClient:
+def build_seqcls_model_client() -> SeqClsModelClient | None:
+    if not ENABLE_SEQCLS_SHADOW:
+        return None
     return SeqClsModelClient(
         base_url=SEQCLS_BASE_URL,
-        model_name="minicpm5-1b-ustc-seqcls-v1",
         api_key=CLASSIFICATION_API_KEY or None,
         timeout_seconds=SEQCLS_REQUEST_TIMEOUT_SECONDS,
     )
@@ -1160,14 +1163,7 @@ async def run_detection_pipeline(task_id: str):
                     five_tuple=five_tuple_to_dict(scheduled.flow_key),
                 )
 
-                try:
-                    seqcls_result = await seqcls_client.classify(
-                        task_id=task.task_id,
-                        observation={"flow_key": scheduled.flow_key}
-                    )
-                    logger.info(f"[Task {task_id}] SEQ_CLS shadow_only: {seqcls_result.get('raw_label')}")
-                except Exception as exc:
-                    logger.warning(f"SEQ_CLS call failed (default disabled): {exc}")
+                await maybe_record_seqcls_shadow(task, scheduled, seqcls_client)
                 try:
                     content = await model_client.classify(
                         system_prompt="You are a network traffic classifier. Return JSON only.",

@@ -105,6 +105,8 @@ services:
       - CLASSIFICATION_API_KEY=${CLASSIFICATION_API_KEY:-}
       - CLASSIFICATION_REQUEST_TIMEOUT_SECONDS=30
       - CLASSIFICATION_ADAPTER_NAME=
+      - ENABLE_SEQCLS_SHADOW=false
+      - SEQCLS_BASE_URL=http://central-edge-seqcls-service:8091
       - MAX_TIME_WINDOW=60
       - MAX_PACKET_COUNT=10
       - MAX_TOKEN_LENGTH=690
@@ -156,6 +158,8 @@ services:
       - CLASSIFICATION_API_KEY=${CLASSIFICATION_API_KEY:-}
       - CLASSIFICATION_REQUEST_TIMEOUT_SECONDS=30
       - CLASSIFICATION_ADAPTER_NAME=
+      - ENABLE_SEQCLS_SHADOW=false
+      - SEQCLS_BASE_URL=http://central-edge-seqcls-service:8091
       - MAX_TIME_WINDOW=60
       - MAX_PACKET_COUNT=10
       - MAX_TOKEN_LENGTH=690
@@ -207,6 +211,8 @@ services:
       - CLASSIFICATION_API_KEY=${CLASSIFICATION_API_KEY:-}
       - CLASSIFICATION_REQUEST_TIMEOUT_SECONDS=30
       - CLASSIFICATION_ADAPTER_NAME=
+      - ENABLE_SEQCLS_SHADOW=false
+      - SEQCLS_BASE_URL=http://central-edge-seqcls-service:8091
       - MAX_TIME_WINDOW=60
       - MAX_PACKET_COUNT=10
       - MAX_TOKEN_LENGTH=690
@@ -314,47 +320,41 @@ services:
       start_period: 10s
       retries: 3
 
-    # ============================================================
-    # 容器 6：独立 SEQ_CLS 模型服务 (central-edge-seqcls-service)
-    # 工程定位：默认关闭的判别式 SEQ_CLS provider旁路接入
-    # 技术栈：FastAPI + MiniCPM5-1B SEQ_CLS adapter
-    # ============================================================
-    central-edge-seqcls-service:
-      build:
-        context: ./services/central-edge-seqcls-service
-        dockerfile: Dockerfile
-      image: tanwei-central-edge-seqcls-service:latest
-      container_name: tanwei-central-edge-seqcls-service
-      ports:
-        - "8091:8091"
-      volumes:
-        - ./training:/models:ro
-      environment:
-        - MODEL_PATH=/models/minicpm5-1b-ustc-seqcls-v1
-        - MODEL_NAME=minicpm5-1b-ustc-seqcls-v1
-        - SEQCLS_PORT=8091
-        - DEFAULT_ENABLED=false
-      deploy:
-        resources:
-          limits:
-            cpus: "2"
-            memory: 2048M
-          reservations:
-            cpus: "1"
-            memory: 1024M
-      networks:
-        - tanwei-internal
-      restart: "no"
-      healthcheck:
-        test: ["CMD", "curl", "-f", "http://localhost:8091/health"]
-        interval: 30s
-        timeout: 5s
-        start_period: 10s
-        retries: 3
-
-    # ============================================================
-    # 网络配置：内部隔离网络，模拟边缘设备环境
-    # ============================================================
+  # ============================================================
+  # 可选：独立 SEQ_CLS provider（默认不启动）
+  # docker compose --profile seqcls up -d central-edge-seqcls-service
+  # ============================================================
+  central-edge-seqcls-service:
+    profiles: ["seqcls"]
+    build:
+      context: .
+      dockerfile: services/central-edge-seqcls-service/Dockerfile
+    image: tanwei-central-edge-seqcls-service:latest
+    container_name: tanwei-central-edge-seqcls-service
+    ports:
+      - "8091:8091"
+    volumes:
+      - ./training:/models:ro
+    environment:
+      - SEQCLS_PACKAGE_DIR=/models/packages/minicpm5-1b-ustc-seqcls-v1
+      - SEQCLS_BASE_MODEL_PATH=/models/MiniCPM5-1B
+      - SEQCLS_LOAD_WEIGHTS=false
+      - PORT=8091
+    deploy:
+      resources:
+        limits:
+          memory: 2048M
+        reservations:
+          memory: 1024M
+    networks:
+      - tanwei-internal
+    restart: "no"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json, urllib.request; data = json.load(urllib.request.urlopen('http://localhost:8091/health', timeout=5)); raise SystemExit(0 if data.get('status') else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
 
 networks:
   tanwei-internal:
