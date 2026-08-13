@@ -314,9 +314,48 @@ services:
       start_period: 10s
       retries: 3
 
-# ============================================================
-# 网络配置：内部隔离网络，模拟边缘设备环境
-# ============================================================
+    # ============================================================
+    # 容器 6：独立 SEQ_CLS 模型服务 (central-edge-seqcls-service)
+    # 工程定位：默认关闭的判别式 SEQ_CLS provider旁路接入
+    # 技术栈：FastAPI + MiniCPM5-1B SEQ_CLS adapter
+    # ============================================================
+    central-edge-seqcls-service:
+      build:
+        context: ./services/central-edge-seqcls-service
+        dockerfile: Dockerfile
+      image: tanwei-central-edge-seqcls-service:latest
+      container_name: tanwei-central-edge-seqcls-service
+      ports:
+        - "8091:8091"
+      volumes:
+        - ./training:/models:ro
+      environment:
+        - MODEL_PATH=/models/minicpm5-1b-ustc-seqcls-v1
+        - MODEL_NAME=minicpm5-1b-ustc-seqcls-v1
+        - SEQCLS_PORT=8091
+        - DEFAULT_ENABLED=false
+      deploy:
+        resources:
+          limits:
+            cpus: "2"
+            memory: 2048M
+          reservations:
+            cpus: "1"
+            memory: 1024M
+      networks:
+        - tanwei-internal
+      restart: "no"
+      healthcheck:
+        test: ["CMD", "curl", "-f", "http://localhost:8091/health"]
+        interval: 30s
+        timeout: 5s
+        start_period: 10s
+        retries: 3
+
+    # ============================================================
+    # 网络配置：内部隔离网络，模拟边缘设备环境
+    # ============================================================
+
 networks:
   tanwei-internal:
     driver: bridge

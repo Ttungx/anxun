@@ -1,42 +1,36 @@
 ---
 name: active-plan
-description: 探微 MS-01 USTC-first 训练前置实施入口
+description: 探微 MS-02 Edge 模型运行时接入入口
 type: pointer
 status: active
-updated_at: 2026-08-12
+updated_at: 2026-08-13
 ---
 
 # 当前执行计划
 
-## 当前阶段
+MS-00、MS-F0、MS-01 已关闭，历史工件见[归档索引](archive/README.md)。MS-01 的效果、ModelPackage、资源与残余限制以 [Validation](validation/01-edge-model-baseline.md) 为准。
 
-[MS-00](roadmaps/00-contract-evidence-baseline.md)与[MS-F0](roadmaps/f0-cross-roadmap-foundations.md)已通过各自 Validation。[MS-01](roadmaps/01-edge-model-baseline.md)仍是唯一 active Milestone；两份复审均已 `resolved`。初版 [Development Spec](development/01-edge-model-baseline.md)已 `superseded`，新版 [Development Spec v2](development/01-edge-model-baseline-v2.md)已 `approved`，授权 USTC-first WP0～WP8。[Validation](validation/01-edge-model-baseline.md)仍为 `partial`。
-
-Current Truth 仍位于 `docs/product`、`docs/architecture`、`docs/contracts` 和 `docs/operations`。MS-01 训练实现与实验结果在 Validation 通过前不晋升为生产真源，不启用默认 adapter。
-
-## 当前工作
-
-1. ~~旧 WP0 数据映射、分组去重与 snapshot identity~~ — G0 mechanics 已通过；新研究证明它仍是 packet 单元且 group key 非双向 canonical。
-2. ~~旧 WP1 五字段 serializer、MiniCPM template 与 assistant-only mask~~ — 只证明机械一致性；五字段方案不再视为可直接进入训练的已决设计。
-3. ~~旧 WP2 本地 bounded trainer smoke 与独立 adapter 重载~~ — G0 已通过，仅 1 optimizer step，不产生质量证据。
-4. ~~Alignment Review R1~~ — **accepted**；先实施 flow-level Representation v2 与 group resplit。
-5. ~~R2～R5 / D-79～D-82 与 V2 Spec 重写~~ — **accepted/approved**。
-6. ~~WP0～WP4 / E0～E4~~ — **passed**；共享包、Edge shadow materialization、USTC snapshot、token/leakage/parity、1-step save/reload 已完成。
-7. 当前：收紧 A10 launcher/evaluator、冻结 snapshot/profile/hash，并执行仓库定向验证。
-8. G1 ModelScope A10 pilot — **待迁移**；云端 quota/environment preflight 通过后可启动 100-step pilot。
-9. candidate、ModelPackage、本机部署与回滚 — 尚未开始。
+[MS-02](roadmaps/02-edge-model-runtime-integration.md)是唯一 active Milestone。[Research](research/02-edge-model-runtime-integration.md)已 resolved，[Development Spec](development/02-edge-model-runtime-integration.md)已批准，允许按工作包实施。旧 MS-02 的多路径闭环已顺延为 [MS-03](roadmaps/03-edge-multipath-runtime.md)。
 
 ## 当前门
 
-- 上游 packet train/test 存在显著 flow-group overlap，必须合并后按双向 canonical flow 重切分；
-- runtime 必须保留 packet direction、顺序和 delta time，训练必须从 packet 行聚成与 runtime 同形的 bounded flow；
-- CSIC HTTP 语义模态不得混入 generic encrypted-flow adapter；
-- G1 前修正 trainer eval、warmup、base-before 对照与自动 resume 验证；
-- DAPT-2020 继续隔离；`Scan`、`DDoS`、`Suspicious` 没有训练支持；
-- adapter 默认禁用，任何本地 smoke adapter 都不得进入生产。
-- 历史 `processed_data` 存在 DoH 误映射和无黄金依据的 confidence/rationale，不得作为 V2 输入；上游 test 也不得冒充独立 holdout。
-- 现有数据没有联合多 Signal 与可信 verdict 黄金监督；O1 的 `verdict + signal set` 推荐已经重新打开，不能直接进入训练 target。
+- 只接入 package id=`minicpm5-1b-ustc-seqcls-v1`，manifest 或内容不一致必须 fail-closed。
+- 新判别式 provider 与当前生成式 provider 分离；默认关闭，不能把包路径塞入 CausalLM adapter loader。
+- `ModelPrediction -> Signal` 仅保留未校准 softmax、标签和 provenance；Signal 在本阶段 `shadow_only`、无 verdict 权。
+- EventPackageIn v1、当前生产检测路径和 Central wire 不变；provider 故障只能影响旁路观测。
+- capture/scenario provenance、独立 holdout、校准、abstain、路由、融合与 cutover 顺延至 MS-03 或后续证据阶段。
+
+## 当前实施状态
+
+- WP0: 契约与脚手架 - completed (new service, Dockerfile, main.py, docker-compose.yml)
+- WP1: provider - completed (SeqClsModelClient, build function)
+- WP2: Edge 旁路 - in progress
+- WP3: deployment - completed
+- WP4: verification - pending
+- WP5: close - pending
 
 ## 下一步
 
-把仓库、MiniCPM5 基座和冻结 USTC snapshot 迁移到 ModelScope；先运行带 quota 的 A10 preflight，再执行 100-step pilot。pilot 未回填吞吐、显存、resume、base/adapter evaluator 前不运行 candidate。
+从 MS-02 WP2 开始落实 Edge 旁路 client、pure mapper、feature gate、timeout 和本地 shadow record；不接入 verdict/fusion。逐包验证，不越过 bounded replay 直接切换生产流量。
+
+MS-02 Validation 将在 scripts/test.ps1 通过后同步 Current Truth 并前移 active pointer。

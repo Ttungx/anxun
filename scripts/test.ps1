@@ -112,7 +112,9 @@ $pytestTargets = @(
     (Join-Path $RootDir "services\edge-agent"),
     (Join-Path $RootDir "services\svm-filter-service"),
     (Join-Path $RootDir "services\console\backend"),
-    (Join-Path $RootDir "services\central-edge-model-service")
+    (Join-Path $RootDir "services\central-edge-model-service"),
+    (Join-Path $RootDir "services\central-edge-seqcls-service")
+
 )
 
 foreach ($target in $pytestTargets) {

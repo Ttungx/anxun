@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 import httpx
 
@@ -130,3 +131,51 @@ class OpenAICompatibleModelClient:
             )
 
         return content
+
+
+@dataclass
+class SeqClsModelClient:
+    base_url: str
+    model_name: str
+    api_key: str | None = None
+    timeout_seconds: float = 30.0
+    http_client: httpx.AsyncClient | None = None
+
+    async def classify(
+        self,
+        *,
+        task_id: str,
+        observation: dict[str, Any],
+    ) -> dict[str, Any]:
+        payload = {
+            "task_id": task_id,
+            "observation": observation,
+        }
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+
+        client = self.http_client or httpx.AsyncClient(timeout=self.timeout_seconds)
+        owns_client = self.http_client is None
+
+        try:
+            response = await client.post(
+                f"{self.base_url.rstrip('/')}/v1/classify",
+                json=payload,
+                headers=headers,
+            )
+            response.raise_for_status()
+            return response.json()
+        except httpx.TimeoutException as exc:
+            raise ModelServiceError(
+                error_code="MODEL_SERVICE_UNAVAILABLE",
+                message="SeqCls service timeout",
+            ) from exc
+        except httpx.ConnectError as exc:
+            raise ModelServiceError(
+                error_code="MODEL_SERVICE_UNAVAILABLE",
+                message="SeqCls service request failed",
+            ) from exc
+        finally:
+            if owns_client:
+                await client.aclose()

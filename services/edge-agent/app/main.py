@@ -38,6 +38,7 @@ from .classification_model_client import (
     ClassificationModelClient,
     ModelServiceError,
     OpenAICompatibleModelClient,
+    SeqClsModelClient,
 )
 from .classification_guardrail_policy import GuardrailPolicy
 from .classification_guardrails import apply_guardrails
@@ -124,6 +125,10 @@ CLASSIFICATION_MAX_TOKENS = int(
     os.environ.get("CLASSIFICATION_MAX_TOKENS", "256")
 )
 CLASSIFICATION_ADAPTER_NAME = os.environ.get("CLASSIFICATION_ADAPTER_NAME", "").strip()
+SEQCLS_BASE_URL = os.environ.get("SEQCLS_BASE_URL", "http://central-edge-seqcls-service:8091").strip()
+SEQCLS_REQUEST_TIMEOUT_SECONDS = float(
+    os.environ.get("SEQCLS_REQUEST_TIMEOUT_SECONDS", "30")
+)
 MAX_TIME_WINDOW = int(os.environ.get("MAX_TIME_WINDOW", "60"))
 MAX_PACKET_COUNT = int(os.environ.get("MAX_PACKET_COUNT", "10"))
 MAX_TOKEN_LENGTH = int(os.environ.get("MAX_TOKEN_LENGTH", "690"))
@@ -400,6 +405,15 @@ def build_classification_model_client() -> ClassificationModelClient:
         model_name=CLASSIFICATION_MODEL_NAME,
         api_key=CLASSIFICATION_API_KEY or None,
         timeout_seconds=CLASSIFICATION_REQUEST_TIMEOUT_SECONDS,
+    )
+
+
+def build_seqcls_model_client() -> SeqClsModelClient:
+    return SeqClsModelClient(
+        base_url=SEQCLS_BASE_URL,
+        model_name="minicpm5-1b-ustc-seqcls-v1",
+        api_key=CLASSIFICATION_API_KEY or None,
+        timeout_seconds=SEQCLS_REQUEST_TIMEOUT_SECONDS,
     )
 
 
