@@ -14,6 +14,9 @@ from .context_schema import ContextFrame
 from .memory_schema import CaseViewBundle
 
 JIT_COMPILER_VERSION: Final = "context-compiler/jit-v1"
+ITEM_TRUST_STORE: Final = "store"
+ITEM_SENSITIVITY_INTERNAL: Final = "internal"
+ITEM_SENSITIVITY_RESTRICTED: Final = "restricted"
 
 
 def compile_jit_context_frame(
@@ -47,4 +50,24 @@ def compile_jit_context_frame(
     frame.budget["expand_axis"] = "timeline"
     frame.budget["requested_timeline_limit"] = requested
     frame.budget["filled_timeline_count"] = len(bundle.recent_timeline or [])
+    _stamp_item_contract(frame)
     return bundle, frame.seal()
+
+
+def _path_is_under(path: str, prefix: str) -> bool:
+    return path == prefix or path.startswith(f"{prefix}.") or path.startswith(f"{prefix}[")
+
+
+def _stamp_item_contract(frame: ContextFrame) -> None:
+    """Attach trust/sensitivity/completeness to each item. Does not add a fact store."""
+    omitted_paths = [record.path for record in frame.omission_records]
+    for item in frame.items:
+        item_id = str(item["item_id"])
+        ref = frame.reference_map[item_id]
+        prefix = ref.path or item_id
+        restricted = any(_path_is_under(path, prefix) for path in omitted_paths)
+        item["trust"] = ITEM_TRUST_STORE
+        item["sensitivity"] = (
+            ITEM_SENSITIVITY_RESTRICTED if restricted else ITEM_SENSITIVITY_INTERNAL
+        )
+        item["completeness"] = ref.completeness

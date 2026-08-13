@@ -13,7 +13,15 @@ if str(SERVICE_DIR) not in sys.path:
     sys.path.insert(0, str(SERVICE_DIR))
 
 from app.context_compiler import compile_context_frame, context_shadow_enabled  # noqa: E402
-from app.context_jit import JIT_COMPILER_VERSION, compile_jit_context_frame  # noqa: E402
+from app.context_jit import (  # noqa: E402
+    ITEM_SENSITIVITY_INTERNAL,
+    ITEM_SENSITIVITY_RESTRICTED,
+    ITEM_TRUST_STORE,
+    JIT_COMPILER_VERSION,
+    _stamp_item_contract,
+    compile_jit_context_frame,
+)
+from app.context_schema import ContextFrame, EvidenceRef, OmissionRecord  # noqa: E402
 from app.storage import ReportStore  # noqa: E402
 
 
@@ -106,6 +114,39 @@ def test_jit_frame_stays_shadow_and_read_only(store: ReportStore) -> None:
     assert frame.budget["requested_timeline_limit"] == 5
     assert frame.budget["filled_timeline_count"] == len(bundle.recent_timeline)
     assert context_shadow_enabled() is False
+
+
+def test_omitted_paths_mark_item_restricted() -> None:
+    frame = ContextFrame(objective="o", intent="i", case_id="c")
+    frame.items = [{"item_id": "current_event", "kind": "event", "data": {}}]
+    frame.reference_map = {
+        "current_event": EvidenceRef(
+            source_type="event",
+            source_id="e",
+            path="current_event",
+            case_id="c",
+            completeness="partial",
+        )
+    }
+    frame.omission_records = [
+        OmissionRecord(path="current_event.payload_hex", reason="denied_raw_or_secret_field")
+    ]
+    _stamp_item_contract(frame)
+    assert frame.items[0]["sensitivity"] == ITEM_SENSITIVITY_RESTRICTED
+    assert frame.items[0]["trust"] == ITEM_TRUST_STORE
+
+
+def test_jit_items_carry_trust_sensitivity_completeness(store: ReportStore) -> None:
+    case_id = _seed_case(store, notes=2)
+    _, frame = compile_jit_context_frame(store, case_id, timeline_limit=20)
+    for item in frame.items:
+        assert item["item_id"] in frame.reference_map
+        assert item["trust"] == ITEM_TRUST_STORE
+        assert item["sensitivity"] in {
+            ITEM_SENSITIVITY_INTERNAL,
+            ITEM_SENSITIVITY_RESTRICTED,
+        }
+        assert item["completeness"]
 
 
 def test_jit_compile_does_not_write_store(store: ReportStore) -> None:
