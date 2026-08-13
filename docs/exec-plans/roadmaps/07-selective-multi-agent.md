@@ -2,11 +2,21 @@
 name: ms07-selective-multi-agent
 description: 只在证明净收益的 Case 场景启用受限短生命周期 sub-agent
 type: milestone
-status: active
+status: validated
 updated_at: 2026-08-13
 ---
 
 # MS-07：选择性多 Agent
+
+## 关闭范围（2026-08-13）
+
+本 Milestone 以 **默认拒绝的 Delegation Gate** 关闭，不是多 Agent 运行时。
+
+已验证：开关默认关；开启后仍 deny，除非显式允许；拒绝原因可审计。
+
+未晋升（[TD-035](../tech-debt.md)）：按场景委派、sub-agent、Artifact、净收益对照。
+
+后续不得把本次关闭写成「多 Agent 已上线」。
 
 ## 可验证结果
 

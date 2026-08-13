@@ -25,6 +25,7 @@ updated_at: 2026-08-13
 | TD-032 | MS-04 完整 Case/Incident 状态机、Session 恢复与 A0–A5 未晋升 | Policy enforce 门已落地，但 Domain 仍不是完整领域真源 | 后续独立切片；未完成前不得宣称 Kernel 已替换 runner |
 | TD-033 | MS-05 Graph、memory tier 与 runner JIT 对照未晋升 | JIT 隔离与 shadow pull 已落地，生产仍预装 CaseViewBundle | 先验证查询语义再选存储；JIT 进 runner 需对照证据 |
 | TD-034 | MS-06 pi-agent-core 与 runner 替换未晋升 | shadow-eval 脚手架已落地，无净收益对照 | 未证明净收益前不得替换 current runner；不引入 pi-agent-core |
+| TD-035 | MS-07 真实 sub-agent 委派未晋升 | Delegation Gate 默认拒绝已落地，无场景净收益证据 | 未证明净收益前保持单 Investigator；不设全局多 Agent 开关 |
 | TD-028 | svm_filter_rate 和 normal_flows_dropped 两端口径不一致 | 同一检测结果在 edge/console 显示不同过滤率 | 统一口径或透传 edge 原始字段，重算仅作缺失兜底 |
 | TD-029 | extract_flows 异常静默转空列表 | 坏 pcap 被伪装成"无有效流" completed 结果并正常上报 central | 区分空文件和读取失败，异常时 fail 任务或返回 partial + error 标志 |
 | TD-030 | central-agent utc_now_iso 与其他服务格式不一致（带微秒 + `+00:00` vs 无微秒 + `Z`） | timeline 排序依赖微秒精度，不能简单去掉微秒统一；内存对象时间戳与 DB 格式不统一 | 统一 _normalize_timestamp 输出格式为无微秒 + `Z`，但需迁移已有数据或兼容混合格式排序 |
