@@ -9,7 +9,7 @@ docs/
 ├── product/                  # 面向谁、解决什么、成功标准
 ├── architecture/             # 服务职责、数据流、边界
 ├── contracts/                # API 与跨服务数据契约
-├── operations/               # Windows 开发、验证、部署
+├── operations/               # 开发、验证、部署、云端训练
 ├── harness/                  # agent 工作方式与文档维护规则
 ├── exec-plans/               # Roadmap、当前工作、验证与技术债
 ├── design-docs/              # 兼容索引，不再是长篇真源
@@ -28,6 +28,7 @@ docs/
 | 改 central | `architecture/central.md` |
 | 改 API | `contracts/api.md` + 相关契约文件 |
 | 改运行环境 | `operations/windows-dev.md` + `operations/verification.md` |
+| 执行 ModelScope A10 训练 | `operations/modelscope-a10-training.md` |
 | 接手复杂工作 | `harness/agent-operating-model.md` + `exec-plans/README.md` |
 | 研究/规划/实施交接 | `harness/delivery-lifecycle.md` |
 | 判断文档权威 | `harness/documentation-system.md` |
