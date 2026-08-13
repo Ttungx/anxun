@@ -38,9 +38,38 @@ class ObservationSignal:
         }
 
 
+def subject_from_flow_key(flow_key: object) -> str:
+    if isinstance(flow_key, (tuple, list)):
+        return ":".join(str(part) for part in flow_key)
+    return str(flow_key)
+
+
+def short_flow_signal(*, subject: str) -> ObservationSignal:
+    return ObservationSignal(
+        producer="flow-sketch-store",
+        disposition="short_flow",
+        subject=subject,
+        score_semantics="none",
+        admission_eligible=False,
+        reason="below_prefilter_packet_floor",
+    )
+
+
+def provider_failed_signal(*, subject: str, reason: str) -> ObservationSignal:
+    return ObservationSignal(
+        producer="svm-filter-service",
+        disposition="provider_failed",
+        subject=subject,
+        score_semantics="none",
+        admission_eligible=False,
+        reason=reason,
+    )
+
+
 @dataclass
 class ObservationLedger:
     signals: list[ObservationSignal] = field(default_factory=list)
+    observed: int = 0
 
     def record(self, signal: ObservationSignal) -> None:
         if signal.disposition not in DISPOSITIONS:
@@ -66,10 +95,17 @@ class ObservationLedger:
 
     def snapshot(self) -> dict[str, Any]:
         tallies = self.counts()
+        observed = int(self.observed)
         return {
-            "signals": [signal.to_dict() for signal in self.signals],
             "counts": tallies,
+            "observed": observed,
+            "conservation": self.conservation_holds(observed=observed),
         }
+
+    def record_short_flows(self, flow_keys: list[object], *, observed: int) -> None:
+        for key in flow_keys:
+            self.record(short_flow_signal(subject=subject_from_flow_key(key)))
+        self.observed = int(observed)
 
 
 def svm_signal(

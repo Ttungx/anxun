@@ -21,4 +21,4 @@ MS-00、MS-F0、MS-01、MS-02 已关闭。MS-02 旁路接入证据见 [Validatio
 
 ## 下一步
 
-落实 MS-03 WP0 Observation ledger（已开始），再进入 Behavior 前移与 RoutePolicy。不把 SEQ_CLS 分数当生产置信度。
+WP0 补完 short_flow / provider_failed / conservation 快照。下一增量才是 Behavior 前移（shadow）。不把 SEQ_CLS 分数当生产置信度。

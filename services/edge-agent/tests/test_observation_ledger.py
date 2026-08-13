@@ -13,7 +13,14 @@ for path in (SERVICE_DIR, APP_DIR):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
-from app.observation_ledger import ObservationLedger, ObservationSignal, svm_signal
+from app.observation_ledger import (
+    ObservationLedger,
+    ObservationSignal,
+    provider_failed_signal,
+    short_flow_signal,
+    subject_from_flow_key,
+    svm_signal,
+)
 
 
 class ObservationLedgerTests(unittest.TestCase):
@@ -36,3 +43,19 @@ class ObservationLedgerTests(unittest.TestCase):
         ledger = ObservationLedger()
         with self.assertRaises(ValueError):
             ledger.record(ObservationSignal("x", "silent_drop", "y", "none"))
+
+    def test_record_short_flows_sets_observed_and_conservation(self):
+        ledger = ObservationLedger()
+        ledger.record(svm_signal(subject="ready", prediction=1, confidence=0.9))
+        ledger.record_short_flows([("10.0.0.1", 1, "8.8.8.8", 53, "UDP")], observed=2)
+        snapshot = ledger.snapshot()
+        self.assertEqual(snapshot["counts"]["short_flow"], 1)
+        self.assertEqual(snapshot["observed"], 2)
+        self.assertTrue(snapshot["conservation"])
+        self.assertFalse(short_flow_signal(subject="x").admission_eligible)
+
+    def test_provider_failed_is_not_admission_eligible(self):
+        signal = provider_failed_signal(subject="flow-x", reason="SVM_SERVICE_UNAVAILABLE")
+        self.assertEqual(signal.disposition, "provider_failed")
+        self.assertFalse(signal.admission_eligible)
+        self.assertEqual(subject_from_flow_key(("a", 1, "b", 2, "TCP")), "a:1:b:2:TCP")

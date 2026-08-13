@@ -64,3 +64,6 @@ class FlowSketchStore:
             "prefilter_ready": ready,
             "short_flows": max(0, observed - ready),
         }
+
+    def iter_short_flow_keys(self):
+        return [key for key, sketch in self._items.items() if not sketch.prefilter_ready]

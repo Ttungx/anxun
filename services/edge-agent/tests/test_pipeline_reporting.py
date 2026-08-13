@@ -87,6 +87,10 @@ class PipelineReportingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(task.result["meta"]["central_reporting"]["status"], "stored")
         self.assertEqual(task.result["meta"]["central_reporting"]["case_id"], "case-task-zero")
         self.assertEqual(task.result["meta"]["central_reporting"]["event_id"], "event-task-zero")
+        ledger_meta = task.result["meta"]["observation_ledger"]
+        self.assertEqual(ledger_meta["observed"], 0)
+        self.assertTrue(ledger_meta["conservation"])
+        self.assertEqual(ledger_meta["counts"]["svm_negative"], 0)
         baseline_without_reporting = {
             "meta": {
                 key: value

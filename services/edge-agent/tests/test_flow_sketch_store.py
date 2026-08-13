@@ -24,3 +24,4 @@ def test_flow_sketch_store_counts_short_flows_observed_not_ready():
     assert counts["observed"] == 2
     assert counts["prefilter_ready"] == 1
     assert counts["short_flows"] == 1
+    assert store.iter_short_flow_keys() == [short_key]

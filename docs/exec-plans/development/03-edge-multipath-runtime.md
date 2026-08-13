@@ -14,11 +14,12 @@ updated_at: 2026-08-13
 
 先落实 Observation 记账与 typed Signal，不改变 EventPackageIn v1、不把 SEQ_CLS 分数当生产置信度、不 cutover。
 
-## WP0（当前）
+## WP0（当前，补完中）
 
 - 每个可评估 Observation 进入 ledger：short_flow / svm_negative / svm_positive / provider_failed。
 - SVM 阴性留下 producer-specific Signal，`admission_eligible=false`，不改生产 Event。
-- 守恒：observed = short + negative + positive + failed + still-open。
+- 守恒：observed = short + negative + positive + failed + still-open。守恒失败只记入 `meta.observation_ledger.conservation`，不让任务失败。
+- 失败任务在 `stage_counters.observation_ledger` 保留快照。
 - `normal_flows_dropped` 语义不变，只增加新计数。
 
 ## 后续 WP（未在本提交完成）

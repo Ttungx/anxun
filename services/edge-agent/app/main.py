@@ -41,7 +41,12 @@ from .classification_model_client import (
     SeqClsModelClient,
 )
 from .seqcls_shadow import maybe_record_seqcls_shadow, seqcls_shadow_enabled
-from .observation_ledger import ObservationLedger, svm_signal
+from .observation_ledger import (
+    ObservationLedger,
+    provider_failed_signal,
+    subject_from_flow_key,
+    svm_signal,
+)
 from .classification_guardrail_policy import GuardrailPolicy
 from .classification_guardrails import apply_guardrails
 from .evidence_cache import EvidenceCache
@@ -463,7 +468,7 @@ async def attach_central_reporting(task: Task) -> dict[str, Any]:
     meta = task.result.setdefault("meta", {})
     ledger = getattr(task, "observation_ledger", None)
     if ledger is not None:
-        meta["observation_ledger"] = ledger.snapshot()["counts"]
+        meta["observation_ledger"] = ledger.snapshot()
     threats = task.result.get("threats") or []
     primary_threat: dict[str, Any] = {}
     if threats and isinstance(threats[0], dict):
@@ -729,6 +734,12 @@ async def run_detection_pipeline(task_id: str):
                             svm_result = await call_svm_service(features)
                         except HTTPException as exc:
                             detail = exc.detail if isinstance(exc.detail, dict) else {}
+                            observation_ledger.record(
+                                provider_failed_signal(
+                                    subject=subject_from_flow_key(flow_key),
+                                    reason=str(detail.get("error_code") or "SVM_SERVICE_UNAVAILABLE"),
+                                )
+                            )
                             record_provider_failure(
                                 task,
                                 provider="svm-filter-service",
@@ -926,6 +937,10 @@ async def run_detection_pipeline(task_id: str):
             observed_flow_count = final_sketch["observed"]
             prefilter_ready_count = final_sketch["prefilter_ready"]
             short_flow_count = final_sketch["short_flows"]
+            observation_ledger.record_short_flows(
+                sketch_store.iter_short_flow_keys(),
+                observed=observed_flow_count,
+            )
             logger.info(
                 f"[Task {task_id}] Streaming filtering complete: {normal_count} normal, "
                 f"{scheduler.queue_depth} windows in queue snapshot "
@@ -1045,10 +1060,17 @@ async def run_detection_pipeline(task_id: str):
                 # 用单包对齐特征（与训练分布一致）。流级统计聚合会引入
                 # train/serve skew，导致 Miuref/Tinba 检出率从 ~100% 跌到 <15%。
                 features = flow_processor.extract_unified_features(flow)
+                flow_key = flow_key_from_dict(flow.five_tuple.to_dict())
                 try:
                     svm_result = await call_svm_service(features)
                 except HTTPException as exc:
                     detail = exc.detail if isinstance(exc.detail, dict) else {}
+                    observation_ledger.record(
+                        provider_failed_signal(
+                            subject=subject_from_flow_key(flow_key),
+                            reason=str(detail.get("error_code") or "SVM_SERVICE_UNAVAILABLE"),
+                        )
+                    )
                     record_provider_failure(
                         task,
                         provider="svm-filter-service",
@@ -1113,6 +1135,8 @@ async def run_detection_pipeline(task_id: str):
                 else:
                     normal_count += 1
                     svm_negative_count += 1
+
+            observation_ledger.observed = total_flows
 
             update_task_progress(
                 task,
@@ -1369,7 +1393,10 @@ async def run_detection_pipeline(task_id: str):
         task.progress = 0
         task.overall_progress = 0
         task.stage_progress = 0
-        task.stage_counters = {}
+        ledger = getattr(task, "observation_ledger", None)
+        task.stage_counters = {
+            "observation_ledger": ledger.snapshot() if ledger is not None else {},
+        }
         detail = exc.detail if isinstance(exc.detail, dict) else {}
         task.error = str(detail.get("message") or exc.detail or "Service unavailable")
         task.message = "检测失败"
@@ -1383,7 +1410,10 @@ async def run_detection_pipeline(task_id: str):
         task.progress = 0
         task.overall_progress = 0
         task.stage_progress = 0
-        task.stage_counters = {}
+        ledger = getattr(task, "observation_ledger", None)
+        task.stage_counters = {
+            "observation_ledger": ledger.snapshot() if ledger is not None else {},
+        }
         task.error = str(e)
         task.message = "检测失败"
         task.last_progress_at = utc_now_iso()
