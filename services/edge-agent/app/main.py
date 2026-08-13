@@ -41,6 +41,9 @@ from .classification_model_client import (
     SeqClsModelClient,
 )
 from .seqcls_shadow import maybe_record_seqcls_shadow, seqcls_shadow_enabled
+from .behavior_shadow import BehaviorShadowAggregator, maybe_record_behavior_shadow
+from .route_policy import default_route_policy, route as route_window
+from .fusion import build_fusion_snapshot
 from .observation_ledger import (
     ObservationLedger,
     provider_failed_signal,
@@ -323,7 +326,13 @@ def can_use_strict_streaming_replay(task: Task, flow_processor: FlowProcessor) -
     )
 
 
+ROUTE_POLICY = default_route_policy()
+
+
 def enqueue_window(scheduler: DeepAnalysisScheduler, window: SuspiciousWindow) -> None:
+    decision = route_window(ROUTE_POLICY, queue_depth=scheduler.queue_depth)
+    if decision.disposition == "expire":
+        return
     scheduler.enqueue(
         ScheduledWindow(
             window_id=window.window_id,
@@ -469,6 +478,11 @@ async def attach_central_reporting(task: Task) -> dict[str, Any]:
     ledger = getattr(task, "observation_ledger", None)
     if ledger is not None:
         meta["observation_ledger"] = ledger.snapshot()
+    meta["fusion"] = build_fusion_snapshot(
+        task,
+        threats=task.result.get("threats") or [],
+        incidents=task.result.get("incidents") or [],
+    )
     threats = task.result.get("threats") or []
     primary_threat: dict[str, Any] = {}
     if threats and isinstance(threats[0], dict):
@@ -608,6 +622,7 @@ async def run_detection_pipeline(task_id: str):
         seqcls_client = build_seqcls_model_client()
         observation_ledger = ObservationLedger()
         task.observation_ledger = observation_ledger
+        behavior_aggregator = BehaviorShadowAggregator()
  
         window_manager = SuspiciousWindowManager(
 
@@ -729,6 +744,7 @@ async def run_detection_pipeline(task_id: str):
                     )
 
                     if ready and flow_key not in evaluated_flows:
+                        behavior_aggregator.ingest(flow, flow_key)
                         features = flow_processor.extract_unified_features(flow)
                         try:
                             svm_result = await call_svm_service(features)
@@ -941,6 +957,11 @@ async def run_detection_pipeline(task_id: str):
                 sketch_store.iter_short_flow_keys(),
                 observed=observed_flow_count,
             )
+            for short_key in sketch_store.iter_short_flow_keys():
+                cached = flow_cache.get(short_key)
+                if cached is not None:
+                    behavior_aggregator.ingest(cached, short_key)
+            maybe_record_behavior_shadow(task, behavior_aggregator)
             logger.info(
                 f"[Task {task_id}] Streaming filtering complete: {normal_count} normal, "
                 f"{scheduler.queue_depth} windows in queue snapshot "
@@ -1059,8 +1080,9 @@ async def run_detection_pipeline(task_id: str):
                 )
                 # 用单包对齐特征（与训练分布一致）。流级统计聚合会引入
                 # train/serve skew，导致 Miuref/Tinba 检出率从 ~100% 跌到 <15%。
-                features = flow_processor.extract_unified_features(flow)
                 flow_key = flow_key_from_dict(flow.five_tuple.to_dict())
+                behavior_aggregator.ingest(flow, flow_key)
+                features = flow_processor.extract_unified_features(flow)
                 try:
                     svm_result = await call_svm_service(features)
                 except HTTPException as exc:
@@ -1137,6 +1159,7 @@ async def run_detection_pipeline(task_id: str):
                     svm_negative_count += 1
 
             observation_ledger.observed = total_flows
+            maybe_record_behavior_shadow(task, behavior_aggregator)
 
             update_task_progress(
                 task,

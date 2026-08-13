@@ -22,9 +22,12 @@ updated_at: 2026-08-13
 - 失败任务在 `stage_counters.observation_ledger` 保留快照。
 - `normal_flows_dropped` 语义不变，只增加新计数。
 
-## 后续 WP（未在本提交完成）
+## 后续 WP
 
-WP1 Behavior 前移；WP2 RoutePolicy；WP3 Fusion + v1 adapter；WP4 降级；WP5 shadow/canary。
+- WP1 Behavior 前移：已落地为 SVM 前 shadow aggregator，不写 incidents。
+- WP2 RoutePolicy：已落地 `hard-cascade` 默认策略；`max_queue=None` 时行为与现网一致。
+- WP3 Fusion：仅 `meta.fusion` 快照，`admission_eligible=false`，EventPackageIn 不变。
+- WP4 降级 / WP5 canary-cutover：未做；需要预注册预算与同输入 Scenario。
 
 ## 不变量
 
