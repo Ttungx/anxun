@@ -23,6 +23,7 @@ updated_at: 2026-08-13
 | TD-025 | 同步 httpx/scapy 在 async 端点中阻塞事件循环 | central 不可达时 console 冻结 30-120s；edge 大 pcap 期间 /health 冻结 | console 改用 httpx.AsyncClient；edge scapy 读取用 asyncio.to_thread |
 | TD-026 | cross-edge 合案不感知评审/裁决状态 | 未裁决案件被"看起来已评审"；已终态案件状态被覆盖为 merged | 合并前检查 has_been_reviewed/status；迁移时剥离 case_reviewed 条目 |
 | TD-032 | MS-04 完整 Case/Incident 状态机、Session 恢复与 A0–A5 未晋升 | Policy enforce 门已落地，但 Domain 仍不是完整领域真源 | 后续独立切片；未完成前不得宣称 Kernel 已替换 runner |
+| TD-033 | MS-05 Graph、memory tier 与 runner JIT 对照未晋升 | JIT 隔离与 shadow pull 已落地，生产仍预装 CaseViewBundle | 先验证查询语义再选存储；JIT 进 runner 需对照证据 |
 | TD-028 | svm_filter_rate 和 normal_flows_dropped 两端口径不一致 | 同一检测结果在 edge/console 显示不同过滤率 | 统一口径或透传 edge 原始字段，重算仅作缺失兜底 |
 | TD-029 | extract_flows 异常静默转空列表 | 坏 pcap 被伪装成"无有效流" completed 结果并正常上报 central | 区分空文件和读取失败，异常时 fail 任务或返回 partial + error 标志 |
 | TD-030 | central-agent utc_now_iso 与其他服务格式不一致（带微秒 + `+00:00` vs 无微秒 + `Z`） | timeline 排序依赖微秒精度，不能简单去掉微秒统一；内存对象时间戳与 DB 格式不统一 | 统一 _normalize_timestamp 输出格式为无微秒 + `Z`，但需迁移已有数据或兼容混合格式排序 |

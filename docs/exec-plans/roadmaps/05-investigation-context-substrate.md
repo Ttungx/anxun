@@ -2,11 +2,21 @@
 name: ms05-investigation-context-substrate
 description: 建立分层记忆、双平面图和 JIT Context 调查基座
 type: milestone
-status: active
+status: validated
 updated_at: 2026-08-13
 ---
 
 # MS-05：Investigation Memory / Graph / Context
+
+## 关闭范围（2026-08-13）
+
+本 Milestone 以 **JIT Context 隔离** 关闭，不是双图或 memory tier。
+
+已验证：可重建的 timeline 展开、默认关闭的 shadow pull、item 级 trust/sensitivity/completeness。
+
+未晋升（[TD-033](../tech-debt.md)）：Factual/Hypothesis Graph、M0–M4、current runner JIT 对照。
+
+后续不得把本次关闭写成「调查图已上线」。
 
 ## 可验证结果
 
