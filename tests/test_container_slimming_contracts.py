@@ -69,7 +69,10 @@ def test_compose_uses_narrow_build_contexts_for_service_images():
     lines = _stripped_nonempty_lines(COMPOSE)
 
     assert "context: ./services/central-edge-model-service" in lines
-    assert "context: ./services/edge-agent" in lines
+    for service_name in ("edge-agent", "edge-agent-edge2", "edge-agent-edge3"):
+        service_lines = _compose_service_lines(service_name)
+        assert "context: ." in service_lines
+        assert "dockerfile: services/edge-agent/Dockerfile" in service_lines
     assert "context: ./services/central-agent" in lines
     assert "context: ./services/svm-filter-service" in lines
     assert "context: ./llm-service" not in lines
@@ -78,8 +81,10 @@ def test_compose_uses_narrow_build_contexts_for_service_images():
 def test_service_dockerfiles_use_local_copy_paths():
     assert "COPY requirements.txt" in CENTRAL_EDGE_DOCKERFILE.read_text(encoding="utf-8")
     assert "COPY app/ ./app/" in CENTRAL_EDGE_DOCKERFILE.read_text(encoding="utf-8")
-    assert "COPY requirements.txt" in EDGE_DOCKERFILE.read_text(encoding="utf-8")
-    assert "COPY app/ ./app/" in EDGE_DOCKERFILE.read_text(encoding="utf-8")
+    edge_text = EDGE_DOCKERFILE.read_text(encoding="utf-8")
+    assert "COPY services/edge-agent/requirements.txt" in edge_text
+    assert "COPY tanwei_traffic/ ./tanwei_traffic/" in edge_text
+    assert "COPY services/edge-agent/app/ ./app/" in edge_text
     assert "COPY requirements.txt" in CENTRAL_DOCKERFILE.read_text(encoding="utf-8")
     assert "COPY app/ ./app/" in CENTRAL_DOCKERFILE.read_text(encoding="utf-8")
     assert "COPY requirements.txt" in SVM_DOCKERFILE.read_text(encoding="utf-8")
@@ -113,6 +118,21 @@ def test_edge_agent_dockerfile_omits_unused_packet_cli_tools():
 
     assert "tshark" not in text
     assert "tcpdump" not in text
+
+
+def test_shared_traffic_package_is_lightweight_and_included_without_training_assets():
+    edge_text = EDGE_DOCKERFILE.read_text(encoding="utf-8")
+    dockerignore_lines = _stripped_nonempty_lines(DOCKERIGNORE)
+    source = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in (ROOT / "tanwei_traffic").glob("*.py")
+    )
+
+    assert "COPY tanwei_traffic/ ./tanwei_traffic/" in edge_text
+    assert "training" in dockerignore_lines
+    assert "COPY training" not in edge_text
+    for forbidden in ("import torch", "import transformers", "import pandas", "import scapy"):
+        assert forbidden not in source
 
 
 def test_svm_filter_service_requirements_cover_runtime_logger_dependency():

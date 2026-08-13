@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 ALLOWED_LABELS: frozenset[str] = frozenset(
     {"Malware", "Exploit", "C2", "Scan", "DDoS", "Suspicious", "Normal"}
 )
+DEFAULT_CLASSIFICATION_PROMPT_TOKEN_BUDGET = 690
 LABEL_ALIASES: dict[str, str] = {
     "malware": "Malware",
     "mailware": "Malware",
@@ -92,6 +93,29 @@ class ClassificationParseResult:
     def final_reason(self) -> str:
         """The rationale string, suitable for display or incident creation."""
         return self.rationale
+
+
+def estimate_classification_prompt_tokens(text: str) -> int:
+    """Keep the lightweight runtime estimate available to training without heavy deps."""
+    hex_chars = sum(1 for character in text if character in "0123456789abcdefABCDEF")
+    return (hex_chars // 2) + ((len(text) - hex_chars) // 4)
+
+
+def truncate_classification_prompt(text: str, max_token_length: int) -> tuple[str, bool]:
+    """Apply the exact runtime prompt budget while preserving schema and evidence first."""
+    estimated = estimate_classification_prompt_tokens(text)
+    if estimated <= max_token_length:
+        return text, False
+    examples_marker = "\nExamples:\n"
+    marker_index = text.find(examples_marker)
+    if marker_index != -1:
+        head = text[:marker_index]
+        if estimate_classification_prompt_tokens(head) <= max_token_length:
+            return head, True
+        target_length = int(len(head) * (max_token_length / estimated) * 0.95)
+        return head[:target_length], True
+    target_length = int(len(text) * (max_token_length / estimated) * 0.95)
+    return text[:target_length], True
 
 
 def build_classification_prompt(*, flow_text: str, five_tuple: dict) -> str:

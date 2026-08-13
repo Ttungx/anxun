@@ -16,12 +16,13 @@ RUN rm -f /etc/apt/sources.list.d/debian.sources \
     && for i in 1 2 3 4 5; do apt-get install -y --no-install-recommends --fix-missing curl && break || (apt-get clean && sleep 5); done \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
+COPY services/edge-agent/requirements.txt .
 
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install -r requirements.txt
 
-COPY app/ ./app/
+COPY tanwei_traffic/ ./tanwei_traffic/
+COPY services/edge-agent/app/ ./app/
 
 RUN mkdir -p /app/uploads
 

@@ -227,8 +227,12 @@ def record_packet_for_flow(
         max_packet_count = int(limits["max_packet_count"])
         max_time_window = int(limits["max_time_window"])
     if flow.packet_count >= max_packet_count:
+        flow.truncated = True
+        flow.truncation_reason = "max_packet_count"
         return False
     if flow.packet_count > 0 and (packet_info.timestamp - flow.start_time) > max_time_window:
+        flow.truncated = True
+        flow.truncation_reason = "max_time_window"
         return False
     flow.add_packet(packet_info)
     return True
@@ -247,6 +251,7 @@ def count_packets_in_pcap(pcap_path: str) -> int:
 def iter_packet_events_from_reader(flow_processor: FlowProcessor, pcap_path: str):
     from scapy.all import PcapReader
 
+    originators: dict[tuple[str, int, str, int, str], tuple[str, int]] = {}
     with PcapReader(pcap_path) as pcap_reader:
         for packet in pcap_reader:
             five_tuple = flow_processor._get_five_tuple(packet)
@@ -256,14 +261,19 @@ def iter_packet_events_from_reader(flow_processor: FlowProcessor, pcap_path: str
             if packet_info is None:
                 continue
             normalized = flow_processor._normalize_five_tuple(five_tuple)
+            flow_key = (
+                normalized.src_ip,
+                normalized.src_port,
+                normalized.dst_ip,
+                normalized.dst_port,
+                normalized.protocol,
+            )
+            originator = originators.setdefault(flow_key, (five_tuple.src_ip, five_tuple.src_port))
+            packet_info.direction = (
+                "o2r" if (five_tuple.src_ip, five_tuple.src_port) == originator else "r2o"
+            )
             yield {
-                "flow_key": (
-                    normalized.src_ip,
-                    normalized.src_port,
-                    normalized.dst_ip,
-                    normalized.dst_port,
-                    normalized.protocol,
-                ),
+                "flow_key": flow_key,
                 "packet_info": packet_info,
             }
 

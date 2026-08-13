@@ -8,8 +8,11 @@ from typing import Optional, Tuple
 from loguru import logger
 
 from .classification_contract import (
+    DEFAULT_CLASSIFICATION_PROMPT_TOKEN_BUDGET,
     build_classification_prompt as _build_contract_prompt,
+    estimate_classification_prompt_tokens as _estimate_contract_tokens,
     parse_classification_response as _parse_contract_response,
+    truncate_classification_prompt as _truncate_contract_prompt,
     ClassificationParseResult,
 )
 from .logging_config import setup_logger
@@ -28,7 +31,7 @@ class TrafficTokenizer:
     """
 
     # Token 长度约束
-    MAX_TOKEN_LENGTH = 690
+    MAX_TOKEN_LENGTH = DEFAULT_CLASSIFICATION_PROMPT_TOKEN_BUDGET
 
     # 检测任务指令模板
     DETECTION_INSTRUCTION = (
@@ -53,14 +56,7 @@ class TrafficTokenizer:
         估算 Token 数量
         使用简单的启发式方法：平均每 4 个字符约等于 1 个 token
         """
-        # 对于十六进制数据，比例会有所不同
-        # 英文文本约 4 字符/token
-        # 十六进制数据约 2 字符/token（因为词汇表通常没有这些组合）
-        hex_chars = sum(1 for c in text if c in '0123456789abcdefABCDEF')
-        other_chars = len(text) - hex_chars
-
-        estimated_tokens = (hex_chars // 2) + (other_chars // 4)
-        return estimated_tokens
+        return _estimate_contract_tokens(text)
 
     def _truncate_to_token_limit(self, text: str) -> Tuple[str, bool]:
         """
@@ -74,30 +70,7 @@ class TrafficTokenizer:
         Returns:
             (截断后的文本, 是否被截断)
         """
-        estimated = self._estimate_token_count(text)
-
-        if estimated <= self.max_token_length:
-            return text, False
-
-        # 找到 "Examples:" 标记，它是可被牺牲的尾部部分。
-        examples_marker = "\nExamples:\n"
-        marker_idx = text.find(examples_marker)
-
-        if marker_idx != -1:
-            # 保留指令前缀 + 流量证据，舍弃 few-shot 示例。
-            head = text[:marker_idx]
-            if self._estimate_token_count(head) <= self.max_token_length:
-                return head, True
-            # 前缀本身仍超限：退回到按比例截断前缀，再补回空 schema 提示。
-            ratio = self.max_token_length / estimated
-            target_length = int(len(head) * ratio * 0.95)
-            return head[:target_length], True
-
-        # 无 Examples 标记（非标准 prompt）：按整体比例从尾部截断。
-        ratio = self.max_token_length / estimated
-        target_length = int(len(text) * ratio * 0.95)  # 留 5% 余量
-        truncated = text[:target_length]
-        return truncated, True
+        return _truncate_contract_prompt(text, self.max_token_length)
 
     def build_detection_prompt(self, flow_text: str, five_tuple: dict) -> str:
         """

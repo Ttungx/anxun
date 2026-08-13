@@ -11,10 +11,19 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import binascii
+import hashlib
 
 import numpy as np
 from scapy.all import IP, TCP, UDP
 from loguru import logger
+
+from tanwei_traffic import (
+    FlowHeaderV2,
+    FlowObservationV2,
+    PacketObservationV2,
+    build_bidirectional_flow_identity,
+    validate_observation,
+)
 
 from .logging_config import setup_logger
 
@@ -62,6 +71,13 @@ class PacketInfo:
     tcp_flags: int = 0
     payload: bytes = b""
     raw_data: bytes = b""
+    direction: str = "unknown"
+    ip_length: int | None = None
+    transport_payload_length: int | None = None
+    tcp_window: int | None = None
+    transport_header_length: int | None = None
+    udp_length: int | None = None
+    missing_fields: tuple[str, ...] = ()
 
     # TCP 标志位解析
     @property
@@ -92,6 +108,9 @@ class Flow:
     packets: List[PacketInfo] = field(default_factory=list)
     start_time: float = 0.0
     end_time: float = 0.0
+    originator_endpoint: tuple[str, int] | None = None
+    truncated: bool = False
+    truncation_reason: str | None = None
 
     def add_packet(self, packet: PacketInfo):
         """添加数据包到流"""
@@ -172,22 +191,49 @@ class FlowProcessor:
             size = len(packet)
             tcp_flags = 0
             payload = b""
+            ip_length = int(packet[IP].len) if packet.haslayer(IP) and packet[IP].len is not None else None
+            transport_payload_length = None
+            tcp_window = None
+            transport_header_length = None
+            udp_length = None
 
             if packet.haslayer(TCP):
                 tcp_flags = int(packet[TCP].flags)
-                if packet.haslayer(TCP):
-                    payload = bytes(packet[TCP].payload)
+                payload = bytes(packet[TCP].payload)
+                transport_payload_length = len(payload)
+                tcp_window = int(packet[TCP].window)
+                if packet[TCP].dataofs is not None:
+                    transport_header_length = int(packet[TCP].dataofs) * 4
             elif packet.haslayer(UDP):
                 payload = bytes(packet[UDP].payload)
+                transport_payload_length = len(payload)
+                udp_length = int(packet[UDP].len) if packet[UDP].len is not None else None
 
             raw_data = bytes(packet)
+            missing_fields = tuple(
+                name
+                for name, value in (
+                    ("ip_length", ip_length),
+                    ("transport_payload_length", transport_payload_length),
+                    ("tcp_window", tcp_window if packet.haslayer(TCP) else 0),
+                    ("transport_header_length", transport_header_length if packet.haslayer(TCP) else 0),
+                    ("udp_length", udp_length if packet.haslayer(UDP) else 0),
+                )
+                if value is None
+            )
 
             return PacketInfo(
                 timestamp=timestamp,
                 size=size,
                 tcp_flags=tcp_flags,
                 payload=payload,
-                raw_data=raw_data
+                raw_data=raw_data,
+                ip_length=ip_length,
+                transport_payload_length=transport_payload_length,
+                tcp_window=tcp_window,
+                transport_header_length=transport_header_length,
+                udp_length=udp_length,
+                missing_fields=missing_fields,
             )
         except Exception as e:
             logger.warning(f"Failed to extract packet info: {e}")
@@ -244,14 +290,26 @@ class FlowProcessor:
                     normalized_tuple = self._normalize_five_tuple(five_tuple)
 
                     if normalized_tuple not in flows_dict:
-                        flows_dict[normalized_tuple] = Flow(five_tuple=normalized_tuple)
+                        flows_dict[normalized_tuple] = Flow(
+                            five_tuple=normalized_tuple,
+                            originator_endpoint=(five_tuple.src_ip, five_tuple.src_port),
+                        )
 
                     flow = flows_dict[normalized_tuple]
+                    packet_info.direction = (
+                        "o2r"
+                        if (five_tuple.src_ip, five_tuple.src_port) == flow.originator_endpoint
+                        else "r2o"
+                    )
                     
                     # 物理截断防线：包数达标或时间超窗口直接跳过记录
                     if flow.packet_count >= self.max_packet_count:
+                        flow.truncated = True
+                        flow.truncation_reason = "max_packet_count"
                         continue
                     if flow.packet_count > 0 and (packet_info.timestamp - flow.start_time) > self.max_time_window:
+                        flow.truncated = True
+                        flow.truncation_reason = "max_time_window"
                         continue
                         
                     flow.add_packet(packet_info)
@@ -296,10 +354,87 @@ class FlowProcessor:
             five_tuple=flow.five_tuple,
             packets=truncated_packets,
             start_time=truncated_packets[0].timestamp if truncated_packets else 0.0,
-            end_time=truncated_packets[-1].timestamp if truncated_packets else 0.0
+            end_time=truncated_packets[-1].timestamp if truncated_packets else 0.0,
+            originator_endpoint=flow.originator_endpoint,
+            truncated=flow.truncated or len(truncated_packets) < len(flow.packets),
+            truncation_reason=(
+                flow.truncation_reason
+                or ("max_packet_count_or_time_window" if len(truncated_packets) < len(flow.packets) else None)
+            ),
         )
 
         return truncated_flow
+
+    @staticmethod
+    def _tcp_flags_text(value: int) -> str:
+        names = ((0x02, "S"), (0x10, "A"), (0x08, "P"), (0x01, "F"), (0x04, "R"), (0x20, "U"))
+        return "".join(name for mask, name in names if value & mask) or "-"
+
+    def to_canonical_observation(
+        self,
+        flow: Flow,
+        *,
+        task_id: str,
+        source_dataset: str,
+        source_label: str,
+        label_provenance: str,
+        capture_identity_kind: str = "unavailable",
+        capture_identity: str | None = None,
+    ) -> FlowObservationV2:
+        """Materialize the shared observation without changing the legacy classifier path."""
+
+        flow_identity = build_bidirectional_flow_identity(
+            source_dataset=source_dataset,
+            capture_identity=capture_identity,
+            l4_protocol=flow.five_tuple.protocol,
+            endpoint_a_address=flow.five_tuple.src_ip,
+            endpoint_a_port=flow.five_tuple.src_port,
+            endpoint_b_address=flow.five_tuple.dst_ip,
+            endpoint_b_port=flow.five_tuple.dst_port,
+        )
+        sample_id = hashlib.sha256(f"{task_id}:{flow_identity}".encode("utf-8")).hexdigest()
+        packets = []
+        previous_timestamp = None
+        for index, packet in enumerate(flow.packets):
+            delta_us = 0 if previous_timestamp is None else max(0, round((packet.timestamp - previous_timestamp) * 1_000_000))
+            previous_timestamp = packet.timestamp
+            packets.append(
+                PacketObservationV2(
+                    index=index,
+                    direction=packet.direction if packet.direction in {"o2r", "r2o"} else "unknown",
+                    frame_length=packet.size,
+                    ip_length=packet.ip_length,
+                    transport_payload_length=packet.transport_payload_length,
+                    delta_us=delta_us,
+                    tcp_flags=self._tcp_flags_text(packet.tcp_flags) if flow.five_tuple.protocol.upper() == "TCP" else None,
+                    tcp_window=packet.tcp_window,
+                    transport_header_length=packet.transport_header_length,
+                    udp_length=packet.udp_length,
+                    missing_fields=packet.missing_fields,
+                )
+            )
+        observation = FlowObservationV2(
+            sample_id=sample_id,
+            task_id=task_id,
+            source_dataset=source_dataset,
+            source_label=source_label,
+            label_provenance=label_provenance,
+            capture_identity_kind=capture_identity_kind,
+            capture_identity=capture_identity,
+            flow_identity=flow_identity,
+            flow_header=FlowHeaderV2(
+                l4_protocol=flow.five_tuple.protocol,
+                originator_role="first_observed" if flow.originator_endpoint else "unknown",
+                packet_count=len(packets),
+                total_bytes=flow.total_bytes,
+                duration_us=round(flow.duration * 1_000_000) if packets else None,
+                truncated=flow.truncated,
+                truncation_reason=flow.truncation_reason,
+            ),
+            packets=tuple(packets),
+        )
+        validate_observation(observation)
+        return observation
 
     def extract_statistical_features(self, flow: Flow) -> dict:
         """提取 32 维统计特征用于 SVM 分类。"""
