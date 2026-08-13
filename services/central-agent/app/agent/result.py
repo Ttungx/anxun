@@ -33,6 +33,8 @@ class AgentResult:
     # HTTP contract. Defaults to None when no LLM call completed.
     model: str | None = None
     provider_response_id: str | None = None
+    # Shadow-only Case Eval attachment. Never mapped into HTTP contracts.
+    shadow_eval: dict[str, Any] | None = None
 
 
 def to_review_response(result: AgentResult, *, case_id: str, context: dict[str, Any]) -> dict[str, Any]:

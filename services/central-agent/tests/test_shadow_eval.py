@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+import asyncio
+import os
+import sys
+from collections.abc import Iterator
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+SERVICE_DIR = Path(__file__).resolve().parents[1]
+if str(SERVICE_DIR) not in sys.path:
+    sys.path.insert(0, str(SERVICE_DIR))
+
+from app.agent.runner import CentralAgentRunner  # noqa: E402
+from app.agent.shadow_eval import shadow_agentic_enabled, shadow_eval_run  # noqa: E402
+from app.llm_client import ChatResult  # noqa: E402
+from app.storage import ReportStore  # noqa: E402
+
+
+def _iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+
+
+def _event_payload(event_id: str = "event-shadow") -> dict:
+    return {
+        "event_id": event_id,
+        "edge_id": "edge-a",
+        "flow_id": f"flow-{event_id}",
+        "session_id": f"session-{event_id}",
+        "reported_at": _iso(),
+        "event": {
+            "identity": {"host_id": "host-s", "event_id": event_id},
+            "flow_summary": {"protocol": "TCP", "dst_port": 443, "dst_ip": "1.2.3.4"},
+            "edge_assessment": {"edge_label": "C2 Beacon", "edge_confidence": 0.8},
+            "lightweight_evidence": {"iocs": []},
+            "retrieval_handle": {"evidence_id": f"evidence-{event_id}"},
+        },
+    }
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[ReportStore]:
+    previous = os.environ.get("CENTRAL_AGENT_DB_PATH")
+    previous_shadow = os.environ.get("CENTRAL_AGENTIC_SHADOW_ENABLED")
+    os.environ["CENTRAL_AGENT_DB_PATH"] = str(tmp_path / "central.db")
+    os.environ.pop("CENTRAL_AGENTIC_SHADOW_ENABLED", None)
+    report_store = ReportStore(str(tmp_path / "central.db"))
+    report_store.initialize()
+    yield report_store
+    os.environ.pop("CENTRAL_AGENTIC_SHADOW_ENABLED", None)
+    if previous is None:
+        os.environ.pop("CENTRAL_AGENT_DB_PATH", None)
+    else:
+        os.environ["CENTRAL_AGENT_DB_PATH"] = previous
+    if previous_shadow is None:
+        os.environ.pop("CENTRAL_AGENTIC_SHADOW_ENABLED", None)
+    else:
+        os.environ["CENTRAL_AGENTIC_SHADOW_ENABLED"] = previous_shadow
+
+
+def test_shadow_agentic_default_off() -> None:
+    os.environ.pop("CENTRAL_AGENTIC_SHADOW_ENABLED", None)
+    assert shadow_agentic_enabled() is False
+
+
+def test_shadow_eval_run_none_when_disabled(store: ReportStore) -> None:
+    stored = store.insert_event(_event_payload())
+    assert (
+        shadow_eval_run(
+            store,
+            stored["case_id"],
+            intent="adjudicate",
+            trace=[],
+            terminal_category="completed",
+            allowed_tools=["get_correlation"],
+        )
+        is None
+    )
+
+
+def test_shadow_eval_run_none_without_case_id(store: ReportStore) -> None:
+    os.environ["CENTRAL_AGENTIC_SHADOW_ENABLED"] = "true"
+    assert (
+        shadow_eval_run(
+            store,
+            None,
+            intent="adjudicate",
+            trace=[],
+            terminal_category="completed",
+            allowed_tools=["get_correlation"],
+        )
+        is None
+    )
+
+
+def test_shadow_eval_run_returns_frame_and_mechanics(store: ReportStore) -> None:
+    os.environ["CENTRAL_AGENTIC_SHADOW_ENABLED"] = "true"
+    stored = store.insert_event(_event_payload())
+    before = store.list_case_timeline(stored["case_id"], limit=50)
+    report = shadow_eval_run(
+        store,
+        stored["case_id"],
+        intent="adjudicate",
+        trace=[{"step": 1, "thought": "done"}],
+        terminal_category="completed",
+        allowed_tools=["get_correlation", "resolve_case"],
+    )
+    after = store.list_case_timeline(stored["case_id"], limit=50)
+    assert report is not None
+    assert report["shadow"] is True
+    assert report["frame_hash"]
+    assert report["frame_compiler_version"] == "context-compiler/jit-v1"
+    assert report["mechanics"]["fixture_id"] == "wp0-shadow-inline"
+    assert [entry.get("created_at") for entry in after] == [
+        entry.get("created_at") for entry in before
+    ]
+
+
+def test_runner_attaches_shadow_eval_when_enabled(store: ReportStore) -> None:
+    os.environ["CENTRAL_AGENTIC_SHADOW_ENABLED"] = "true"
+    stored = store.insert_event(_event_payload())
+    llm = MagicMock()
+    llm.chat = AsyncMock(
+        return_value=ChatResult(
+            content="done",
+            tool_calls=None,
+            model="m",
+            provider_response_id="r",
+            raw_message={},
+        )
+    )
+    registry = MagicMock()
+    registry.schemas_for = MagicMock(return_value=[])
+    runner = CentralAgentRunner(
+        llm_client=llm,
+        tool_registry=registry,
+        intent_router=None,
+        store=store,
+    )
+    result = asyncio.run(runner.run("advise", {"message": "hi"}, case_id=stored["case_id"]))
+    assert result.reason == "done"
+    assert result.shadow_eval is not None
+    assert result.shadow_eval["shadow"] is True
+    assert result.shadow_eval["frame_hash"]
+
+
+def test_runner_shadow_eval_stays_none_when_disabled(store: ReportStore) -> None:
+    stored = store.insert_event(_event_payload())
+    llm = MagicMock()
+    llm.chat = AsyncMock(
+        return_value=ChatResult(
+            content="done",
+            tool_calls=None,
+            model="m",
+            provider_response_id="r",
+            raw_message={},
+        )
+    )
+    registry = MagicMock()
+    registry.schemas_for = MagicMock(return_value=[])
+    runner = CentralAgentRunner(
+        llm_client=llm,
+        tool_registry=registry,
+        intent_router=None,
+        store=store,
+    )
+    result = asyncio.run(runner.run("advise", {"message": "hi"}, case_id=stored["case_id"]))
+    assert result.shadow_eval is None

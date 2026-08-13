@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import Any
@@ -7,6 +8,7 @@ from typing import Any
 from ..llm_client import ChatResult  # noqa: F401  (re-exported for callers/tests)
 from .intent_router import IntentConfig, IntentRouter
 from .result import AgentResult
+from .shadow_eval import shadow_agentic_enabled, shadow_eval_run
 from .tool_registry import ToolRegistry
 
 logger = logging.getLogger("central-agent.runner")
@@ -91,7 +93,13 @@ class CentralAgentRunner:
                             "write_tools_executed": _count_write_tools(trace),
                         },
                     )
-                    return result
+                    return await self._attach_shadow_eval(
+                        result,
+                        case_id=case_id,
+                        trace=trace,
+                        terminal_category="completed",
+                        allowed_tools=config.allowed_tools,
+                    )
 
                 messages.append(
                     resp.raw_message
@@ -142,7 +150,13 @@ class CentralAgentRunner:
                     "write_tools_executed": _count_write_tools(trace),
                 },
             )
-            return result
+            return await self._attach_shadow_eval(
+                result,
+                case_id=case_id,
+                trace=trace,
+                terminal_category="degraded",
+                allowed_tools=config.allowed_tools,
+            )
         except Exception:
             self._checkpoint_session(
                 session,
@@ -158,6 +172,28 @@ class CentralAgentRunner:
                 },
             )
             raise
+
+    async def _attach_shadow_eval(
+        self,
+        result: AgentResult,
+        *,
+        case_id: str | None,
+        trace: list[dict[str, Any]],
+        terminal_category: str,
+        allowed_tools: set[str] | list[str] | frozenset[str],
+    ) -> AgentResult:
+        if not shadow_agentic_enabled() or not case_id:
+            return result
+        result.shadow_eval = await asyncio.to_thread(
+            shadow_eval_run,
+            self.store,
+            case_id,
+            intent=result.intent,
+            trace=trace,
+            terminal_category=terminal_category,
+            allowed_tools=allowed_tools,
+        )
+        return result
 
     def _open_session(
         self,
