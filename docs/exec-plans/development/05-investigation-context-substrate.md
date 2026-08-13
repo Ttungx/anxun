@@ -2,7 +2,7 @@
 name: ms05-investigation-context-substrate-development
 description: MS-05 JIT Context 隔离实现授权
 type: development-spec
-status: approved
+status: implemented
 updated_at: 2026-08-13
 ---
 
