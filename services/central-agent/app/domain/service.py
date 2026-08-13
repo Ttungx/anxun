@@ -37,6 +37,7 @@ class DomainCommandService:
         *,
         policy: ResolutionPolicy | None = None,
         policy_dry_run: bool | None = None,
+        policy_enforce: bool | None = None,
         audit_enabled: bool | None = None,
     ) -> None:
         self.store = store
@@ -45,6 +46,11 @@ class DomainCommandService:
             policy_dry_run
             if policy_dry_run is not None
             else domain_feature_enabled("POLICY_DRY_RUN", "true")
+        )
+        self.policy_enforce = (
+            policy_enforce
+            if policy_enforce is not None
+            else domain_feature_enabled("POLICY_ENFORCE", "false")
         )
         self.audit_enabled = (
             audit_enabled
@@ -92,7 +98,7 @@ class DomainCommandService:
             "status": payload.get("status", "resolved"),
         }
         policy_decision = None
-        if self.policy_dry_run:
+        if self.policy_dry_run or self.policy_enforce:
             decision = self.policy.evaluate(
                 case_snapshot=case,
                 proposed=proposed,
@@ -101,7 +107,20 @@ class DomainCommandService:
                 capability="resolve",
             )
             policy_decision = decision.to_dict()
-            self._record_policy_dry_run(command, policy_decision)
+            if self.policy_dry_run:
+                self._record_policy_dry_run(command, policy_decision)
+            if self.policy_enforce and not decision.allow:
+                return DomainResult(
+                    ok=False,
+                    command_id=command.command_id,
+                    command_type=command.command_type,
+                    case_id=command.case_id,
+                    status=(case or {}).get("status") if isinstance(case, dict) else None,
+                    case_snapshot=case if isinstance(case, dict) else None,
+                    policy_decision=policy_decision,
+                    error="; ".join(decision.reasons) or "policy denied resolve",
+                    error_code="DOMAIN_POLICY_DENIED",
+                )
 
         # FND-02: dry-run never blocks legacy-compatible production writes.
         # Only pass status when non-default so legacy stubs/callers that omit
@@ -135,7 +154,7 @@ class DomainCommandService:
         payload = command.payload
         case = self.store.get_case(command.case_id)
         policy_decision = None
-        if self.policy_dry_run:
+        if self.policy_dry_run or self.policy_enforce:
             decision = self.policy.evaluate(
                 case_snapshot=case,
                 proposed={
@@ -148,7 +167,20 @@ class DomainCommandService:
                 capability="request_human_review",
             )
             policy_decision = decision.to_dict()
-            self._record_policy_dry_run(command, policy_decision)
+            if self.policy_dry_run:
+                self._record_policy_dry_run(command, policy_decision)
+            if self.policy_enforce and not decision.allow:
+                return DomainResult(
+                    ok=False,
+                    command_id=command.command_id,
+                    command_type=command.command_type,
+                    case_id=command.case_id,
+                    status=(case or {}).get("status") if isinstance(case, dict) else None,
+                    case_snapshot=case if isinstance(case, dict) else None,
+                    policy_decision=policy_decision,
+                    error="; ".join(decision.reasons) or "policy denied review request",
+                    error_code="DOMAIN_POLICY_DENIED",
+                )
 
         updated = self.store.mark_case_for_human_review(
             command.case_id,
@@ -187,7 +219,7 @@ class DomainCommandService:
             "status": payload.get("status", "resolved"),
         }
         policy_decision = None
-        if self.policy_dry_run:
+        if self.policy_dry_run or self.policy_enforce:
             decision = self.policy.evaluate(
                 case_snapshot=case,
                 proposed=proposed,
@@ -196,7 +228,20 @@ class DomainCommandService:
                 capability="human_review",
             )
             policy_decision = decision.to_dict()
-            self._record_policy_dry_run(command, policy_decision)
+            if self.policy_dry_run:
+                self._record_policy_dry_run(command, policy_decision)
+            if self.policy_enforce and not decision.allow:
+                return DomainResult(
+                    ok=False,
+                    command_id=command.command_id,
+                    command_type=command.command_type,
+                    case_id=command.case_id,
+                    status=(case or {}).get("status") if isinstance(case, dict) else None,
+                    case_snapshot=case if isinstance(case, dict) else None,
+                    policy_decision=policy_decision,
+                    error="; ".join(decision.reasons) or "policy denied human review",
+                    error_code="DOMAIN_POLICY_DENIED",
+                )
 
         correction_payload = payload.get("correction_payload")
         if isinstance(correction_payload, dict):

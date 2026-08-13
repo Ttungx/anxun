@@ -20,4 +20,4 @@ MS-00、MS-F0、MS-01、MS-02 已关闭。MS-03 以脚手架验证关闭，cutov
 
 ## 下一步
 
-落实最小切片：resolve/review 路径检查 `DomainResult.ok`；enforce 默认关闭。
+WP0 Policy enforce 已落地：默认关闭；开启后 deny 不写 Case。HTTP/agent 检查 `DomainResult.ok`。下一步补 Validation 后进入 MS-05。

@@ -850,7 +850,7 @@ async def review_case_with_runner(case_id: str) -> dict[str, Any]:
     )
 
     if domain_feature_enabled("COMMAND", "true"):
-        get_domain_commands().execute(
+        result = get_domain_commands().execute(
             DomainCommand(
                 command_type=COMMAND_RESOLVE_CASE,
                 case_id=case_id,
@@ -866,6 +866,14 @@ async def review_case_with_runner(case_id: str) -> dict[str, Any]:
                 },
             )
         )
+        if not result.ok:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "error_code": result.error_code or "DOMAIN_POLICY_DENIED",
+                    "message": result.error or "domain resolve denied",
+                },
+            )
     else:
         store.resolve_case(
             case_id,
@@ -954,6 +962,14 @@ async def request_case_human_review(
                 },
             )
         )
+        if not result.ok:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "error_code": result.error_code or "DOMAIN_POLICY_DENIED",
+                    "message": result.error or "domain review request denied",
+                },
+            )
         case = result.case_snapshot or result.extras.get("case") or store.get_case(case_id)
     else:
         case = store.mark_case_for_human_review(
@@ -1038,7 +1054,7 @@ async def submit_case_human_review(
         "review_status": "human_reviewed",
     }
     if domain_feature_enabled("COMMAND", "true"):
-        get_domain_commands().execute(
+        result = get_domain_commands().execute(
             DomainCommand(
                 command_type=COMMAND_SUBMIT_HUMAN_REVIEW,
                 case_id=case_id,
@@ -1058,6 +1074,14 @@ async def submit_case_human_review(
                 },
             )
         )
+        if not result.ok:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "error_code": result.error_code or "DOMAIN_POLICY_DENIED",
+                    "message": result.error or "domain human review denied",
+                },
+            )
     else:
         store.insert_correction(correction_payload)
         store.resolve_case(
