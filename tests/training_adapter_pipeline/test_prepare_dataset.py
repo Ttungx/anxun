@@ -82,6 +82,8 @@ def test_prepare_dataset_writes_balanced_manifest(tmp_path):
     assert (output_dir / "eval.jsonl").exists()
     assert manifest["train_count"] == 2
     assert manifest["eval_count"] == 1
+    assert len(manifest["train_sha256"]) == 64
+    assert len(manifest["eval_sha256"]) == 64
 
 
 def test_prepare_dataset_emits_runtime_metadata_for_packet_rows(tmp_path):
@@ -162,7 +164,7 @@ def test_prepare_dataset_emits_runtime_metadata_for_packet_rows(tmp_path):
     eval_row = json.loads((output_dir / "eval.jsonl").read_text(encoding="utf-8").splitlines()[0])
 
     assert train_row["flow_text"] == (
-        "ip.src: 10.0.0.1, ip.dst: 10.0.0.2, tcp.srcport: 12345, tcp.dstport: 445"
+        "ip.proto: TCP, tcp.srcport: 12345, tcp.dstport: 445, flags: "
     )
     assert train_row["five_tuple"] == {
         "src_ip": "10.0.0.1",
@@ -204,7 +206,7 @@ def test_prepare_dataset_preserves_preexisting_runtime_metadata(tmp_path):
             {
                 "instruction": "Inspect normalized flow",
                 "input": "already tokenized upstream",
-                "flow_text": "<pck>preserved",
+                "flow_text": "ip.src: 192.0.2.10, ip.dst: 198.51.100.20, tcp.dstport: 443",
                 "five_tuple": source_five_tuple,
                 "flow": source_flow,
                 "guardrail_flow": source_guardrail_flow,
@@ -273,7 +275,7 @@ def test_prepare_dataset_preserves_preexisting_runtime_metadata(tmp_path):
     assert result.returncode == 0
     train_row = json.loads((output_dir / "train.jsonl").read_text(encoding="utf-8").splitlines()[0])
 
-    assert train_row["flow_text"] == "<pck>preserved"
+    assert train_row["flow_text"] == "ip.proto: TCP, tcp.dstport: 443, flags: "
     assert train_row["five_tuple"] == source_five_tuple
     assert train_row["flow"] == source_flow
     assert train_row["guardrail_flow"] == source_guardrail_flow
@@ -339,6 +341,50 @@ def test_prepare_dataset_fails_for_empty_source_file(tmp_path):
     assert result.returncode != 0
     assert "Empty dataset source file" in result.stderr
     assert "empty-train.jsonl" in result.stderr
+
+
+def test_prepare_dataset_fails_for_unmapped_label(tmp_path):
+    train_source = tmp_path / "train.jsonl"
+    _write_dataset_file(
+        train_source,
+        [{"instruction": "Inspect", "input": "flow=1", "output": "unknown"}],
+    )
+    plan_path = tmp_path / "dataset_plan.json"
+    profile_path = tmp_path / "profile.json"
+    plan_path.write_text(
+        json.dumps({"datasets": {"demo": {"train_file": "train.jsonl", "label_map": {}}}}),
+        encoding="utf-8",
+    )
+    profile_path.write_text(
+        json.dumps(
+            {
+                "profile": "local_smoke",
+                "train_per_label": 1,
+                "eval_per_label": 1,
+                "datasets": ["demo"],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "training/adapter_pipeline/scripts/prepare_dataset.py",
+            "--plan",
+            str(plan_path),
+            "--profile",
+            str(profile_path),
+            "--output-dir",
+            str(tmp_path / "prepared"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert "Unmapped labels in demo/train" in result.stderr
 
 
 

@@ -4,11 +4,14 @@ from pathlib import Path
 import pytest
 
 from training.adapter_pipeline.dataset import (
+    UnmappedLabelError,
     build_training_record,
     extract_runtime_metadata,
     load_plan,
     load_records,
     map_label,
+    sanitize_flow_text,
+    should_exclude_raw_label,
 )
 
 
@@ -41,9 +44,33 @@ def test_map_core_detection_labels_to_contract():
     assert map_label("dapt-2020", "APT", plan) == "C2"
 
 
-def test_map_label_falls_back_to_default_label_or_suspicious():
+def test_map_label_requires_an_explicit_mapping_or_default():
     assert map_label("demo", "unknown", {"datasets": {"demo": {"default_label": "Scan"}}}) == "Scan"
-    assert map_label("demo", "unknown", {"datasets": {"demo": {}}}) == "Suspicious"
+    with pytest.raises(UnmappedLabelError, match="Unmapped label"):
+        map_label("demo", "unknown", {"datasets": {"demo": {}}})
+
+
+def test_map_label_normalizes_whitespace_and_handles_doh_sentences():
+    plan = load_plan(Path("training/adapter_pipeline/configs/trafficllm_sources.json"))
+    assert map_label(
+        "dohbrw-2020",
+        "  The traffic category is likely to be recognized as benign.  ",
+        plan,
+    ) == "Normal"
+
+
+def test_conflicting_cross_dataset_labels_are_excluded():
+    plan = load_plan(Path("training/adapter_pipeline/configs/trafficllm_sources.json"))
+    assert should_exclude_raw_label("ustc-tfc-2016", "Virut", plan)
+    assert should_exclude_raw_label("iscx-botnet-2014", "Neris", plan)
+
+
+def test_sanitize_flow_text_removes_raw_payload_and_mac_addresses():
+    text = (
+        "eth.src: aa:bb:cc:dd:ee:ff, ip.src: 10.0.0.1, tcp.dstport: 443, "
+        "tcp.payload: 001122, data.data: deadbeef"
+    )
+    assert sanitize_flow_text(text) == "ip.proto: TCP, tcp.dstport: 443, flags: "
 
 
 def test_build_training_record_emits_valid_contract_json():
@@ -56,9 +83,11 @@ def test_build_training_record_emits_valid_contract_json():
     assert record["instruction"] == "Inspect flow"
     assert record["input"] == "dst_port=445"
     assert payload["label"] == "Malware"
-    assert payload["confidence"] == 0.9
-    assert payload["rationale"] == "ustc-tfc-2016 mapped to Malware"
-    assert payload["evidence_signals"] == ["source_dataset=ustc-tfc-2016"]
+    assert payload["confidence"] is None
+    assert payload["rationale"] == ""
+    assert payload["evidence_signals"] == []
+    assert [message["role"] for message in record["messages"]] == ["system", "user", "assistant"]
+    assert record["messages"][-1]["content"] == record["output"]
 
 
 def test_build_training_record_adds_runtime_metadata_for_packet_style_instruction():
@@ -72,9 +101,7 @@ def test_build_training_record_adds_runtime_metadata_for_packet_style_instructio
         mapped_label="Malware",
     )
 
-    assert record["flow_text"] == (
-        "ip.src: 10.0.0.1, ip.dst: 10.0.0.2, tcp.srcport: 12345, tcp.dstport: 445"
-    )
+    assert record["flow_text"] == "ip.proto: TCP, tcp.srcport: 12345, tcp.dstport: 445, flags: "
     assert record["five_tuple"] == {
         "src_ip": "10.0.0.1",
         "dst_ip": "10.0.0.2",
@@ -86,6 +113,8 @@ def test_build_training_record_adds_runtime_metadata_for_packet_style_instructio
         "five_tuple": record["five_tuple"],
         "flow_metadata": {"packet_count": 1},
     }
+    assert "Five-tuple:" in record["messages"][1]["content"]
+    assert "Flow text:" in record["messages"][1]["content"]
 
 
 def test_build_training_record_skips_runtime_metadata_for_non_packet_instruction():

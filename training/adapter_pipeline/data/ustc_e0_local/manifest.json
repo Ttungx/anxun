@@ -1,0 +1,121 @@
+{
+  "aggregation": {
+    "conflicting_groups": 0,
+    "materialized_flows": 10807,
+    "proxy_flow_groups": 10807,
+    "scanned_packets": 50819
+  },
+  "counts": {
+    "test": 1080,
+    "train": 5109,
+    "validation": 1105
+  },
+  "evidence_scope": "proxy-group-isolated",
+  "group_counts": {
+    "test": 1080,
+    "train": 5109,
+    "validation": 1105
+  },
+  "group_overlap": {
+    "train_test": 0,
+    "train_validation": 0,
+    "validation_test": 0
+  },
+  "identity_limitations": [
+    "source JSONL omits capture id",
+    "transport stream ids are only unique inside unknown source captures",
+    "originator means first observed packet after proxy grouping",
+    "snapshot must not be described as capture-isolated"
+  ],
+  "identity_method": "dataset+hour_bucket+transport_stream+unordered_endpoints+protocol",
+  "labels": {
+    "test": {
+      "BitTorrent": 33,
+      "Cridex": 196,
+      "FTP": 47,
+      "Facetime": 69,
+      "Geodo": 50,
+      "Gmail": 39,
+      "Htbot": 43,
+      "Miuref": 39,
+      "MySQL": 50,
+      "Neris": 61,
+      "Nsis-ay": 29,
+      "Outlook": 43,
+      "SMB": 44,
+      "Shifu": 39,
+      "Skype": 53,
+      "Tinba": 58,
+      "Virut": 47,
+      "Weibo": 52,
+      "WorldOfWarcraft": 47,
+      "Zeus": 41
+    },
+    "train": {
+      "BitTorrent": 256,
+      "Cridex": 256,
+      "FTP": 256,
+      "Facetime": 256,
+      "Geodo": 256,
+      "Gmail": 256,
+      "Htbot": 256,
+      "Miuref": 256,
+      "MySQL": 256,
+      "Neris": 256,
+      "Nsis-ay": 245,
+      "Outlook": 256,
+      "SMB": 256,
+      "Shifu": 256,
+      "Skype": 256,
+      "Tinba": 256,
+      "Virut": 256,
+      "Weibo": 256,
+      "WorldOfWarcraft": 256,
+      "Zeus": 256
+    },
+    "validation": {
+      "BitTorrent": 59,
+      "Cridex": 209,
+      "FTP": 58,
+      "Facetime": 41,
+      "Geodo": 54,
+      "Gmail": 55,
+      "Htbot": 42,
+      "Miuref": 50,
+      "MySQL": 49,
+      "Neris": 55,
+      "Nsis-ay": 34,
+      "Outlook": 56,
+      "SMB": 39,
+      "Shifu": 30,
+      "Skype": 45,
+      "Tinba": 41,
+      "Virut": 44,
+      "Weibo": 48,
+      "WorldOfWarcraft": 43,
+      "Zeus": 53
+    }
+  },
+  "llm_view": "tanwei.llm-render/v1",
+  "observation_schema": "tanwei.flow-observation/v2",
+  "output_sha256": {
+    "test": "934bc23b76e3021a25843f69c88208b8b92694befc6268a3cc126fe7ff255220",
+    "train": "473549ecec5f416969b732bfad71a8632e333a170b3a077d3a01867abc47be79",
+    "validation": "068fffa232eee539e938888dbf9cabb5773c741e8b82760a7159c535f550bae0"
+  },
+  "profile": "ustc_e0_local",
+  "profile_sha256": "bef95de31f9801665c0dbf0ff8200620eb9036b72853b91b64395b2af38622fd",
+  "schema_version": "tanwei-training-dataset/v3-e0",
+  "seed": 42,
+  "source_sha256": {
+    "ustc-tfc-2016_detection_packet_test.json": "1752b27d9b0fa7ccf1fbfcdb6e875b42bfdb8ce5b899a4bd978a9aecca636afa",
+    "ustc-tfc-2016_detection_packet_train.json": "35eb57a841640a8371fb68cbd7bdb755088cacf707a3a4d6685c744e97043ed2"
+  },
+  "split_ratios": {
+    "test": 0.1,
+    "train": 0.8,
+    "validation": 0.1
+  },
+  "task_config_sha256": "e4efd9129fecb2112bbb6668ba8c6f9efc2833f8c59eb6a3449bace6ec648ae9",
+  "task_id": "encrypted-malware-traffic/v1"
+}

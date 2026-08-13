@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 import json
+import hashlib
 from pathlib import Path
 import re
-from typing import Any, Mapping
+from typing import Any, Iterator, Mapping
+
+
+class UnmappedLabelError(ValueError):
+    """Raised when a raw label has no explicit contract mapping."""
 
 
 def load_plan(path: Path) -> dict[str, Any]:
@@ -26,16 +31,106 @@ def load_records(path: Path) -> list[dict[str, Any]]:
     raise ValueError(f"Unsupported dataset format: {path}")
 
 
+def iter_records(path: Path) -> Iterator[dict[str, Any]]:
+    """Stream JSONL; fall back to array mode only for actual JSON arrays."""
+    with path.open("r", encoding="utf-8") as handle:
+        first = ""
+        for line in handle:
+            if line.strip():
+                first = line.strip()
+                break
+    if not first:
+        return
+    if first.startswith("{"):
+        with path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                if line.strip():
+                    yield json.loads(line)
+        return
+    yield from load_records(path)
+
+
+def normalize_raw_label(raw_label: str) -> str:
+    return " ".join(str(raw_label).strip().split())
+
+
+def should_exclude_raw_label(dataset_name: str, raw_label: str, plan: dict[str, Any]) -> bool:
+    dataset = plan["datasets"][dataset_name]
+    excluded = {normalize_raw_label(item) for item in dataset.get("exclude_raw_labels", [])}
+    return normalize_raw_label(raw_label) in excluded
+
+
 def map_label(dataset_name: str, raw_label: str, plan: dict[str, Any]) -> str:
     dataset = plan["datasets"][dataset_name]
-    if "label_map" in dataset and raw_label in dataset["label_map"]:
-        return dataset["label_map"][raw_label]
+    normalized = normalize_raw_label(raw_label)
+    label_map = {
+        normalize_raw_label(source): target
+        for source, target in dataset.get("label_map", {}).items()
+    }
+    if normalized in label_map:
+        return label_map[normalized]
     if dataset.get("map_all_labels_to"):
         return dataset["map_all_labels_to"]
-    return dataset.get("default_label", "Suspicious")
+    if dataset.get("default_label"):
+        return dataset["default_label"]
+    raise UnmappedLabelError(f"Unmapped label for {dataset_name}: {raw_label!r}")
 
 
 _PACKET_FIELD_PATTERN = re.compile(r"([a-z0-9_.]+)\s*:\s*([^,|]+)", flags=re.IGNORECASE)
+def sanitize_flow_text(flow_text: str) -> str:
+    """Project tshark packet fields onto Edge runtime's five-field flow text."""
+    fields = {
+        match.group(1).lower(): match.group(2).strip()
+        for match in _PACKET_FIELD_PATTERN.finditer(flow_text)
+    }
+    protocol = fields.get("ip.proto", "")
+    if protocol == "6" or any(key.startswith("tcp.") for key in fields):
+        protocol = "TCP"
+    elif protocol == "17" or any(key.startswith("udp.") for key in fields):
+        protocol = "UDP"
+    src_port = fields.get("tcp.srcport") or fields.get("udp.srcport")
+    dst_port = fields.get("tcp.dstport") or fields.get("udp.dstport")
+    runtime_fields = [
+        ("ip.len", fields.get("ip.len")),
+        ("ip.proto", protocol or None),
+        ("tcp.srcport", src_port),
+        ("tcp.dstport", dst_port),
+        ("flags", fields.get("tcp.flags") or fields.get("flags") or ""),
+    ]
+    return ", ".join(f"{key}: {value}" for key, value in runtime_fields if value is not None)
+
+
+def training_group_fingerprint(dataset_name: str, record: Mapping[str, Any]) -> str:
+    """Build a capture-aware flow proxy when upstream omitted capture/flow IDs."""
+    five_tuple = record.get("five_tuple")
+    flow_text = str(record.get("flow_text", ""))
+    grouping_source = str(record.get("instruction", "")) or flow_text
+    fields = {
+        match.group(1).lower(): match.group(2).strip()
+        for match in _PACKET_FIELD_PATTERN.finditer(grouping_source)
+    }
+    epoch_text = fields.get("frame.time_epoch")
+    try:
+        hour_bucket = int(float(epoch_text)) // 3600 if epoch_text else None
+    except ValueError:
+        hour_bucket = None
+    stream_id = fields.get("tcp.stream") or fields.get("udp.stream")
+    if isinstance(five_tuple, Mapping) and five_tuple and hour_bucket is not None:
+        identity: object = {
+            "dataset": dataset_name,
+            "hour_bucket": hour_bucket,
+            "stream_id": stream_id,
+            "five_tuple": dict(five_tuple),
+        }
+    else:
+        identity = {
+            "dataset": dataset_name,
+            "flow_text": flow_text,
+            "instruction": str(record.get("instruction", "")).strip() if not flow_text else "",
+            "input": str(record.get("input", "")).strip() if not flow_text else "",
+        }
+    canonical = json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _parse_port(value: str | None) -> int | None:
@@ -66,11 +161,14 @@ def _extract_runtime_metadata_from_instruction(instruction: str) -> dict[str, An
     if not separator:
         return None
 
-    flow_text = packet_text.strip()
+    flow_text = sanitize_flow_text(packet_text.strip())
     if not flow_text:
         return None
 
-    fields = {match.group(1).lower(): match.group(2).strip() for match in _PACKET_FIELD_PATTERN.finditer(flow_text)}
+    fields = {
+        match.group(1).lower(): match.group(2).strip()
+        for match in _PACKET_FIELD_PATTERN.finditer(packet_text)
+    }
 
     src_ip = fields.get("ip.src")
     dst_ip = fields.get("ip.dst")
@@ -137,9 +235,9 @@ def build_training_record(dataset_name: str, raw_record: dict[str, Any], mapped_
     instruction = str(raw_record["instruction"]).strip()
     output = {
         "label": mapped_label,
-        "confidence": 0.9 if mapped_label != "Suspicious" else 0.6,
-        "rationale": f"{dataset_name} mapped to {mapped_label}",
-        "evidence_signals": [f"source_dataset={dataset_name}"],
+        "confidence": None,
+        "rationale": "",
+        "evidence_signals": [],
     }
     record: dict[str, Any] = {
         "instruction": instruction,
@@ -148,5 +246,9 @@ def build_training_record(dataset_name: str, raw_record: dict[str, Any], mapped_
     }
     runtime_metadata = extract_runtime_metadata(raw_record)
     if runtime_metadata:
+        runtime_metadata["flow_text"] = sanitize_flow_text(str(runtime_metadata["flow_text"]))
         record.update(runtime_metadata)
+    from training.adapter_pipeline.serializer import build_training_messages
+
+    record["messages"] = build_training_messages(record)
     return record

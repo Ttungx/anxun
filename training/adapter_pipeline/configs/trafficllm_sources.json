@@ -24,7 +24,8 @@
         "Skype": "Normal",
         "Outlook": "Normal",
         "Facetime": "Normal"
-      }
+      },
+      "exclude_raw_labels": ["Virut", "Neris"]
     },
     "iscx-botnet-2014": {
       "train_file": "../../trafficllm_raw_data/TrafficLLM_Datasets/iscx-botnet-2014/iscx-botnet_detection_packet_train.json",
@@ -35,14 +36,15 @@
         "Neris": "C2",
         "RBot": "C2",
         "normal": "Normal"
-      }
+      },
+      "exclude_raw_labels": ["Virut", "Neris"]
     },
     "dohbrw-2020": {
       "train_file": "../../trafficllm_raw_data/TrafficLLM_Datasets/dohbrw-2020/dohbrw-2020_detection_packet_train.json",
       "test_file": "../../trafficllm_raw_data/TrafficLLM_Datasets/dohbrw-2020/dohbrw-2020_detection_packet_test.json",
       "label_map": {
-        "malicious": "C2",
-        "benign": "Normal"
+        "The traffic category is likely to be recognized as malicious.": "C2",
+        "The traffic category is likely to be recognized as benign.": "Normal"
       }
     },
     "csic-2010": {

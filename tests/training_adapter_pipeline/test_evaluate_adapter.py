@@ -550,7 +550,7 @@ def test_main_derives_runtime_metadata_for_legacy_packet_eval_rows(tmp_path: Pat
     assert calls["guardrail_policy_from_env"] is True
     assert calls["classify"]["user_prompt"] == "runtime-contract-prompt"
     assert calls["tokenize_flow"] == (
-        "ip.src: 10.0.0.1, ip.dst: 10.0.0.2, tcp.srcport: 12345, tcp.dstport: 445",
+        "ip.proto: TCP, tcp.srcport: 12345, tcp.dstport: 445, flags: ",
         {
             "src_ip": "10.0.0.1",
             "dst_ip": "10.0.0.2",

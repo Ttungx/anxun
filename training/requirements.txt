@@ -1,0 +1,27 @@
+# MiniCPM5-1B LoRA 训练环境依赖
+#
+# 本地验证硬件：RTX 4060 Laptop 8GB（驱动 610.47，CUDA UMD 13.3，sm_89）
+# 云端硬件：单卡A10 24GB
+# 版本依据：
+#   - torch==2.10.0+cu128：本地版本号精确 pin，只有 PyTorch cu128 索引有该构建，
+#     保证拿到 GPU 版而非 PyPI CPU 版
+#   - transformers==5.6.2：MiniCPM5-1B/config.json 声明 transformers_version 5.6.2，
+#     低于此版本加载模型会失败
+#   - peft>=0.18,<0.19：修复 transformers 5.x 的 HybridCache 导入错误
+#   - 镜像栈（ModelScope A10）基线：torch 2.10.0 / transformers 5.3.0，此处本地版本对齐模型声明
+# 安装（源参数走 CLI，勿写进本文件）：
+#   uv pip install -r training\requirements.txt --default-index https://mirrors.aliyun.com/pypi/simple/ --extra-index-url https://download.pytorch.org/whl/cu128
+# 验证：
+#   python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+#   应输出 2.10.0+cu128 True
+
+# 深度学习核心
+torch==2.10.0+cu128
+transformers==5.6.2
+peft==0.18.1
+trl==1.9.2
+datasets==5.0.1
+accelerate==1.14.0
+
+# adapter_pipeline 运行时辅助（evaluate_adapter.py 调用在线服务）
+httpx==0.28.1
