@@ -36,8 +36,8 @@ updated_at: 2026-08-13
 - 新测试：同 store 哈希稳定；追加 timeline 后哈希变化；更大 `timeline_limit` 比默认编译包含更多 timeline item；shadow/read_only 仍为 true。
 - 定向：`pytest services/central-agent/tests/test_context_compiler.py services/central-agent/tests/test_jit_context_compiler.py services/central-agent/tests/test_jit_context_route.py services/central-agent/tests/test_case_eval.py`。
 
-## WP2（当前）
+## WP2（已落实）
 
-- JIT frame 的每个 item 具备引用、trust、sensitivity、completeness。
-- 不改 CaseViewBundle，不改 shadow-v1 生产语义以外的默认关闭行为。
-- 仍不建 Graph，不把 frame 送进 runner。
+- JIT frame 每个 item 带 `trust` / `sensitivity` / `completeness` 与 EvidenceRef。
+- 省略路径下的 item 标 `restricted`；store 投影标 `trust=store`。
+- 不改 CaseViewBundle，不把 frame 送进 runner。
