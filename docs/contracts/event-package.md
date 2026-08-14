@@ -46,6 +46,16 @@
 
 解析失败可以触发 fail-closed 的 `Suspicious` 标签，但失败状态和原因仍必须可追溯。
 
+## Edge 本地检测元数据
+
+以下字段属于 Edge 结果 `meta`，不是 `EventPackageIn` wire 的新增字段：
+
+- `meta.observation_ledger`：按 `short_flow`、`svm_negative`、`svm_positive`、`provider_failed` 记账，并记录 `conservation`；
+- `meta.route_policy`：记录版本化 `hard-cascade` 策略及其确定性身份；
+- `meta.fusion`：只保存 shadow 快照，`admission_eligible=false`。
+
+这些元数据不能把未精判或失败样本改写为 `Normal`，也不表示多路径已经 cutover。
+
 ## Training Readiness
 
 correction record 是线上事实库的一部分。

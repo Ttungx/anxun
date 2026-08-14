@@ -1,12 +1,12 @@
 # Evaluation and evidence operations
 
-## MS-01 MiniCPM5-1B 当前证据
+## MiniCPM5-1B evidence boundary
 
-MS-01 已于 2026-08-13 以 `Method-Reproduced` 关闭。USTC 20-way `SEQ_CLS` adapter 的同源、proxy-group-isolated 完整 test 为 accuracy=`0.8593`、macro-F1=`0.8456`、benign FPR=`0.0252`；它已封装为默认关闭的 immutable offline challenger，并在 RTX 4060 完成 BF16 readiness、90 秒 bounded soak 与 adapter-disabled rollback。
+`minicpm5-1b-ustc-seqcls-v1` 是默认关闭的 immutable offline challenger。其同源、proxy-group-isolated USTC 20-way test 为 accuracy=`0.8593`、macro-F1=`0.8456`、benign FPR=`0.0252`；RTX 4060 证据覆盖 BF16 readiness、90 秒 bounded soak 与 adapter-disabled rollback。
 
 这些数字不证明 capture-isolated、外部 holdout 或真实网络效果。生成式 MiniCPM5 SFT candidate 已拒绝；Botnet adapter 仅为弱研究工件，DoH adapter 只证明 benign/malicious provenance 任务，不是通用 C2。完整事实、哈希和残余债务见 [`MS-01 Validation`](../exec-plans/validation/01-edge-model-baseline.md)。
 
-MS-00 只建立可重放的契约和证据登记，不重训 SVM、adapter 或 LLM，也不把 demo 流量当作效果证据。
+证据登记与 SS0 只证明契约可重放，不证明 SVM、adapter 或 LLM 的效果，也不把 demo 流量当作效果证据。
 
 ## Machine-readable artifacts
 
@@ -16,12 +16,9 @@ MS-00 只建立可重放的契约和证据登记，不重训 SVM、adapter 或 L
 
 Registry 不包含数据本体。它只登记相对路径、SHA256、label mapping、split/overlap 状态、模型/config/report 引用和 Evidence Debt。
 
-## SS0 commands
+## SS0 evidence
 
-```powershell
-python -m pytest tests/system_scenarios/test_ms00_baseline.py -q
-python tests/system_scenarios/test_ms00_baseline.py --output docs/exec-plans/validation/ms00-ss0-report.json
-```
+SS0 的唯一执行命令见[验证入口](verification.md#ms-00-ss0)。
 
 SS0-A/SS0-B 只使用 synthetic edge result、内存/临时 SQLite、mocked failure 和未配置的 External LLM。报告至少包含：
 

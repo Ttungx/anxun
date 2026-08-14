@@ -1,304 +1,160 @@
 ---
 name: maintain-doc-harness
-description: Maintain Tanwei's repository documentation harness. Use when auditing, correcting, deleting, moving, merging, splitting, slimming, indexing, archiving, or validating AGENTS.md, docs/, .zread/wiki, compatibility indexes, execution plans, documentation contracts, or cross-document truth; also use when project behavior, architecture, contracts, roadmaps, or harness-engineering research requires documentation-system updates.
+description: Maintain Tanwei's agent-facing documentation system. Use when auditing, deleting, slimming, moving, reconciling, indexing, exceptionally archiving, or validating AGENTS.md, docs/, execution plans, roadmaps, documentation contracts, compatibility paths, or generated snapshots; also use when closing a development phase or changing documentation governance.
 ---
 
-# Maintain Tanwei Doc Harness
+# Maintain Tanwei Agent Docs
 
-Maintain documentation as executable project infrastructure. Optimize for correct truth, fast agent navigation, bounded context, recoverable work, and mechanical validation. Do not optimize for document count or polished prose.
+Treat documentation as decision infrastructure for agents. The objective is not to preserve prose or narrate project history; it is to minimize the context needed to choose the correct next action without losing current truth, constraints, evidence, debt, or global direction.
 
-## Mandatory reading
+## Read before editing
 
-Before editing, read completely:
+Read completely:
 
 1. repository `AGENTS.md`;
 2. `docs/harness/documentation-system.md`;
 3. `docs/harness/doc-gardening.md`;
 4. `docs/exec-plans/README.md` and `docs/exec-plans/active-plan.md`;
-5. Current Truth documents related to task.
+5. Current Truth documents affected by the task.
 
-For lifecycle, Roadmap, JIT Research, Development Spec, handoff, or Validation work, also read `docs/harness/delivery-lifecycle.md`.
+Also read:
 
-Read [maintenance playbook](references/maintenance-playbook.md) completely when task includes repository-wide audit, deletion, relocation, truth conflict, slimming, lifecycle changes, or more than three documents. For a single obvious link or typo fix, keep context smaller.
+- `docs/harness/delivery-lifecycle.md` for Roadmap, phase closure, handoff, or Validation work;
+- [maintenance playbook](references/maintenance-playbook.md) for broad deletion, relocation, authority conflict, or repository-wide slimming.
 
-## Non-negotiable boundaries
+Do not preload unrelated plans or historical material.
 
-- Treat `docs/product`, `docs/architecture`, `docs/contracts`, and `docs/operations` as Current Truth within their declared responsibilities.
-- Treat `docs/exec-plans` as target, authorization, progress, evidence, and debt—not implemented behavior.
-- Treat `.zread/wiki`, competition material, archives, and compatibility indexes as snapshots or history unless explicitly promoted.
-- Never make code behavior true by editing docs alone. If code, tests, and Current Truth disagree, record conflict and determine intended contract from evidence.
-- Never make docs agree by copying one statement into every file. Choose one owner; replace duplicates with links or scoped summaries.
-- Preserve unrelated dirty-worktree changes. Do not delete, overwrite, or revert user content without identifying ownership and unique information.
-- Do not modify product code merely to make documentation tests pass unless user separately authorizes product behavior change.
-- Use `apply_patch` for repository file edits. Use CodeGraph before broad code reading when code evidence is required and `.codegraph/` exists.
+## Governing test
 
-## Operating modes and mutation gate
+For every document, section, table, and sentence ask:
 
-Choose one mode before reading deeply:
+> What decision, constraint, evidence judgment, or next action changes after an agent reads this?
 
-- **Report-only**: inspect and return findings; default for deletion, relocation, unresolved truth conflict, or user-owned dirty files.
-- **Plan**: return a bounded mutation plan; use when evidence is sufficient but authorization or sequencing is not.
-- **Edit**: make the smallest authorized change and validate it.
+If the answer is none, remove it. In particular, prose such as “completed”, “implemented”, “passed”, a finished-task checklist, or a retrospective sequence has no default-context value once its durable consequences exist elsewhere.
 
-Do not enter **Edit** mode until all are true:
+Retain only information that serves at least one live function:
 
-- artifact class and truth owner are known;
-- relevant dirty-worktree ownership is understood;
-- inbound references and tool/test references were searched;
-- every disputed claim has an evidence source and mismatch class;
-- no unresolved status or Current Truth/Accepted Target contradiction remains;
-- validation commands and failure handling are named.
+- defines current product, architecture, contract, or operation;
+- constrains an agent's allowed action;
+- points to the one authorized next action;
+- records unresolved debt, risk, or evidence limitation;
+- preserves a global development dependency needed to reason about future work;
+- is immutable evidence referenced by a runtime/package/audit contract.
 
-If any condition fails, stay in **Report-only** or **Plan** mode and mark the item `NEEDS-EVIDENCE`. Do not repair a contradiction by choosing the more convenient document.
+Git history is the default historical store. Do not create an archive copy merely because a document once mattered.
+
+## Authority boundaries
+
+- `docs/product`, `docs/architecture`, `docs/contracts`, `docs/operations`: Current Truth.
+- `docs/exec-plans/active-plan.md`: current authorization pointer, never a second plan.
+- `docs/exec-plans/master-roadmap.md`: global phase/dependency map, not a completion diary.
+- `docs/exec-plans/tech-debt.md`: open obligations only.
+- active research/spec/validation artifacts: temporary working state.
+- `.zread/wiki`, competition material, generated snapshots, and Git history: non-authoritative unless explicitly promoted.
+
+One durable fact has one owner. Other documents may link to it or state only the local consequence.
+
+Editing docs cannot make code behavior true. When implementation, tests, and Current Truth disagree, classify the mismatch before changing the owner.
 
 ## Workflow
 
-### 1. Frame maintenance decision
+### 1. Establish the maintenance boundary
 
-Write working statement containing:
+Record scope, allowed mutations, explicit exclusions, and required validation. Inspect `git status --short` and preserve unrelated worktree changes.
 
-```text
-scope:
-reason:
-authoritative questions:
-allowed mutations:
-validation required:
-explicit exclusions:
-```
+Choose one mode:
 
-Classify request:
+- **report** when asked only to audit or when evidence/ownership is unresolved;
+- **plan** when a material policy choice still needs authorization;
+- **edit** when the user authorized maintenance and truth ownership is clear.
 
-- **Local correction**: typo, link, command, small drift.
-- **Truth reconciliation**: docs disagree with implementation, tests, or each other.
-- **Structural gardening**: split, merge, move, index, archive, delete, slim.
-- **Lifecycle maintenance**: Roadmap, Milestone, Spec, Validation, status, handoff.
-- **Harness evolution**: authority rules, tests, automation, or research-derived process change.
+### 2. Inventory decision value
 
-Do not create Roadmap/Spec for ordinary documentation gardening. Use existing active work pointer when task is bounded.
-
-### 2. Establish evidence before judgment
-
-Inspect in this order:
-
-1. `git status --short`; identify pre-existing edits and untracked files.
-2. Entry paths and inbound references from `AGENTS.md`, root/docs indexes, and exec-plan index.
-3. Relevant Current Truth and contracts.
-4. Relevant tests, schema, configuration, or runtime evidence.
-5. Target decisions and active execution artifacts.
-6. Historical material only when needed to recover rationale.
-
-For code facts, query CodeGraph first, then read minimum required source. Do not read large code areas for prose-only cleanup.
-
-Use current date, commit history, or recent modification time only as clues. They do not prove correctness.
-
-Create an evidence snapshot before making status claims:
+For each in-scope artifact identify:
 
 ```text
-revision (git rev-parse HEAD):
-worktree state:
-pre-existing dirty in scope:
-changed paths before/after:
-scope:
-observed_at:
-sources read:
-commands actually run:
-commands not run:
+path | authority class | live question | unique action-relevant facts
+inbound references | evidence dependency | context cost | action
 ```
 
-Treat validation numbers, approval statements, and status labels copied from another document as historical evidence until checked against the current revision and the owning artifact. A file timestamp is not proof of correctness. User or chat approval can authorize a target, but cannot prove implementation.
+Allowed actions are `keep`, `correct`, `slim`, `merge`, `move`, `link`, `promote`, `delete`, and `protect`. `Archive` is exceptional and requires a non-Git audit or external-consumer need.
 
-### 3. Build document inventory
+Search inbound references before move or deletion. With `.codegraph/` present, use CodeGraph before broad code reading when implementation evidence is needed.
 
-For every in-scope file, record mentally or in working notes:
+### 3. Reconcile before slimming
 
-```text
-path | audience | artifact class | question answered | truth owner
-inbound links | unique facts | evidence | status | problem | proposed action
-```
+For each disputed claim determine:
 
-Assign exactly one primary action:
+1. the exact claim and its authority owner;
+2. what code, schema, tests, and configuration demonstrate now;
+3. whether the mismatch is documentation drift, implementation defect, migration gap, undocumented behavior, or evidence gap;
+4. the single location that should own the result.
 
-- keep;
-- correct;
-- slim;
-- split;
-- merge;
-- move;
-- redirect/index;
-- archive;
-- delete;
-- promote to Current Truth;
-- demote to target/history;
-- add mechanical protection.
+Do not convert target intent into Current Truth or copied validation prose into present evidence.
 
-If artifact class or truth owner cannot be determined, pause mutation and report ambiguity. Do not guess from title.
+### 4. Collapse closed phases
 
-### 4. Reconcile truth
+When a phase no longer controls active work:
 
-For each disputed statement, answer:
+1. promote verified present behavior to Current Truth;
+2. move unresolved obligations to `tech-debt.md`;
+3. preserve only dependency-level global direction in `master-roadmap.md`;
+4. retain immutable evidence only when another live contract references it;
+5. update `active-plan.md` to the next authorization boundary;
+6. delete closed research notes, development specs, validation narratives, duplicate milestone roadmaps, checklists, and completion summaries.
 
-1. What exact claim conflicts?
-2. Which document owns this kind of claim?
-3. What do code/config/schema/tests currently demonstrate?
-4. What does project explicitly promise?
-5. Is difference a defect, future target, stale text, or undocumented implementation?
-6. Which single location should define corrected claim?
-7. Which tests or links prevent recurrence?
+Do not replace deleted process documents with an archive directory or a list saying they were completed. Git already answers the historical question.
 
-Resolve factual conflict before rewriting style. If evidence remains insufficient, retain uncertainty explicitly and create evidence debt; do not fabricate certainty.
+### 5. Apply the deletion gate
 
-Apply a status contradiction check before choosing an action:
+Delete when all are true:
 
-- `Current Truth` describes verified present behavior.
-- `Accepted Target` describes an accepted destination, not present behavior.
-- `Execution` describes authorization, progress, evidence, or debt.
-- A migration claim must state `current -> target -> owner/next gate`.
-
-When frontmatter and narrative prose disagree, use the owning artifact's frontmatter and the authoritative index for status; treat the prose as stale until verified.
-
-If linked frontmatter, active pointer, roadmap, spec, or validation record disagree, stop mutation. Verify the owning artifact, classify the mismatch as implementation defect, documentation drift, migration gap, undocumented behavior, or evidence gap, then repair only the responsible owner.
-
-### 5. Choose smallest structural action
-
-- **Correct** when file has right responsibility but wrong claim.
-- **Slim** when purpose is valid but content duplicates another truth, contains history, or front-loads rarely needed context.
-- **Split** only when file answers multiple independent questions or different audiences need different loading paths.
-- **Merge** when several small files share same owner and question; preserve stable inbound paths through short compatibility indexes when required.
-- **Move** when content is valid but artifact class/directory is wrong.
-- **Archive** when audit/rationale value remains but file must leave default context.
-- **Delete** only after deletion gate below passes.
-- **Add index** only when it improves reachability; index must not become another truth source.
-
-Line thresholds are drift signals, not goals. Never split prose mechanically to satisfy line count.
-
-### 6. Apply deletion gate
-
-Delete only when all are true:
-
-- file has no unique still-valid fact, or unique fact was deliberately promoted elsewhere;
-- file is stale, superseded, accidental, or has no remaining audience;
-- all inbound links and tool references are found and updated;
-- compatibility need was checked;
+- no unique live fact remains, or it was promoted to its owner;
+- no live contract requires the file as immutable evidence;
+- inbound links, indexes, tests, prompts, and tooling were updated;
 - dirty-worktree ownership was checked;
-- deletion does not erase accepted rationale, validation evidence, user-facing snapshot, or required audit history;
-- targeted validation can detect resulting broken paths.
+- targeted validation can detect broken paths.
 
-If any condition fails, prefer slim index, archive, or explicit supersession.
+Keep or slim only when the file still changes agent behavior. “Might be useful later” is not sufficient.
 
-### 7. Edit by responsibility
+### 6. Edit by owner
 
-- Keep `AGENTS.md` short: positioning, route map, hard constraints, primary validation only.
-- Put product promises/non-goals in `docs/product`.
-- Put responsibilities, flows, trust boundaries, degradation in `docs/architecture`.
-- Put API/data/state-machine obligations in `docs/contracts` and protect with schema/types/tests.
-- Put commands, deployment, rollback, verification in `docs/operations`.
-- Put collaboration rules in `docs/harness`.
-- Put future sequencing, active state, research, specs, validation, debt in `docs/exec-plans`.
-- Keep compatibility paths short and link-only.
-- Preserve `.zread/wiki` as user-oriented snapshot unless user requests regeneration; never silently promote it to engineering truth.
-- In an exec-plan or decision record, mark target capabilities as target/future; do not describe them as current, implemented, available, or deployed without Current Truth and implementation evidence.
+- Keep `AGENTS.md` as a short route map and hard-constraint surface.
+- Put present promises and boundaries in Current Truth, not execution plans.
+- Keep indexes navigational; do not repeat state or summaries.
+- Keep roadmaps at dependency and gate level; omit task-by-task completion narration.
+- Keep active plans limited to authorization, boundary, blocker, and next gate.
+- Keep debt limited to unresolved obligations and closure evidence.
+- Remove motivational prose, generic background, copied status, stale metrics, and topology derivable from source.
 
-Use direct language. Remove generic claims, motivational prose, repeated background, stale KPI, invented certainty, code topology that CodeGraph can derive, and examples that do not protect a contract.
+Use `apply_patch` for repository edits. Do not modify product code unless separately authorized.
 
-### 8. Update mechanical protection
+### 7. Validate
 
-When changing a durable rule, ask whether it can be guarded by:
-
-- documentation contract test;
-- local-link check;
-- frontmatter/type-status validation;
-- schema or generated type;
-- dependency/import policy;
-- service contract test;
-- verification script coverage.
-
-Tests must protect stable structure or contract, not temporary wording. Do not bind service tests to Roadmap prose or current project-management keywords.
-
-### 9. Validate proportionally
-
-Minimum after any structural change:
+After structural maintenance run at minimum:
 
 ```powershell
 python -m pytest tests/test_harness_contracts.py -q
 git diff --check
 ```
 
-Also:
+Also verify:
 
-- inspect `git diff -- <changed paths>`;
-- verify local links for changed entry paths;
-- run affected contract/service tests when factual contract changed;
-- run `./scripts/test.ps1` for broad, cross-service, entrypoint, or release-facing changes when feasible;
-- state exact failures and distinguish new regressions from pre-existing debt.
+- no inbound references target deleted paths;
+- changed entry paths are reachable;
+- completion/status prose has not been reintroduced into default agent context;
+- the resulting document surface contains one owner per durable fact;
+- relevant contract/service tests when a factual contract changed.
 
-Use this validation ladder in reports:
+For changes to this skill, run the skill validator described by `skill-creator` and perform one fresh-context forward test when practical.
 
-- **Static inspection**: source was read; no command result was produced.
-- **Targeted validation**: named focused command passed or failed at the recorded revision.
-- **Full validation**: required entrypoint completed, including known failure behavior.
+## Handoff
 
-Validation numbers are run snapshots. Bind them to command, date, revision, and evidence scope (`current` or `historical`). Never inherit a historical test count or "passed" statement from a plan as current proof. A pointer should link to the validation record instead of silently reusing old counts. Do not claim full validation when only targeted checks passed.
+Lead with the resulting authority model, not a maintenance diary. Report:
 
-### 10. Leave recoverable state
+- what agent-facing surface now remains;
+- deleted or promoted information that materially affects navigation;
+- unresolved truth/evidence risks;
+- exact validation commands and results.
 
-Final handoff must state:
-
-- authoritative outcome;
-- files created, changed, moved, archived, or deleted;
-- truth conflicts resolved and unresolved;
-- mechanical guards added or changed;
-- exact validation commands and results;
-- untracked files that must be included in eventual commit;
-- remaining debt and next authorized step.
-
-Do not stage, commit, or push unless user requests it.
-
-Use this compact report shape for non-trivial maintenance:
-
-```text
-Snapshot
-- revision / worktree state / dirty ownership / observed_at
-
-Outcome
-- authoritative owner and primary action per file
-
-Findings
-- exact claim, source refs, mismatch class, confidence/uncertainty
-
-Protection
-- tests, link checks, schema/type guards, or explicit reason none applies
-
-Validation
-- commands actually run, result, date/revision, evidence scope, omitted checks, residual risk
-
-Delivery
-- files changed and remaining debt
-```
-
-## Harness research changes
-
-Do not continuously redesign harness from fresh web opinions. Research only when existing rules cannot decide issue, tool/model behavior changed materially, or user explicitly requests new harness research.
-
-When research is needed:
-
-1. define decision and stop condition;
-2. prefer official primary sources and inspect actual pages;
-3. separate facts, source inference, and project decision;
-4. compare benefit against token, maintenance, migration, and overfitting cost;
-5. update one authoritative harness document and corresponding tests;
-6. record unresolved assumptions as evidence debt.
-
-Enterprise examples are evidence, not doctrine. Favor mechanisms that solve observed Tanwei failures.
-
-## Failure conditions
-
-Stop and report rather than proceed when:
-
-- deletion or relocation could destroy unique user work;
-- current behavior and promised contract conflict but intended direction is unknowable;
-- requested docs change silently authorizes product/code behavior change;
-- active execution artifacts conflict and no Lead decision exists;
-- required external evidence or referenced file is unavailable;
-- repository-wide rewrite would exceed request scope.
-
-Never report success based only on cleaner prose, fewer lines, checkbox completion, or agent confidence.
+Do not manufacture a “completed work” section whose only purpose is to restate the diff.

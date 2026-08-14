@@ -75,6 +75,8 @@ Edge `SUPPORTED_ACTION_TYPES` 的子集。动作记录使用后端真实字段�
 }
 ```
 
+`CENTRAL_DOMAIN_POLICY_ENFORCE` 默认关闭。开启后，resolve、request-human-review 和 submit-human-review 先经过确定性 Policy；deny 返回 `ok=false` / `DOMAIN_POLICY_DENIED`，且不得写入 Case store。该门不等于完整 Case/Incident 状态机或 A0–A5 权限矩阵已经上线。
+
 ## Timeline / Action 示例
 
 ```json

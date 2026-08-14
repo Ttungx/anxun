@@ -41,6 +41,15 @@ LLM 上下文由 retrieval/correlation/case view bundle 组装。长上下文模
 
 External LLM 未配置时显式返回 unavailable/degraded；已配置时的字段、大小和 raw-data 边界由[数据边界](data-boundary.md)统一定义。
 
+## 默认关闭的调查脚手架
+
+- `CENTRAL_DOMAIN_POLICY_ENFORCE=false`：Policy 只 dry-run；开启后 deny 返回 `DOMAIN_POLICY_DENIED`，调用方必须检查 `DomainResult.ok`，被拒命令不写 Case store。
+- `CENTRAL_CONTEXT_SHADOW_ENABLED=false`：JIT Context 仅通过独立只读端点返回 sealed shadow frame，不替换 runner 的 `CaseViewBundle`。
+- `CENTRAL_AGENTIC_SHADOW_ENABLED=false`：开启后只追加 JSONL shadow-eval sidecar；失败不打断生产 run，HTTP 响应不暴露 shadow 字段。
+- `CENTRAL_DELEGATION_ENABLED=false`：即使开启也默认 `DELEGATION_DEFAULT_DENY`；只有显式允许才通过 Gate，当前不会创建 sub-agent。
+
+完整状态机、Graph、pi-agent-core 和真实委派仍未晋升，分别由 TD-032～TD-035 承接。
+
 ## 审计事件
 
 关键 timeline 类型包括：

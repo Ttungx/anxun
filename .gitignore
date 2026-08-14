@@ -14,10 +14,8 @@ remote-ssh/*
 docs/superpowers
 docs/archive
 docs/比赛文档
-docs/exec-plans/completed
 # Local execution working material. Keep roadmap, active pointer, validation,
 # evidence registry, and tech-debt under version control.
-docs/exec-plans/archive/
 docs/exec-plans/research/
 docs/exec-plans/development/
 docs/demo

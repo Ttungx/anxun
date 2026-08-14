@@ -18,6 +18,7 @@ uv pip install --python .\.venv\Scripts\python.exe -r services\central-agent\req
 uv pip install --python .\.venv\Scripts\python.exe -r services\edge-agent\requirements.txt
 uv pip install --python .\.venv\Scripts\python.exe -r services\console\backend\requirements.txt
 uv pip install --python .\.venv\Scripts\python.exe -r services\central-edge-model-service\requirements.txt
+uv pip install --python .\.venv\Scripts\python.exe -r services\central-edge-seqcls-service\requirements.txt
 uv pip install --python .\.venv\Scripts\python.exe -r services\svm-filter-service\requirements.txt
 npm --prefix services\console\frontend install
 ```

@@ -55,6 +55,10 @@ POST /api/v1/actions 由 review / investigation loop 按需触发；Central 可�
 - `GET /metrics`
 - `POST /api/v1/chat`
 
+JIT Context item 至少携带稳定引用、`trust`、`sensitivity`、`completeness`；因权限或预算省略的内容标记为 `restricted`。sealed frame 的内容哈希排除 `created_at`，相同 store 内容可重建相同身份。该端点只读，不写 Case store。
+
+Case review 在 `CENTRAL_DOMAIN_POLICY_ENFORCE=true` 且 Policy deny 时返回 `DOMAIN_POLICY_DENIED`；HTTP 与 agent 路径必须检查 `DomainResult.ok`，拒绝时不得写 Case、timeline 或 correction。
+
 ## SEQ_CLS provider
 
 - `GET /health`

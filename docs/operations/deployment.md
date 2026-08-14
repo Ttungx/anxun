@@ -33,6 +33,11 @@ docker compose --profile multi-edge up -d
 | `EXTERNAL_LLM_BASE_URL` / `EXTERNAL_LLM_API_KEY` / `EXTERNAL_LLM_MODEL` | central LLM 接入 |
 | `ENABLE_ADAPTERS` | 模型服务是否加载 LoRA adapter；默认 `false` |
 | `DEFAULT_ADAPTER` / `DEFAULT_ADAPTER_PATH` | 显式启用 adapter 时的名称与只读挂载路径 |
+| `ENABLE_SEQCLS_SHADOW` / `SEQCLS_LOAD_WEIGHTS` | Edge 判别式旁路与 provider 权重加载；均默认 `false` |
+| `CENTRAL_DOMAIN_POLICY_ENFORCE` | Central Policy deny 是否阻断写入；默认 `false` |
+| `CENTRAL_CONTEXT_SHADOW_ENABLED` | JIT Context 只读 shadow 端点；默认 `false` |
+| `CENTRAL_AGENTIC_SHADOW_ENABLED` | runner shadow-eval 与 JSONL sidecar；默认 `false` |
+| `CENTRAL_DELEGATION_ENABLED` | Delegation Gate 总开关；默认 `false`，开启后仍默认拒绝 |
 
 ## Edge 模型部署默认值
 
@@ -41,12 +46,12 @@ docker compose --profile multi-edge up -d
 - `DEFAULT_ADAPTER`、`DEFAULT_ADAPTER_PATH` 为空表示没有默认 adapter，不是配置错误。
 - 回滚到基础模型时清空 adapter 名称/路径并恢复 `ENABLE_ADAPTERS=false`；不覆盖模型或 adapter 工件。
 
-MS-01 接受的 `minicpm5-1b-ustc-seqcls-v1` 仍是 offline challenger，不得填入 `DEFAULT_ADAPTER_PATH`。MS-02 已提供独立 `central-edge-seqcls-service`：
+`minicpm5-1b-ustc-seqcls-v1` 是 offline challenger，不得填入 `DEFAULT_ADAPTER_PATH`。独立 `central-edge-seqcls-service` 的运行边界是：
 
 - 默认 Compose 不启动；`docker compose --profile seqcls up` 才创建容器。
 - `SEQCLS_LOAD_WEIGHTS=false`，`ENABLE_SEQCLS_SHADOW=false`。
 - 回滚：停 profile 并保持 Edge 开关关闭。不删除 ModelPackage。
-- 预测是 `uncalibrated_softmax` / `shadow_only`，不是生产效果声明。生产 shadow/canary/cutover 属于 MS-03。
+- 预测是 `uncalibrated_softmax` / `shadow_only`，不是生产效果声明。生产 Scenario、canary 与 cutover 尚未晋升，见 [TD-031](../exec-plans/tech-debt.md)。
 
 ## 持久化与 retention
 

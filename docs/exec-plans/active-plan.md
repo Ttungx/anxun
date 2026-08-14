@@ -1,25 +1,21 @@
 ---
 name: active-plan
-description: 探微当前无 active Milestone；MS-08 未激活
+description: 探微当前工作门；无已授权产品 Milestone
 type: pointer
 status: active
-updated_at: 2026-08-13
+updated_at: 2026-08-14
 ---
 
-# 当前执行计划
+# 当前工作门
 
-MS-00～MS-07 已按各自脚手架范围关闭。无 active 产品 Milestone。
+当前没有已授权产品 Milestone。
 
-债务：MS-03 cutover=TD-031；MS-04 状态机=TD-032；MS-05 Graph=TD-033；MS-06 pi-agent-core=TD-034；MS-07 真实委派=TD-035。
+生产主路径仍是 SVM 硬级联 + CaseViewBundle runner；SEQ_CLS、多路径、Policy、JIT、agentic 和 delegation 扩展均默认关闭或只处于 shadow / deny seam。
 
-[MS-08](roadmaps/08-controlled-learning-scaffolding.md) 仍为 planned。激活条件未满足：MS-00–MS-07 生产能力未稳定，回流数据边界未验证。
+允许的下一步只有：
 
-## 当前门
+- 用户显式选择 [TD-031～TD-035](tech-debt.md) 中一个证据门；
+- 用户批准 [system-optimization.md](system-optimization.md) 中一个小型代码卫生切片；
+- MS-08 激活条件被新的可验证事实满足。
 
-- 不得把脚手架关闭写成生产能力已晋升。
-- 不得激活 MS-08 或开启自动训练。
-- 生产路径仍是 SVM 硬级联 + CaseViewBundle runner。
-
-## 下一步
-
-消化 TD-031～TD-035 中有证据的一项，或等待 MS-08 激活条件。不新开 Milestone。
+不得自行打开默认开关、激活 MS-08、恢复已退出过程文档或把脚手架解释为生产能力。
