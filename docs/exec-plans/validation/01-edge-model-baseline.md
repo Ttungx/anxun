@@ -8,7 +8,7 @@ updated_at: 2026-08-13
 
 # MS-01 Validation
 
-MS-01 以 `Method-Reproduced` 关闭。完整实验、命令、失败路径和哈希见[归档证据](../archive/ms01/validation-full.md)；本页保留稳定结论与 ModelPackage evidence reference。
+MS-01 以 `Method-Reproduced` 关闭。完整过程只保留在 Git history 与本地归档；本页保留稳定结论与 ModelPackage evidence reference。
 
 ## 结论
 

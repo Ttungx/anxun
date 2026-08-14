@@ -39,9 +39,7 @@ central 不依赖单次长 prompt 记忆历史。跨调用连续性来自数据�
 
 LLM 上下文由 retrieval/correlation/case view bundle 组装。长上下文模型可以容纳更完整的 bundle，但结构化 memory 才是系统真源。
 
-External LLM 未配置时显式返回 unavailable/degraded；已配置时只允许
-`model`、`temperature`、`messages`、`tools`、`response_format` 出境，单消息默认
-上限 16 KiB，总 payload 默认上限 64 KiB。
+External LLM 未配置时显式返回 unavailable/degraded；已配置时的字段、大小和 raw-data 边界由[数据边界](data-boundary.md)统一定义。
 
 ## 审计事件
 

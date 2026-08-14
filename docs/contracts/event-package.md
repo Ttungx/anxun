@@ -32,7 +32,7 @@
 - 有合法 `case_id` 时挂入指定 case。
 - 无 `case_id` 时，central 根据结构化信号决定新建、attach 或 merge。
 - 每次 ingest 写入 timeline，并记录 assignment/correlation 审计信息。
-- `EventPackageIn` 使用 `extra=forbid`，并递归拒绝嵌套 raw pcap、payload、raw bytes、packet hex 等字段。
+- `EventPackageIn` 使用 `extra=forbid`；禁止字段由[数据边界](../architecture/data-boundary.md)统一定义并递归检查。
 - 相同 `event_id` 重复提交返回 `409 EVENT_ID_CONFLICT`，不会重复写入 event 或 timeline。
 - `retrieval_handle.available_levels` 当前只允许 `summary_plus`、`evidence_plus`、`correlated_flows`；不提供 raw window。
 

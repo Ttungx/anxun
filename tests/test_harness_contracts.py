@@ -376,20 +376,20 @@ class TestDocumentationHarness:
             assert "## 风险与回滚" in milestone_text
 
     def test_harness_local_markdown_links_resolve(self):
-        checked = [
-            ROOT / "AGENTS.md",
-            ROOT / "docs" / "README.md",
-            ROOT / "docs" / "harness" / "agent-operating-model.md",
-            ROOT / "docs" / "harness" / "doc-gardening.md",
-            ROOT / "docs" / "harness" / "documentation-system.md",
-            ROOT / "docs" / "harness" / "delivery-lifecycle.md",
-            ROOT / "docs" / "exec-plans" / "README.md",
-            ROOT / "docs" / "exec-plans" / "active-plan.md",
-            ROOT / "docs" / "exec-plans" / "architecture-deep-review.md",
-            ROOT / "docs" / "exec-plans" / "master-roadmap.md",
-            ROOT / "docs" / "exec-plans" / "tech-debt.md",
-        ]
-        checked.extend(sorted((ROOT / "docs" / "exec-plans" / "roadmaps").glob("*.md")))
+        checked = [ROOT / "AGENTS.md", ROOT / "docs" / "README.md"]
+        for directory in ("product", "architecture", "contracts", "operations", "harness"):
+            checked.extend(sorted((ROOT / "docs" / directory).glob("*.md")))
+        exec_dir = ROOT / "docs" / "exec-plans"
+        checked.extend(sorted(exec_dir.glob("*.md")))
+        for directory in ("roadmaps", "research", "development", "validation"):
+            checked.extend(sorted((exec_dir / directory).glob("*.md")))
+        checked.extend(
+            [
+                ROOT / "design-system" / "tanwei-console" / "MASTER.md",
+                ROOT / "training" / "README.md",
+                ROOT / "training" / "adapter_pipeline" / "README.md",
+            ]
+        )
         missing: list[str] = []
         for source in checked:
             text = source.read_text(encoding="utf-8")

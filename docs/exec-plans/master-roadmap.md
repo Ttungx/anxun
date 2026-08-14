@@ -64,9 +64,9 @@ MS-01 + MS-F0/FND-01,FND-04
 
 | ID | Milestone | 可验证结果 | 主要放行证据 |
 |---|---|---|---|
-| MS-00 | [契约与证据基线](archive/ms00/roadmaps/00-contract-evidence-baseline.md) | 领域语义、威胁覆盖、评估资产和迁移边界可执行 | 契约测试 + System Scenario v0 + 当前基线报告 |
-| MS-01 | [Edge MiniCPM5-1B 可信模型基线](archive/ms01/roadmaps/01-edge-model-baseline.md) | MiniCPM5-1B offline ModelPackage 可复现、可比较、可回滚 | 方法复现 + 隔离数据评估 + 成本基线 |
-| MS-F0 | [跨 Roadmap 前置基础工程](archive/msf0/roadmaps/f0-cross-roadmap-foundations.md) | 运行时可靠性、兼容 Domain seam、Context/Eval shadow 与 artifact lineage 可机械验证 | 单元/契约/场景 mechanics + 回滚 |
+| MS-00 | 契约与证据基线 | 领域语义、威胁覆盖、评估资产和迁移边界可执行 | 契约测试 + System Scenario v0 + 当前基线报告 |
+| MS-01 | Edge MiniCPM5-1B 可信模型基线 | MiniCPM5-1B offline ModelPackage 可复现、可比较、可回滚 | 方法复现 + 隔离数据评估 + 成本基线 |
+| MS-F0 | 跨 Roadmap 前置基础工程 | 运行时可靠性、兼容 Domain seam、Context/Eval shadow 与 artifact lineage 可机械验证 | 单元/契约/场景 mechanics + 回滚 |
 | MS-02 | [Edge 模型运行时接入](roadmaps/02-edge-model-runtime-integration.md) | 已接受 `SEQ_CLS` ModelPackage 可在默认关闭的旁路中加载、预测和生成不可裁决 Signal | 包校验 + provider/client 契约 + bounded replay + 故障回滚 |
 | MS-03 | [Edge 多路径检测闭环](roadmaps/03-edge-multipath-runtime.md) | 单一硬过滤改为保留证据的多路径 Event 生成 | Scenario 对照 + 故障/过载降级 + 本地闭环 |
 | MS-04 | [Central Domain / Policy Kernel](roadmaps/04-central-domain-kernel.md) | WP0：Policy enforce 门可阻断 deny 写入；完整 Kernel 未晋升（TD-032） | enforce 默认关 + deny 不写 Case + HTTP/agent 查 `ok` |

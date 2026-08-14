@@ -1,8 +1,6 @@
 # 探微控制台 Design System（MASTER）
 
 > **真源**：本文件。页面覆盖见 `pages/<name>.md`（存在则覆盖对应节）。  
-> **重构方案**（含 OpenCodex 必读路径与 Adopt/Adapt/Reject）：  
-> [`docs/architecture/console-frontend-refactor.md`](../../docs/architecture/console-frontend-refactor.md)  
 > **参考克隆**：`docs/references/opencodex/`（只读，不进构建）
 
 | 项 | 值 |
