@@ -44,8 +44,28 @@ def load_profile(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def validate_profile_execution_status(profile: dict[str, Any]) -> None:
+    if str(profile.get("execution_status", "approved")).startswith("blocked"):
+        raise ValueError(
+            f"Training profile is not executable: {profile['execution_status']}"
+        )
+
+
 def validate_profile(profile: dict[str, Any], *, allow_local_optimizer: bool) -> None:
+    validate_profile_execution_status(profile)
     training = profile["training"]
+    label_loss_mode = str(training.get("label_loss_mode", "assistant_all"))
+    if label_loss_mode not in {"assistant_all", "label_weighted", "label_only"}:
+        raise ValueError(
+            "label_loss_mode must be assistant_all, label_weighted, or label_only"
+        )
+    label_loss_weight = float(training.get("label_loss_weight", 1.0))
+    if not 1.0 <= label_loss_weight <= 16.0:
+        raise ValueError("label_loss_weight must be between 1 and 16")
+    if label_loss_mode == "label_weighted" and label_loss_weight <= 1.0:
+        raise ValueError("label_weighted mode requires label_loss_weight > 1")
+    if label_loss_mode != "label_weighted" and label_loss_weight != 1.0:
+        raise ValueError("label_loss_weight is only valid for label_weighted mode")
     environment = profile["environment"]
     if environment == "local_rtx4060":
         if not allow_local_optimizer:
@@ -101,6 +121,63 @@ def select_rows_per_label(rows: list[dict[str, Any]], limit: int) -> list[dict[s
         counts[label] = count + 1
         selected.append(row)
     return selected
+
+
+def locate_weighted_label_tokens(
+    token_ids: list[int],
+    *,
+    label_token_sequences: tuple[tuple[int, ...], ...],
+) -> set[int]:
+    matches: list[set[int]] = []
+    for sequence in label_token_sequences:
+        for start in range(len(token_ids) - len(sequence) + 1):
+            if tuple(token_ids[start : start + len(sequence)]) == sequence:
+                matches.append(set(range(start, start + len(sequence))))
+    if len(matches) != 1:
+        raise RuntimeError(
+            f"Expected exactly one allowed raw_label token span in assistant labels, got {len(matches)}"
+        )
+    return matches[0]
+
+
+def build_label_focused_causal_lm_loss(
+    *,
+    label_token_sequences: tuple[tuple[int, ...], ...],
+    label_loss_mode: str,
+    label_loss_weight: float,
+):
+    def compute_loss(outputs, labels, num_items_in_batch=None):
+        del num_items_in_batch
+        import torch
+        import torch.nn.functional as functional
+
+        shift_logits = outputs.logits[..., :-1, :].contiguous()
+        shift_labels = labels[..., 1:].contiguous()
+        token_loss = functional.cross_entropy(
+            shift_logits.view(-1, shift_logits.size(-1)),
+            shift_labels.view(-1),
+            ignore_index=-100,
+            reduction="none",
+        ).view_as(shift_labels)
+        valid = shift_labels.ne(-100)
+        weights = (
+            torch.zeros_like(token_loss)
+            if label_loss_mode == "label_only"
+            else torch.ones_like(token_loss)
+        )
+        for row_index, row in enumerate(shift_labels.detach().cpu().tolist()):
+            positions = locate_weighted_label_tokens(
+                row,
+                label_token_sequences=label_token_sequences,
+            )
+            for position in positions:
+                weights[row_index, position] = (
+                    1.0 if label_loss_mode == "label_only" else label_loss_weight
+                )
+        weighted_valid = weights * valid
+        return (token_loss * weighted_valid).sum() / weighted_valid.sum().clamp_min(1)
+
+    return compute_loss
 
 
 def compute_training_schedule(*, row_count: int, training: dict[str, Any]) -> tuple[int, int]:
@@ -242,6 +319,7 @@ def run_training(
             eval_dataset = Dataset.from_list([{"messages": row["messages"]} for row in validation_rows])
 
     from training.adapter_pipeline.serializer import TRAIN_CHAT_TEMPLATE, TRAIN_CHAT_TEMPLATE_PATH
+    from training.adapter_pipeline.source_identity import source_identity_sha256
 
     set_seed(int(profile.get("seed", 42)))
     tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=False, use_fast=True)
@@ -256,6 +334,24 @@ def run_training(
     )
     if sum(mask_probe.get("assistant_masks", [])) <= 0:
         raise RuntimeError("Training chat template produced no assistant token mask.")
+    label_loss_mode = str(training.get("label_loss_mode", "assistant_all"))
+    label_loss_weight = float(training.get("label_loss_weight", 1.0))
+    compute_loss_func = None
+    if label_loss_mode != "assistant_all":
+        allowed_labels = tuple(str(label) for label in rows[0].get("allowed_labels", ()))
+        if not allowed_labels or any(tuple(row.get("allowed_labels", ())) != allowed_labels for row in rows):
+            raise RuntimeError("Weighted label loss requires one stable allowed_labels ontology.")
+        label_token_sequences = tuple(
+            tuple(tokenizer(label, add_special_tokens=False).input_ids)
+            for label in allowed_labels
+        )
+        if any(not sequence for sequence in label_token_sequences):
+            raise RuntimeError("Weighted label loss found an empty label token sequence.")
+        compute_loss_func = build_label_focused_causal_lm_loss(
+            label_token_sequences=label_token_sequences,
+            label_loss_mode=label_loss_mode,
+            label_loss_weight=label_loss_weight,
+        )
 
     torch.cuda.empty_cache()
     torch.cuda.reset_peak_memory_stats()
@@ -319,6 +415,7 @@ def run_training(
         optim="adamw_torch_fused",
         bf16=True,
         tf32=True,
+        loss_type="nll" if compute_loss_func is not None else "chunked_nll",
         max_length=int(training["max_length"]),
         packing=bool(training.get("packing", False)),
         assistant_only_loss=True,
@@ -351,6 +448,7 @@ def run_training(
         eval_dataset=eval_dataset,
         processing_class=tokenizer,
         callbacks=[_Callback()],
+        compute_loss_func=compute_loss_func,
     )
     result = trainer.train(resume_from_checkpoint=resume_from_checkpoint)
     adapter_dir = output_dir / "adapter_final"
@@ -370,9 +468,12 @@ def run_training(
         "planned_total_steps": planned_total_steps,
         "warmup_steps": warmup_steps,
         "train_loss": result.training_loss,
+        "label_loss_mode": label_loss_mode,
+        "label_loss_weight": label_loss_weight,
         "trainable_parameters": trainable,
         "total_parameters": total,
         "profile_sha256": sha256_file(profile_path),
+        "training_source_identity_sha256": source_identity_sha256(),
         "dataset_manifest_sha256": sha256_file(manifest_path),
         "base_config_sha256": actual_base_config_sha256,
         "packages": packages,

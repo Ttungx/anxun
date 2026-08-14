@@ -1,0 +1,7 @@
+{
+  "profile": "minicpm5_a10_botnet_initializer",
+  "execution_status": "approved_diagnostic_probe",
+  "environment": "modelscope_a10_24gb",
+  "objective": "sequence_classification",
+  "task_id": "botnet-family-traffic/v1"
+}

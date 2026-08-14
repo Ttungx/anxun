@@ -11,6 +11,38 @@ def _validate_lengths(**series: Sequence[object]) -> None:
         raise ValueError(f"Evaluation series lengths differ: {lengths}")
 
 
+def select_stratified_rows(
+    rows: Sequence[dict[str, Any]],
+    *,
+    max_rows: int,
+    label_order: Sequence[str],
+) -> list[dict[str, Any]]:
+    """Select a deterministic label round-robin subset for bounded evaluation."""
+    if max_rows < 0 or max_rows >= len(rows):
+        return list(rows)
+    if max_rows == 0:
+        return []
+    buckets: dict[str, list[dict[str, Any]]] = {str(label): [] for label in label_order}
+    for row in rows:
+        label = str(row.get("source_label") or row.get("target", {}).get("raw_label", ""))
+        buckets.setdefault(label, []).append(row)
+    selected: list[dict[str, Any]] = []
+    depth = 0
+    while len(selected) < max_rows:
+        added = False
+        for label in label_order:
+            bucket = buckets.get(str(label), [])
+            if depth < len(bucket):
+                selected.append(bucket[depth])
+                added = True
+                if len(selected) == max_rows:
+                    break
+        if not added:
+            break
+        depth += 1
+    return selected
+
+
 def _label_metrics(
     *,
     expected: Sequence[str],

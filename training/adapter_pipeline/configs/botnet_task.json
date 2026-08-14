@@ -1,0 +1,8 @@
+{
+  "task_id": "botnet-family-traffic/v1",
+  "source_dataset": "iscx-botnet-2014",
+  "label_provenance": "capture-associated-label-projected-to-packet-rows",
+  "labels": ["IRC", "normal", "Virut", "Neris", "RBot"],
+  "malware_labels": ["IRC", "Virut", "Neris", "RBot"],
+  "benign_application_labels": ["normal"]
+}

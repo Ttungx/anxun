@@ -11,7 +11,7 @@ import time
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from training.adapter_pipeline.evaluation import score_predictions
+from training.adapter_pipeline.evaluation import score_predictions, select_stratified_rows
 from training.adapter_pipeline.task_contract import parse_task_prediction
 from training.adapter_pipeline.trainer import sha256_file, validate_package_versions
 
@@ -34,13 +34,18 @@ def main() -> None:
         raise RuntimeError("Transformers evaluation requires CUDA.")
     validate_package_versions()
     model_path = Path(args.model_path).resolve()
+    task_config_path = Path(args.task_config).resolve()
+    task_config = json.loads(task_config_path.read_text(encoding="utf-8"))
+    task_id = str(task_config["task_id"])
+    label_order = [str(label) for label in task_config["labels"]]
+    allowed_labels = frozenset(label_order)
     rows = [
         json.loads(line)
         for line in Path(args.eval_file).read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
     if args.max_rows >= 0:
-        rows = rows[: args.max_rows]
+        rows = select_stratified_rows(rows, max_rows=args.max_rows, label_order=label_order)
     if not rows:
         raise ValueError("Evaluation dataset is empty.")
 
@@ -52,10 +57,6 @@ def main() -> None:
         attn_implementation="sdpa",
     )
     adapter_path = Path(args.adapter_path).resolve() if args.adapter_path else None
-    task_config_path = Path(args.task_config).resolve()
-    task_config = json.loads(task_config_path.read_text(encoding="utf-8"))
-    task_id = str(task_config["task_id"])
-    allowed_labels = frozenset(str(label) for label in task_config["labels"])
     if adapter_path:
         from peft import PeftModel
 
@@ -107,6 +108,7 @@ def main() -> None:
         predictions.append(
             {
                 "index": index,
+                "sample_id": row.get("sample_id"),
                 "gold": gold,
                 "predicted": parsed["raw_label"],
                 "abstain": parsed["abstain"],
@@ -140,7 +142,19 @@ def main() -> None:
             "abstain_count": abstain_count,
             "abstain_rate": abstain_count / len(rows),
             "max_new_tokens": args.max_new_tokens,
+            "selection_strategy": "deterministic_label_round_robin",
+            "evaluated_label_support": dict(Counter(expected)),
             "predictions": predictions,
+            "evidence_support": {
+                "capture_isolated": {
+                    "status": "unsupported",
+                    "reason": "USTC source rows omit capture identity; split evidence is proxy-group-isolated only.",
+                },
+                "unseen_family_or_source": {
+                    "status": "unsupported",
+                    "reason": "Current frozen evaluator contains one USTC source and no pre-registered unseen-family slice.",
+                },
+            },
         }
     )
     report_path = Path(args.report_file)

@@ -21,6 +21,10 @@ def build_run_receipt(run_root: Path, *, require_resume: bool) -> dict[str, Any]
 
     checks = {
         "profile_hash_matches": preflight["profile_sha256"] == run_report["profile_sha256"],
+        "training_source_identity_matches": (
+            preflight["training_source_identity_sha256"]
+            == run_report["training_source_identity_sha256"]
+        ),
         "dataset_hash_matches": (
             preflight["dataset_manifest_sha256"] == run_report["dataset_manifest_sha256"]
         ),
@@ -54,6 +58,7 @@ def build_run_receipt(run_root: Path, *, require_resume: bool) -> dict[str, Any]
         "status": "passed",
         "profile": run_report["profile"],
         "profile_sha256": run_report["profile_sha256"],
+        "training_source_identity_sha256": run_report["training_source_identity_sha256"],
         "dataset_manifest_sha256": run_report["dataset_manifest_sha256"],
         "base_identity_sha256": preflight["base_identity_sha256"],
         "adapter_weights_sha256": adapter_validation["adapter_weights_sha256"],

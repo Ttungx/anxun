@@ -13,7 +13,12 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from training.adapter_pipeline.serializer import TRAIN_CHAT_TEMPLATE
-from training.adapter_pipeline.trainer import EXPECTED_BASE_IDENTITY_SHA256, validate_package_versions
+from training.adapter_pipeline.source_identity import source_identity_sha256
+from training.adapter_pipeline.trainer import (
+    EXPECTED_BASE_IDENTITY_SHA256,
+    validate_package_versions,
+    validate_profile_execution_status,
+)
 
 
 def _sha256(path: Path) -> str:
@@ -48,14 +53,16 @@ def main() -> None:
     parser.add_argument("--quota-hours-remaining", type=float)
     args = parser.parse_args()
 
-    import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer
-    from trl.chat_template_utils import is_chat_template_stop_token_trained
-
     profile_path = Path(args.profile).resolve()
     prepared_dir = Path(args.prepared_dir).resolve()
     model_path = Path(args.model_path).resolve()
     profile = json.loads(profile_path.read_text(encoding="utf-8"))
+    validate_profile_execution_status(profile)
+
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from trl.chat_template_utils import is_chat_template_stop_token_trained
+
     packages = validate_package_versions()
     rows = [
         json.loads(line)
@@ -205,6 +212,7 @@ def main() -> None:
         "schema_version": "tanwei-training-preflight/v1",
         "profile": profile["profile"],
         "profile_sha256": _sha256(profile_path),
+        "training_source_identity_sha256": source_identity_sha256(),
         "dataset_manifest_sha256": _sha256(prepared_dir / "manifest.json"),
         "group_overlap": group_overlap,
         "model_config_sha256": _sha256(model_path / "config.json"),

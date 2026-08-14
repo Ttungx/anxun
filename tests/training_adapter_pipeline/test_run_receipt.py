@@ -18,6 +18,7 @@ def _run_root(tmp_path: Path, *, resumed: bool = True) -> Path:
         root / "preflight.json",
         {
             "profile_sha256": "profile",
+            "training_source_identity_sha256": "source",
             "dataset_manifest_sha256": "dataset",
             "model_config_sha256": common_model_hash,
             "base_identity_sha256": "base",
@@ -29,6 +30,7 @@ def _run_root(tmp_path: Path, *, resumed: bool = True) -> Path:
         {
             "profile": "pilot",
             "profile_sha256": "profile",
+            "training_source_identity_sha256": "source",
             "dataset_manifest_sha256": "dataset",
             "base_config_sha256": common_model_hash,
             "global_step": 100,

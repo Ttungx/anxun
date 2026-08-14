@@ -1,5 +1,11 @@
 # Evaluation and evidence operations
 
+## MS-01 MiniCPM5-1B 当前证据
+
+MS-01 已于 2026-08-13 以 `Method-Reproduced` 关闭。USTC 20-way `SEQ_CLS` adapter 的同源、proxy-group-isolated 完整 test 为 accuracy=`0.8593`、macro-F1=`0.8456`、benign FPR=`0.0252`；它已封装为默认关闭的 immutable offline challenger，并在 RTX 4060 完成 BF16 readiness、90 秒 bounded soak 与 adapter-disabled rollback。
+
+这些数字不证明 capture-isolated、外部 holdout 或真实网络效果。生成式 MiniCPM5 SFT candidate 已拒绝；Botnet adapter 仅为弱研究工件，DoH adapter 只证明 benign/malicious provenance 任务，不是通用 C2。完整事实、哈希和残余债务见 [`MS-01 Validation`](../exec-plans/validation/01-edge-model-baseline.md)。
+
 MS-00 只建立可重放的契约和证据登记，不重训 SVM、adapter 或 LLM，也不把 demo 流量当作效果证据。
 
 ## Machine-readable artifacts
@@ -37,10 +43,10 @@ SS0-A/SS0-B 只使用 synthetic edge result、内存/临时 SQLite、mocked fail
 ## Current limitations
 
 - TrafficLLM 上游按行随机 95/5 切分，不提供 capture/session 隔离；当前镜像不能支撑真 capture-level 声明；
-- full manifest 数量可由当前代码与 plan 重放，但 DoHBrw 使用完整句子 output，无法命中短字符串 mapping，导致全部落入 `Suspicious`；
+- 历史 processed manifest 的 DoHBrw 完整句子映射错误已被隔离；新的 DoH task 重新从 raw source 构建 2-way snapshot，不复用该错误数据；
 - Virut/Neris 在 USTC 与 ISCX 之间存在 `Malware`/`C2` 冲突，SVM 还把 IRC 视为 `Normal`；
 - `svm_model.pkl` 不在 Git，历史模型不能从仓库直接重建；
-- 当前没有可用 LLM baseline/eval report；
+- 当前已有 MiniCPM5 USTC/Botnet/DoH 同源 flow-level eval；仍没有 capture-isolated 或生产 shadow eval；
 - raw guard 仍主要是递归键名保护；内容级 DLP、API authentication 和 CI enforcement 是 Evidence Debt；
 - demo pcap 家族与训练计划重叠，只能证明 mechanics。
 

@@ -90,8 +90,14 @@ def _protocol(fields: Mapping[str, str]) -> str | None:
     return {"6": "TCP", "17": "UDP", "TCP": "TCP", "UDP": "UDP"}.get(value)
 
 
-def parse_ustc_packet(record: Mapping[str, Any], *, allowed_labels: frozenset[str]) -> ParsedUstcPacket | None:
-    label = str(record.get("output", "")).strip()
+def parse_ustc_packet(
+    record: Mapping[str, Any],
+    *,
+    allowed_labels: frozenset[str],
+    label_aliases: Mapping[str, str] | None = None,
+) -> ParsedUstcPacket | None:
+    raw_label = str(record.get("output", "")).strip()
+    label = str((label_aliases or {}).get(raw_label, raw_label))
     if label not in allowed_labels:
         raise UstcMaterializationError(f"USTC row has label outside the frozen ontology: {label!r}")
     instruction = str(record.get("instruction", ""))
@@ -167,23 +173,50 @@ def iter_ustc_packets(
     paths: Iterable[Path],
     *,
     allowed_labels: frozenset[str],
+    label_aliases: Mapping[str, str] | None = None,
     max_source_rows: int = -1,
+    audit_stats: dict[str, int] | None = None,
 ) -> Iterator[ParsedUstcPacket]:
     scanned = 0
+    parsed_rows = 0
+    unparseable_rows = 0
     for path in paths:
         for record in iter_records(path):
             if max_source_rows >= 0 and scanned >= max_source_rows:
+                if audit_stats is not None:
+                    audit_stats.update(
+                        {
+                            "source_rows_scanned": scanned,
+                            "parsed_packet_rows": parsed_rows,
+                            "unparseable_packet_rows": unparseable_rows,
+                        }
+                    )
                 return
             scanned += 1
-            parsed = parse_ustc_packet(record, allowed_labels=allowed_labels)
+            parsed = parse_ustc_packet(
+                record,
+                allowed_labels=allowed_labels,
+                label_aliases=label_aliases,
+            )
             if parsed is not None:
+                parsed_rows += 1
                 yield parsed
+            else:
+                unparseable_rows += 1
+    if audit_stats is not None:
+        audit_stats.update(
+            {
+                "source_rows_scanned": scanned,
+                "parsed_packet_rows": parsed_rows,
+                "unparseable_packet_rows": unparseable_rows,
+            }
+        )
 
 
-def _proxy_capture_identity(packet: ParsedUstcPacket) -> str:
+def _proxy_capture_identity(packet: ParsedUstcPacket, *, source_dataset: str) -> str:
     canonical = json.dumps(
         {
-            "dataset": "ustc-tfc-2016",
+            "dataset": source_dataset,
             "hour_bucket": packet.hour_bucket,
             "stream_id": packet.stream_id,
         },
@@ -197,6 +230,7 @@ def aggregate_ustc_flows(
     packets: Iterable[ParsedUstcPacket],
     *,
     task_id: str,
+    source_dataset: str,
     label_provenance: str,
     max_packets_per_flow: int,
 ) -> tuple[list[FlowObservationV2], dict[str, int]]:
@@ -224,9 +258,9 @@ def aggregate_ustc_flows(
         )
         first = flow_packets[0]
         originator = (first.src_address, first.src_port)
-        capture_identity = _proxy_capture_identity(first)
+        capture_identity = _proxy_capture_identity(first, source_dataset=source_dataset)
         flow_identity = build_bidirectional_flow_identity(
-            source_dataset="ustc-tfc-2016",
+            source_dataset=source_dataset,
             capture_identity=capture_identity,
             l4_protocol=first.protocol,
             endpoint_a_address=first.src_address,
@@ -261,7 +295,7 @@ def aggregate_ustc_flows(
         observation = FlowObservationV2(
             sample_id=hashlib.sha256(f"{task_id}:{flow_identity}".encode("utf-8")).hexdigest(),
             task_id=task_id,
-            source_dataset="ustc-tfc-2016",
+            source_dataset=source_dataset,
             source_label=first.source_label,
             label_provenance=label_provenance,
             capture_identity_kind="proxy",

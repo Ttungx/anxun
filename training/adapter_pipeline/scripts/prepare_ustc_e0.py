@@ -56,13 +56,20 @@ def main() -> None:
     task = json.loads(task_path.read_text(encoding="utf-8"))
     profile = json.loads(profile_path.read_text(encoding="utf-8"))
     allowed_labels = frozenset(str(label) for label in task["labels"])
+    source_audit: dict[str, int] = {}
     observations, aggregation_stats = aggregate_ustc_flows(
         iter_ustc_packets(
             source_paths,
             allowed_labels=allowed_labels,
+            label_aliases={
+                str(source): str(target)
+                for source, target in task.get("label_aliases", {}).items()
+            },
             max_source_rows=int(profile.get("max_source_rows", -1)),
+            audit_stats=source_audit,
         ),
         task_id=str(task["task_id"]),
+        source_dataset=str(task["source_dataset"]),
         label_provenance=str(task["label_provenance"]),
         max_packets_per_flow=int(profile["max_packets_per_flow"]),
     )
@@ -105,6 +112,14 @@ def main() -> None:
         "seed": profile["seed"],
         "split_ratios": split_ratios,
         "aggregation": aggregation_stats,
+        "dropped_reasons": {
+            "unparseable_packet_rows": source_audit.get("unparseable_packet_rows", 0),
+            "conflicting_proxy_groups": aggregation_stats["conflicting_groups"],
+            "flow_cap_excluded": aggregation_stats["materialized_flows"]
+            - sum(len(split_rows) for split_rows in rows.values()),
+        },
+        "source_rows_scanned": source_audit.get("source_rows_scanned", 0),
+        "parsed_packet_rows": source_audit.get("parsed_packet_rows", 0),
         "counts": {split: len(split_rows) for split, split_rows in rows.items()},
         "labels": {split: count_labels(split_rows) for split, split_rows in rows.items()},
         "group_counts": {split: len(group_ids) for split, group_ids in groups.items()},

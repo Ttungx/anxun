@@ -1,0 +1,8 @@
+{
+  "profile": "doh_candidate_full",
+  "seed": 42,
+  "max_packets_per_flow": 10,
+  "max_flows_per_label_per_split": -1,
+  "max_source_rows": -1,
+  "split_ratios": {"train": 0.8, "validation": 0.1, "test": 0.1}
+}

@@ -6,7 +6,7 @@
   "prepared_dataset": "training/adapter_pipeline/data/ustc_e0_local",
   "train_rows_per_label": 256,
   "eval_rows_per_label": 100,
-  "evaluation_max_rows": 16,
+  "evaluation_max_rows": 20,
   "training": {
     "max_length": 2048,
     "max_steps": 100,

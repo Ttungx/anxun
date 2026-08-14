@@ -29,13 +29,13 @@ def test_training_readmes_state_current_model_and_execution_boundary() -> None:
     assert "TrafficLLM 全任务" in root_readme
     assert "docs/operations/modelscope-a10-training.md" in pipeline_readme
     for required in [
-        "modelscope_train.py",
-        "--prepared-dir training/adapter_pipeline/data/ustc_e0_local",
-        "--task-config training/adapter_pipeline/configs/ustc_malware_task.json",
+        "verify_modelscope_bundle.py",
+        "preflight.py",
+        "train_discriminative_adapter.py",
         "--resume-from-checkpoint",
-        "base_evaluation.json",
-        "adapter_validation.json",
-        "candidate 当前禁止启动",
+        "run receipt",
+        "不继续调同源训练步数",
+        "停止实例",
     ]:
         assert required in cloud_manual
 

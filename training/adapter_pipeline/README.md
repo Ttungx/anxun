@@ -1,62 +1,34 @@
 # MiniCPM5-1B adapter pipeline
 
-当前目录是唯一受维护的 Edge adapter 训练链。当前只训练 `encrypted-malware-traffic/v1` USTC 任务；Botnet、DoH 后续逐个启动，不训练统一七分类或 TrafficLLM 全任务包。
+本目录是唯一受维护的训练实现。`tanwei_traffic` 拥有 canonical observation 和 deterministic view；训练代码只负责准备数据、产生 task-scoped ModelPrediction adapter 和不可变 ModelPackage，不训练 verdict、Signal、confidence 或 rationale。
 
-## 关键契约
+## 当前产物
 
-- 根目录 `tanwei_traffic/` 是 canonical observation 与 deterministic views 的唯一轻量真源；Edge 和 training 共同消费。
-- `ustc_flow.py` 与 `scripts/prepare_ustc_e0.py` 将上游 train+test packet rows 重建为双向 flow，再做 8:1:1 proxy-group split。
-- `task_contract.py` 只监督 `task_id/raw_label/abstain`；不训练 verdict、Signal、confidence 或 rationale。
-- `configs/minicpm5_train_chat_template.jinja` 把 MiniCPM5 no-think 前缀放在 prompt mask，只有 JSON 与 stop token 进入 generation mask。
-- `scripts/audit_ustc_e0.py` 执行 token、forbidden-field 与 task-message parity 审计。
-- `trainer.py` 只训练 q/k/v/o/gate/up/down projection LoRA，保存独立 adapter 和可审计 run report。
-- `scripts/validate_adapter_artifact.py` 从磁盘重载基座和独立 adapter，校验 hash、target modules 与有限 logits。
-- `scripts/evaluate_transformers.py` 使用基座原生 `enable_thinking=False` 模板评估 task prediction，记录 contract、abstain 与标签指标。
+- 工程接入对象：USTC `encrypted-malware-traffic/v1`、package id=`minicpm5-1b-ustc-seqcls-v1`。
+- Botnet `botnet-family-traffic/v1` 与 DoH `doh-traffic-provenance/v1` 已训练，但仍是研究工件。
+- 所有分数均未建立生产校准；完整证据边界由 MS-01 Validation 维护。
 
-## Profiles 与 gate
+## 受维护主链
 
-| profile | 用途 | 硬上限 |
-| --- | --- | --- |
-| `minicpm5_local_smoke.json` | RTX 4060 本地链路验证 | 每标签 1 行，20 train+20 validation、1024 token、batch 1、1 step/10 分钟 |
-| `minicpm5_a10_pilot.json` | A10 USTC pilot | 每标签最多 256、100 step、2048 token、batch 8×accum 2、2 小时、300 万 token |
-| `minicpm5_a10_candidate.json` | pilot 放行后的 USTC candidate | 已选数据档、1 epoch、2048 token、4 小时、2000 万 token |
+| 阶段 | 入口 |
+| --- | --- |
+| 数据 | `prepare_ustc_e0.py` / `prepare_dataset.py`，随后 `audit_ustc_e0.py` 与 `preflight.py` |
+| 本地 mechanics | `minicpm5_local_discriminative_smoke.json` + `train_discriminative_adapter.py`，最多 2 steps |
+| A10 训练 | `initialize_discriminative_adapter.py`、`train_discriminative_adapter.py` |
+| 评估 | `evaluate_discriminative_adapter.py`、`evaluate_baselines.py` |
+| 交付 | `build_model_package.py`、`validate_model_package.py` |
 
-`packing=false`。A10 pilot 从 batch 8×accum 2 起步，有效 batch 16；若 OOM，两次以内降到 4×4，不改变有效 batch。
+训练表示使用 MiniCPM5 原生 no-think prompt 末尾 pooling。`discriminative_adapter.py` 保存 LoRA 与 `score` head；`source_identity.py` 绑定训练源码、配置和 `tanwei_traffic` 身份。
 
-## 本地 G0
+## 保留的兼容工具
 
-```powershell
-& .venvs\train\Scripts\python.exe training\adapter_pipeline\scripts\prepare_ustc_e0.py `
-  --task-config training\adapter_pipeline\configs\ustc_malware_task.json `
-  --profile training\adapter_pipeline\configs\ustc_e0_local.json `
-  --train-source training\trafficllm_raw_data\TrafficLLM_Datasets\ustc-tfc-2016\ustc-tfc-2016_detection_packet_train.json `
-  --test-source training\trafficllm_raw_data\TrafficLLM_Datasets\ustc-tfc-2016\ustc-tfc-2016_detection_packet_test.json `
-  --output-dir training\adapter_pipeline\data\ustc_e0_local
+- `train_adapter.py`、`evaluate_transformers.py` 和 label-likelihood 工具只用于复核已拒绝的生成式路线，不是新 candidate 入口。
+- ModelScope bundle export/verify 与 run receipt 仍用于离线复现和供应链校验。
+- `probe_frozen_representations.py` 只保留研究复核能力，不产生 ModelPackage。
 
-& .venvs\train\Scripts\python.exe training\adapter_pipeline\scripts\audit_ustc_e0.py `
-  --prepared-dir training\adapter_pipeline\data\ustc_e0_local `
-  --task-config training\adapter_pipeline\configs\ustc_malware_task.json `
-  --model-path training\MiniCPM5-1B `
-  --report-file training\adapter_pipeline\reports\ustc_e1_e3_local.json
+## 执行边界
 
-& .venvs\train\Scripts\python.exe training\adapter_pipeline\scripts\preflight.py `
-  --profile training\adapter_pipeline\configs\minicpm5_local_smoke.json `
-  --prepared-dir training\adapter_pipeline\data\ustc_e0_local `
-  --model-path training\MiniCPM5-1B `
-  --report-file training\adapter_pipeline\reports\ustc_local_preflight_v2.json
-
-& .venvs\train\Scripts\python.exe training\adapter_pipeline\scripts\train_adapter.py `
-  --profile training\adapter_pipeline\configs\minicpm5_local_smoke.json `
-  --prepared-dir training\adapter_pipeline\data\ustc_e0_local `
-  --model-path training\MiniCPM5-1B `
-  --output-dir training\adapter_pipeline\artifacts\ustc_e4_local_v2 `
-  --allow-local-optimizer
-```
-
-本地通过条件：模板 mask 非空且包含 stop token；基座 BF16+SDPA 前向成功；1 step loss 有限；adapter 可保存；无 OOM/NaN。禁止据此选择超参或宣称质量改善。
-
-## ModelScope A10
-
-从打开 Notebook、资产核验、环境安装、preflight、强制 resume、机械验收、证据下载到停止实例的唯一完整入口是 [ModelScope A10 训练手册](../../docs/operations/modelscope-a10-training.md)。
-
-当前只授权 100-step pilot。现有 candidate profile 不能绕过 candidate-grade snapshot、正式 evaluator 和人工放行门；未得到 A10 吞吐、padding、峰值显存、step 时间、resume 与墙钟外推前，不运行 candidate。
+- 本地：RTX 4060 仅做 mechanics；`minicpm5_local_smoke.json` 是旧生成式 smoke，不是质量门。
+- 云端：ModelScope A10 24GB。A10 USTC pilot 已结束，不继续凭同源数据调步数。
+- 生成式 JSON LoRA 已 no-go；不得运行 blocked candidate，不得把 adapter 结果直接解释为生产安全 verdict。
+- 完整云端操作见 `docs/operations/modelscope-a10-training.md`。

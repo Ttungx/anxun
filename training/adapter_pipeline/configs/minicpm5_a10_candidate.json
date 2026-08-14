@@ -1,11 +1,12 @@
 {
   "profile": "minicpm5_a10_candidate",
+  "execution_status": "blocked_pending_g1_and_evaluator_gate",
   "environment": "modelscope_a10_24gb",
   "seed": 42,
   "task_id": "encrypted-malware-traffic/v1",
-  "prepared_dataset": "training/adapter_pipeline/data/ustc_e0_local",
-  "train_rows_per_label": 2500,
-  "eval_rows_per_label": 256,
+  "prepared_dataset": "training/adapter_pipeline/data/ustc_candidate_full",
+  "train_rows_per_label": -1,
+  "eval_rows_per_label": -1,
   "evaluation_max_rows": -1,
   "training": {
     "max_length": 2048,

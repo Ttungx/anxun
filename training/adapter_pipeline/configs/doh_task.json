@@ -1,0 +1,12 @@
+{
+  "task_id": "doh-traffic-provenance/v1",
+  "source_dataset": "dohbrw-2020",
+  "label_provenance": "capture-associated-label-projected-to-packet-rows",
+  "labels": ["benign", "malicious"],
+  "label_aliases": {
+    "The traffic category is likely to be recognized as benign.": "benign",
+    "The traffic category is likely to be recognized as malicious.": "malicious"
+  },
+  "malware_labels": ["malicious"],
+  "benign_application_labels": ["benign"]
+}

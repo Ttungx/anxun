@@ -1,25 +1,22 @@
 # 模型训练工作区
 
-本目录只服务探微 Edge 任务模型。当前基座固定为 `MiniCPM5-1B`，首个产物是 USTC `encrypted-malware-traffic/v1` 独立 adapter；不 merge、不量化、不生成 GGUF。
+这里只维护探微 Edge 任务模型的可复现训练链。当前基座是 `MiniCPM5-1B`；始终保存独立 adapter，不 merge、不量化、不生成 GGUF。
 
-## 执行边界
+## 当前状态
 
-- 本地：RTX 4060 Laptop 8GB，只做数据、模板、基座前向和最多 2 个 optimizer step 的受控烟雾验证。它证明训练链可运行，不证明模型质量。
-- 云端：ModelScope Notebook，单卡 A10 24GB，Ubuntu 22.04、CUDA 12.8.1、Python 3.12、PyTorch 2.10.0。pilot 通过后才运行 candidate。
-- adapter：始终独立保存；部署时加载精确基座快照和 adapter，不因模型更新覆盖历史产物。
-- 顺序：USTC malware adapter 独立验收后，才分别考虑 Botnet、DoH；TrafficLLM 全任务训练不是当前完成条件。
+- USTC、Botnet、DoH 已分别完成判别式 `SEQ_CLS` adapter 训练；首个工程接入包是 USTC `minicpm5-1b-ustc-seqcls-v1`。
+- 三个结果都只具备同源隔离评估，不代表生产有效；TrafficLLM 全任务训练不是当前目标。
+- 本地 RTX 4060 Laptop 8GB 只做数据、加载和最多 2 个 optimizer step 的验证；质量训练使用 ModelScope A10 24GB。
 
-## 目录职责
+## 目录
 
-| 路径 | 角色 | 规则 |
-| --- | --- | --- |
-| `adapter_pipeline/` | 当前数据准备、训练、评估代码 | 唯一可执行训练实现 |
-| `MiniCPM5-1B/` | 本地基座快照 | 大文件，不提交 Git |
-| `trafficllm_raw_data/` | TrafficLLM 原始数据镜像 | 只读；由流式、有界 profile 读取 |
-| `TrafficLLM/` | 上游研究仓库 | 只作参考，不进入运行路径 |
-| `tanwei-adapter-tran-log/` | 旧训练数据与日志 | 历史证据，不是新数据真源 |
-| `archive/` | 旧 Qwen 训练代码证据 | 不得导入或执行 |
+| 路径 | 责任 |
+| --- | --- |
+| `adapter_pipeline/` | 唯一受维护的数据、训练、评估和 ModelPackage 实现 |
+| `MiniCPM5-1B/` | 本地基座快照，不提交 Git |
+| `trafficllm_raw_data/` | 只读原始数据镜像 |
+| `TrafficLLM/` | 上游论文与源码参考（revision `95b88f7357dbdd24873be9744e223c9dbf193007`），不进入运行路径 |
+| `tanwei-adapter-tran-log/` | 被 MS-00 引用的旧证据，不进入当前训练 |
+| `archive/` | 旧 Qwen 实现，只作历史证据 |
 
-生成物统一写入 `adapter_pipeline/data/`、`artifacts/`、`reports/`，除 `.gitkeep` 外不提交。唯一例外是冻结的 `data/ustc_e0_local/` snapshot：它是训练输入资产，提交进 Git 以便云端 `git clone` 直接消费；再生成新档位时按相同方式冻结并提交。
-
-当前入口和精确命令见 `adapter_pipeline/README.md`。训练决策与验收门见 `docs/exec-plans/development/01-edge-model-baseline-v2.md`。
+`data/`、`artifacts/`、`reports/` 默认是可再生本地产物；唯一提交的数据快照是 `data/ustc_e0_local/`。当前入口见 [adapter_pipeline/README.md](adapter_pipeline/README.md)。

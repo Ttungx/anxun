@@ -28,7 +28,7 @@ docs/
 | 改 central | `architecture/central.md` |
 | 改 API | `contracts/api.md` + 相关契约文件 |
 | 改运行环境 | `operations/windows-dev.md` + `operations/verification.md` |
-| 执行 ModelScope A10 训练 | `operations/modelscope-a10-training.md` |
+| 恢复或复现已批准的 A10 run | `operations/modelscope-a10-training.md` |
 | 接手复杂工作 | `harness/agent-operating-model.md` + `exec-plans/README.md` |
 | 研究/规划/实施交接 | `harness/delivery-lifecycle.md` |
 | 判断文档权威 | `harness/documentation-system.md` |
