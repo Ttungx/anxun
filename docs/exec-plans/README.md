@@ -35,6 +35,7 @@
 | [MS-08 Roadmap](roadmaps/08-controlled-learning-scaffolding.md) | planned | 激活条件未满足；不自动训练 |
 | [MS-01 Validation](validation/01-edge-model-baseline.md) | passed | 模型训练、离线包、资源与证据限制 |
 | [tech-debt.md](tech-debt.md) | active | 跨 Milestone 债务队列 |
+| [system-optimization.md](system-optimization.md) | draft | 代码卫生与分层优化决策稿；不是 Current Truth |
 
 MS-00、MS-F0、MS-01 和完整架构深审已移出默认上下文；历史细节只保留在 Git history 与本地归档。未来 planned Milestone 仍在 [`roadmaps/`](roadmaps/)；不提前为它们创建 Development Spec。
 
